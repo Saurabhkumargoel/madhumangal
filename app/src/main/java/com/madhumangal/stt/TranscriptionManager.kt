@@ -97,9 +97,23 @@ class TranscriptionManager(
         )
         val transcriptionId = transcriptionDao.insertTranscription(transcription)
 
-        // Update live transcript display on screen ONLY if it's real speech (not ambient tag)
+        // Update live transcript display & publish to EventBus ONLY if it's real speech (not ambient tag)
         if (!textToUse.startsWith("[Ambient") && !textToUse.startsWith("[Silence") && !textToUse.startsWith("[Audio Recorded")) {
             com.madhumangal.audio.AudioRecordingState.liveTranscript.value = textToUse
+            if (liveTranscript.isNullOrBlank()) {
+                runCatching {
+                    val app = context.applicationContext as? MadhumangalApplication ?: return@runCatching
+                    app.eventBus.publish(
+                        com.madhumangal.core.pluginapi.events.MadhuEvent.TranscriptCaptured(
+                            segmentId = segment.id,
+                            text = textToUse,
+                            speakerLabel = "SPEAKER_000",
+                            isFinal = true,
+                            timestampMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
         }
 
         // Process with Tiny AI to extract NoteTasks ONLY if real speech is present!

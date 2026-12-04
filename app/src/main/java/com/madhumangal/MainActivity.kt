@@ -10,9 +10,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import com.madhumangal.ui.components.ModeAndPersonalizationStrip
 import com.madhumangal.ui.screens.MainScreen
 import com.madhumangal.ui.theme.MadhumangalTheme
 import com.madhumangal.ui.viewmodel.MainViewModel
@@ -55,19 +60,32 @@ class MainActivity : ComponentActivity() {
                 val createdSegmentsCount by viewModel.createdSegmentsCount.collectAsState()
                 val isSpeechDetected by viewModel.isSpeechDetected.collectAsState()
                 val statusMessage by viewModel.statusMessage.collectAsState()
+                val isHindi = userPreferences.appLanguage.startsWith("hi")
 
-                MainScreen(
-                    viewModel = viewModel,
-                    isServiceRunning = isServiceRunning,
-                    currentAmplitude = currentAmplitude,
-                    currentDb = currentDb,
-                    elapsedSeconds = elapsedSeconds,
-                    liveTranscript = liveTranscript,
-                    createdSegmentsCount = createdSegmentsCount,
-                    isSpeechDetected = isSpeechDetected,
-                    statusMessage = statusMessage,
-                    onRequestPermission = { checkAndRequestPermissions() }
-                )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ModeAndPersonalizationStrip(
+                        operatingMode = userPreferences.operatingMode,
+                        isPersonalizedEnabled = userPreferences.isPersonalizedModeEnabled,
+                        isHindi = isHindi,
+                        onSelectMode = { viewModel.updateOperatingMode(it) },
+                        onTogglePersonalized = { viewModel.updatePersonalizedModeEnabled(it) },
+                        onProcessBatchNow = { viewModel.triggerRecordBatchProcessNow() }
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        MainScreen(
+                            viewModel = viewModel,
+                            isServiceRunning = isServiceRunning,
+                            currentAmplitude = currentAmplitude,
+                            currentDb = currentDb,
+                            elapsedSeconds = elapsedSeconds,
+                            liveTranscript = liveTranscript,
+                            createdSegmentsCount = createdSegmentsCount,
+                            isSpeechDetected = isSpeechDetected,
+                            statusMessage = statusMessage,
+                            onRequestPermission = { checkAndRequestPermissions() }
+                        )
+                    }
+                }
             }
         }
     }

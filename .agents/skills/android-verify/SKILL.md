@@ -26,7 +26,7 @@ $apk | Format-Table Name, Length, LastWriteTime -AutoSize
 ```
 
 ## 3. Static Gate Ratchet Script (Git Bash / WSL / Linux / macOS)
-Enforces `<= 400 lines` strictly on ALL new and modified `.kt` files plus all `:core:*` and `:plugins:*` modules immediately. Only untouched legacy `:app` UI monoliths in `LEGACY_UI_ALLOWLIST` (`SettingsTab.kt`, `DashboardTab.kt`, `MainViewModel.kt`, `AudioPlayerCard.kt`, `DumbHomeTab.kt`, `LogsTab.kt`, `MainScreen.kt`) are temporarily grandfathered until Phase 5 removes the allowlist.
+Enforces `<= 400 lines` strictly on ALL new and modified `.kt` files plus all `:core:*` and `:plugins:*` modules immediately. Only untouched legacy `:app` UI monoliths in `LEGACY_UI_ALLOWLIST` (`SettingsTab.kt`, `DashboardTab.kt`, `MainViewModel.kt`, `AudioPlayerCard.kt`, `DumbHomeTab.kt`, `MainScreen.kt`) are temporarily grandfathered until Phase 5 removes the allowlist.
 
 ```bash
 #!/usr/bin/env bash
@@ -36,7 +36,7 @@ FAIL=0
 BASE_REF="v2/autopilot"
 git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 || BASE_REF="HEAD~1"
 
-LEGACY_UI_ALLOWLIST="SettingsTab.kt DashboardTab.kt MainViewModel.kt AudioPlayerCard.kt DumbHomeTab.kt LogsTab.kt MainScreen.kt"
+LEGACY_UI_ALLOWLIST="SettingsTab.kt DashboardTab.kt MainViewModel.kt AudioPlayerCard.kt DumbHomeTab.kt MainScreen.kt"
 
 echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines on all new/modified & core/plugin files)..."
 CHANGED_KT=$( { git diff --name-only "$BASE_REF" -- '*.kt' 2>/dev/null || true; git ls-files --others --exclude-standard -- '*.kt' 2>/dev/null || true; } | sort -u )
@@ -119,7 +119,7 @@ $fail = 0
 $ErrorActionPreference = "Continue"
 $baseRef = if (git rev-parse --verify v2/autopilot 2>$null) { "v2/autopilot" } else { "HEAD~1" }
 $ErrorActionPreference = "Stop"
-$allowlist = @("SettingsTab.kt", "DashboardTab.kt", "MainViewModel.kt", "AudioPlayerCard.kt", "DumbHomeTab.kt", "LogsTab.kt", "MainScreen.kt")
+$allowlist = @("SettingsTab.kt", "DashboardTab.kt", "MainViewModel.kt", "AudioPlayerCard.kt", "DumbHomeTab.kt", "MainScreen.kt")
 
 Write-Host "[1/7] Checking Kotlin file size ratchet (<= 400 lines)..."
 $ErrorActionPreference = "Continue"
@@ -174,3 +174,11 @@ if (Test-Path "plugins/voice-interrupter/src/main") {
 if ($fail -ne 0) { throw "STATIC GATES FAILED" }
 Write-Host "ALL STATIC GATES PASSED"
 ```
+
+## 5. Optional Desktop Completion Notifier (`tools/notify_build.py`)
+Strictly runs on the developer workstation after verification succeeds (never bundled into Android APKs). Configure opt-in channels in `.shared/notify.env` using `tools/notify.env.example`.
+
+```powershell
+python tools/notify_build.py --phase "Phase 3" --branch (git rev-parse --abbrev-ref HEAD) --commit (git rev-parse --short HEAD) --tests "100% green" --apk $apk.Name --status "GREEN"
+```
+

@@ -281,6 +281,31 @@ class PreferencesRepository(
     suspend fun getLanAuthToken(): String =
         credentialVault?.getSecret(SecretAliases.LAN_PC_AUTH_TOKEN)?.getOrNull().orEmpty()
 
+    suspend fun updateOperatingMode(modeName: String) {
+        val normalized = modeName.trim().uppercase()
+            .takeIf { it == "INTERRUPT" || it == "REPLY" || it == "RECORD" } ?: "REPLY"
+        setKey(PreferencesKeys.OPERATING_MODE, normalized)
+    }
+
+    suspend fun updatePersonalizedModeEnabled(enabled: Boolean) =
+        setKey(PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED, enabled)
+
+    suspend fun updateRegisteredReminderTriggersJson(json: String) =
+        setKey(PreferencesKeys.REGISTERED_REMINDER_TRIGGERS_JSON, json.ifBlank { "[]" })
+
+    suspend fun updateConflictConfidenceFloor(floor: Float) =
+        setKey(PreferencesKeys.CONFLICT_CONFIDENCE_FLOOR, floor.coerceIn(0.75f, 0.95f))
+
+    suspend fun readPersonalizationSnapshot() =
+        PersonalizationSnapshotDataStore.readSnapshot(context.dataStore)
+
+    suspend fun applyAdaptedSnapshot(
+        snapshot: com.madhumangal.core.pluginapi.automation.PersonalizationSettingsSnapshot
+    ) = PersonalizationSnapshotDataStore.applyAdaptedSnapshot(context.dataStore, snapshot)
+
+    suspend fun resetPersonalizationBaseline() =
+        PersonalizationSnapshotDataStore.resetToBaseline(context.dataStore)
+
     private fun syncBootPrefs(enabled: Boolean) {
         context.applicationContext
             .getSharedPreferences(BOOT_PREFS_NAME, Context.MODE_PRIVATE)

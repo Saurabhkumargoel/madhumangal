@@ -78,6 +78,23 @@ data class AdaptationProposal(
     val rationale: String
 )
 
+/** Bounded user parameters tuned by Personalised Mode with full baseline rollback. */
+data class PersonalizationSettingsSnapshot(
+    val noiseGateDb: Int = -20,
+    val conflictConfidenceFloor: Float = 0.80f,
+    val ttsSpeed: Float = 1.0f,
+    val preferredLanguage: String = "hi-IN",
+    val quietHoursStartHour: Int = 23,
+    val quietHoursEndHour: Int = 7
+)
+
+/** Host persistence adapter allowing PersonalizerPlugin to tune safe parameters cleanly. */
+interface PersonalizationPreferencesStore {
+    suspend fun readSnapshot(): PersonalizationSettingsSnapshot
+    suspend fun applyAdaptedSnapshot(snapshot: PersonalizationSettingsSnapshot)
+    suspend fun resetToBaseline(): PersonalizationSettingsSnapshot
+}
+
 /** Contract for Personalised Mode daily bounded tuning and full rollback. */
 interface PersonalizerPlugin : MadhuPlugin {
     suspend fun recordSignal(signal: SignalSample)

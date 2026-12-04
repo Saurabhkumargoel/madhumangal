@@ -32,5 +32,7 @@ include(
     ":plugins:trigger-geofence",
     ":plugins:llm-gemini",
     ":plugins:llm-lan-spooler",
-    ":plugins:llm-router"
+    ":plugins:llm-router",
+    ":plugins:mode-policies",
+    ":plugins:personalization"
 )

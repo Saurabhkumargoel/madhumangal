@@ -74,6 +74,8 @@ dependencies {
     implementation(project(":plugins:llm-gemini"))
     implementation(project(":plugins:llm-lan-spooler"))
     implementation(project(":plugins:llm-router"))
+    implementation(project(":plugins:mode-policies"))
+    implementation(project(":plugins:personalization"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

@@ -13,6 +13,7 @@ import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DualBusAudioSplitter
 import com.madhumangal.core.audio.VadFrameTracker
+import com.madhumangal.core.pluginapi.mode.OperatingMode
 import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.stt.LiveSpeechRecognizer
@@ -92,10 +93,16 @@ class AudioRecordingService : Service() {
             }
         )
 
+        AudioLivePipelineHelper.startModeEngineObserver(applicationContext, serviceScope)
+
         serviceScope.launch {
+            var previousMode = OperatingMode.REPLY
             prefsRepo.userPreferencesFlow.collectLatest { prefs ->
                 latestPrefs = prefs
                 applyPreferences(prefs)
+                previousMode = AudioLivePipelineHelper.syncOperatingModeChange(
+                    applicationContext, serviceScope, previousMode, prefs.operatingMode
+                )
             }
         }
     }
@@ -238,6 +245,13 @@ class AudioRecordingService : Service() {
             customDir = customTranscriptionDir
         )
         speechAccumulator.onFinal(text)
+        AudioLivePipelineHelper.publishFinalTranscriptEvent(
+            appContext = applicationContext,
+            scope = serviceScope,
+            segmentId = 0L,
+            text = text,
+            timestampMs = System.currentTimeMillis()
+        )
     }
 
     private fun launchCaptureThread() {

@@ -11,17 +11,21 @@ import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DualBusAudioSplitter
 import com.madhumangal.core.kernel.PluginRegistry
 import com.madhumangal.core.pluginapi.PluginHealth
+import com.madhumangal.core.pluginapi.events.MadhuEvent
+import com.madhumangal.core.pluginapi.mode.OperatingMode
 import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
 import com.madhumangal.core.pluginapi.stt.SttCapability as PluginSttCapability
 import com.madhumangal.core.pluginapi.stt.SttPlugin
 import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.plugins.mode.ModeEngineEntryPoint
 import com.madhumangal.plugins.stt.vosk.VoskModelLocator
 import com.madhumangal.stt.LiveSpeechRecognizer
 import com.madhumangal.stt.VoskLiveTranscriber
 import com.madhumangal.stt.VoskSTTEngine
 import com.madhumangal.util.AppLogger
 import com.madhumangal.util.AppStorageManager
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -217,6 +221,71 @@ internal object AudioLivePipelineHelper {
             action()
         } catch (_: Throwable) {
         }
+    }
+
+    fun startModeEngineObserver(appContext: Context, scope: CoroutineScope) {
+        runCatching {
+            val entry = EntryPointAccessors.fromApplication(appContext, ModeEngineEntryPoint::class.java)
+            entry.modeEngine().startObservingEventBus(scope)
+        }
+    }
+
+    fun publishModeChanged(
+        appContext: Context,
+        scope: CoroutineScope,
+        previous: OperatingMode,
+        current: OperatingMode
+    ) {
+        scope.launch {
+            runCatching {
+                val app = appContext as? MadhumangalApplication ?: return@runCatching
+                app.eventBus.publish(
+                    MadhuEvent.ModeChanged(
+                        previous = previous,
+                        current = current,
+                        timestampMs = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    fun publishFinalTranscriptEvent(
+        appContext: Context,
+        scope: CoroutineScope,
+        segmentId: Long,
+        text: String,
+        timestampMs: Long
+    ) {
+        if (text.isBlank()) return
+        scope.launch {
+            runCatching {
+                val app = appContext as? MadhumangalApplication ?: return@runCatching
+                app.eventBus.publish(
+                    MadhuEvent.TranscriptCaptured(
+                        segmentId = segmentId,
+                        text = text,
+                        speakerLabel = "SPEAKER_000",
+                        isFinal = true,
+                        timestampMs = timestampMs
+                    )
+                )
+            }
+        }
+    }
+
+    fun syncOperatingModeChange(
+        appContext: Context,
+        scope: CoroutineScope,
+        previousMode: OperatingMode,
+        rawMode: String
+    ): OperatingMode {
+        val next = runCatching { OperatingMode.valueOf(rawMode.uppercase()) }
+            .getOrDefault(OperatingMode.REPLY)
+        if (next != previousMode) {
+            publishModeChanged(appContext, scope, previousMode, next)
+        }
+        return next
     }
 }
 

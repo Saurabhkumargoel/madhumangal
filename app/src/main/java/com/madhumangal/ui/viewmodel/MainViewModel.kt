@@ -165,6 +165,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateHomeCardLayout(scale: Float, unit: String, offsetX: Float, offsetY: Float) =
         prefsDelegate.updateHomeCardLayout(scale, unit, offsetX, offsetY)
     fun updateMediaViewMode(mode: String) = prefsDelegate.updateMediaViewMode(mode)
+    fun updateOperatingMode(modeName: String) = prefsDelegate.updateOperatingMode(modeName)
+    fun updatePersonalizedModeEnabled(enabled: Boolean) = prefsDelegate.updatePersonalizedModeEnabled(enabled)
+    fun triggerRecordBatchProcessNow() = prefsDelegate.triggerRecordBatchProcessNow()
     fun updateFontScale(scale: Float) = prefsDelegate.updateFontScale(scale)
     fun updateFontMode(mode: String) = prefsDelegate.updateFontMode(mode)
     fun updateCustomThemeJson(json: String) = prefsDelegate.updateCustomThemeJson(json)
