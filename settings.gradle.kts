@@ -16,5 +16,12 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GoodEcho"
-include(":app")
+rootProject.name = "Madhumangal"
+include(
+    ":app",
+    ":core:plugin-api",
+    ":core:kernel",
+    ":core:audio",
+    ":core:database",
+    ":core:security"
+)

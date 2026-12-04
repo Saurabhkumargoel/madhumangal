@@ -1,10 +1,12 @@
 package com.madhumangal.stt
 
 import android.content.Context
+import com.madhumangal.core.audio.PcmResampler
 import com.madhumangal.util.AppLogger
 import com.madhumangal.util.AppStorageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
@@ -15,10 +17,6 @@ import java.io.FileInputStream
  *
  * Genuine 100% offline audio-file transcription using the Vosk library (Alpha Cephei).
  * Supports Hindi (hi) and Hinglish without any Google/Cloud API key.
- *
- * Model required: vosk-model-small-hi-0.22  (~45 MB zip)
- * Download URL: https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip
- * Expected extracted dir: <modelsDir>/vosk_hindi/
  */
 class VoskSTTEngine(
     private val context: Context,
@@ -26,22 +24,18 @@ class VoskSTTEngine(
 ) : SpeechToTextEngine {
 
     companion object {
-        /** Sub-directory inside the models folder that holds the extracted Vosk Hindi model */
         const val MODEL_DIR_NAME = "vosk_hindi"
         const val MODEL_DIR_HINDI_LARGE = "vosk_hindi_large"
         const val MODEL_DIR_EN_IN = "vosk_en_in"
 
         private const val TAG = "VOSK_STT"
-
-        /** Minimum WAV data bytes to attempt recognition (skip near-silent headers) */
+        private const val VOSK_SAMPLE_RATE_HZ = 16000
         private const val MIN_AUDIO_BYTES = 44 + 1024
-
-        /** Buffer size for streaming audio bytes into Vosk */
         private const val BUFFER_SIZE = 4096
 
         /**
          * Recursively searches for the actual Vosk model directory containing model files (am, conf, graph).
-         * Handles both flat extraction and nested zip extraction (e.g., vosk_hindi/vosk-model-small-hi-0.22/).
+         * Handles both flat extraction and nested zip extraction.
          */
         fun findValidModelDir(baseDir: File?): File? {
             if (baseDir == null || !baseDir.exists() || !baseDir.isDirectory) return null
@@ -66,19 +60,16 @@ class VoskSTTEngine(
             val graph = File(dir, "graph")
 
             val hasAm = (am.exists() && am.isDirectory && (am.listFiles()?.isNotEmpty() == true)) ||
-                    File(dir, "final.mdl").exists() || File(dir, "model").exists()
-            val hasConf = (conf.exists() && conf.isDirectory && (File(conf, "model.conf").exists() || File(conf, "mfcc.conf").exists())) ||
-                    File(dir, "model.conf").exists() || File(dir, "mfcc.conf").exists()
+                File(dir, "final.mdl").exists() || File(dir, "model").exists()
+            val hasConf = (conf.exists() && conf.isDirectory &&
+                (File(conf, "model.conf").exists() || File(conf, "mfcc.conf").exists())) ||
+                File(dir, "model.conf").exists() || File(dir, "mfcc.conf").exists()
             val hasGraph = (graph.exists() && graph.isDirectory && (graph.listFiles()?.isNotEmpty() == true)) ||
-                    File(dir, "HCLG.fst").exists() || File(dir, "HCLr.fst").exists() || File(dir, "Gr.fst").exists()
+                File(dir, "HCLG.fst").exists() || File(dir, "HCLr.fst").exists() || File(dir, "Gr.fst").exists()
 
             return hasAm && hasConf && hasGraph
         }
     }
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Public API
-    // ──────────────────────────────────────────────────────────────────────────
 
     override suspend fun transcribeAudioFile(audioFile: File): Result<String> =
         withContext(Dispatchers.IO) {
@@ -94,10 +85,13 @@ class VoskSTTEngine(
                     MODEL_DIR_HINDI_LARGE -> "Vosk Hindi Full / Large (1.5GB)"
                     else -> "Vosk Hindi Small"
                 }
-                AppLogger.w(TAG, "$displayName model not found at expected path (${modelDir?.absolutePath ?: modelDirName}). Download it first.")
+                AppLogger.w(
+                    TAG,
+                    "$displayName model not found at expected path (${modelDir?.absolutePath ?: modelDirName})."
+                )
                 return@withContext Result.failure(
                     IllegalStateException(
-                        "$displayName model is not installed. Please download it first in Settings → Speech-To-Text (STT) Models."
+                        "$displayName model is not installed. Please download it first in Settings -> Speech-To-Text (STT) Models."
                     )
                 )
             }
@@ -108,19 +102,20 @@ class VoskSTTEngine(
 
             try {
                 model = Model(modelDir.absolutePath)
-                AppLogger.i(TAG, "Vosk model loaded OK")
-
-                // Read WAV parameters from header (bytes 22-27 contain channels + sample rate)
                 val (inputSampleRate, channels) = parseWavHeader(audioFile)
                 AppLogger.i(TAG, "WAV: ${inputSampleRate} Hz, $channels ch, ${audioFile.length()} bytes")
 
-                // Vosk works best at 16kHz. Open recognizer with the file's actual sample rate
-                // so it can handle 8 kHz files too — Vosk resamples internally when rate differs.
-                recognizer = Recognizer(model, inputSampleRate.toFloat())
-                recognizer.setMaxAlternatives(0)
-                recognizer.setWords(false)
+                recognizer = Recognizer(model, VOSK_SAMPLE_RATE_HZ.toFloat()).apply {
+                    setMaxAlternatives(0)
+                    setWords(false)
+                }
 
-                val transcript = streamAudioToVosk(audioFile, recognizer)
+                val resampler = if (inputSampleRate != VOSK_SAMPLE_RATE_HZ) {
+                    PcmResampler(inputSampleRate, VOSK_SAMPLE_RATE_HZ)
+                } else {
+                    null
+                }
+                val transcript = streamAudioToVosk(audioFile, recognizer, resampler)
 
                 if (transcript.isBlank()) {
                     AppLogger.i(TAG, "Vosk returned no speech for ${audioFile.name}")
@@ -137,84 +132,92 @@ class VoskSTTEngine(
                 try { model?.close() } catch (_: Exception) {}
                 recognizer = null
                 model = null
-                System.gc()
-                AppLogger.d(TAG, "Vosk recognizer & model unloaded. Native STT RAM freed.")
+                AppLogger.d(TAG, "Vosk recognizer & model unloaded.")
             }
         }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    // Internal helpers
-    // ──────────────────────────────────────────────────────────────────────────
-
-    /**
-     * Streams raw PCM bytes from the WAV file (skipping the 44-byte header) into the Vosk
-     * recognizer and collects partial + final results into one transcript string.
-     */
-    private fun streamAudioToVosk(audioFile: File, recognizer: Recognizer): String {
+    private fun streamAudioToVosk(
+        audioFile: File,
+        recognizer: Recognizer,
+        resampler: PcmResampler?
+    ): String {
         val resultParts = mutableListOf<String>()
         val buffer = ByteArray(BUFFER_SIZE)
 
         FileInputStream(audioFile).use { fis ->
-            // Skip WAV header (44 bytes for standard PCM WAV)
-            fis.skip(44)
+            skipBytesFully(fis, 44L)
 
             var bytesRead: Int
             while (fis.read(buffer).also { bytesRead = it } != -1) {
-                val chunk = if (bytesRead == buffer.size) buffer else buffer.copyOf(bytesRead)
-                if (recognizer.acceptWaveForm(chunk, bytesRead)) {
+                if (bytesRead <= 0) continue
+                val chunk = if (resampler != null) {
+                    resampler.resample(buffer, bytesRead)
+                } else if (bytesRead == buffer.size) {
+                    buffer
+                } else {
+                    buffer.copyOf(bytesRead)
+                }
+                if (chunk.isNotEmpty() && recognizer.acceptWaveForm(chunk, chunk.size)) {
                     val partial = parseVoskResult(recognizer.result)
                     if (partial.isNotBlank()) resultParts.add(partial)
                 }
             }
         }
 
-        // Flush final partial result
         val finalResult = parseVoskResult(recognizer.finalResult)
         if (finalResult.isNotBlank()) resultParts.add(finalResult)
 
         return resultParts.joinToString(" ").trim()
     }
 
-    /**
-     * Extracts the "text" field from Vosk's JSON response.
-     * Vosk returns: {"text": "some words"} or {"partial": "some words"}
-     */
-    private fun parseVoskResult(json: String?): String {
-        if (json.isNullOrBlank()) return ""
-        // Simple extraction without a JSON parser dependency
-        val textMatch = Regex("\"text\"\\s*:\\s*\"([^\"]*)\"").find(json)
-        return textMatch?.groupValues?.getOrNull(1)?.trim() ?: ""
+    private fun skipBytesFully(fis: FileInputStream, bytesToSkip: Long) {
+        var remaining = bytesToSkip
+        while (remaining > 0L) {
+            val skipped = fis.skip(remaining)
+            if (skipped <= 0L) {
+                if (fis.read() == -1) break
+                remaining--
+            } else {
+                remaining -= skipped
+            }
+        }
     }
 
-    /** Returns the extracted Vosk model directory, or null if not present or incomplete */
+    private fun parseVoskResult(json: String?): String {
+        if (json.isNullOrBlank()) return ""
+        return try {
+            JSONObject(json).optString("text", "").trim()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     private fun getModelDir(context: Context): File? {
         val modelsDir = AppStorageManager.getModelsDirectory(context)
         val baseDir = File(modelsDir, modelDirName)
         return findValidModelDir(baseDir)
     }
 
-    /** Parses sample rate and channel count from a standard 44-byte PCM WAV header */
     private fun parseWavHeader(file: File): Pair<Int, Int> {
         return try {
             FileInputStream(file).use { fis ->
                 val header = ByteArray(44)
-                fis.read(header)
+                val read = fis.read(header)
+                if (read < 28) return Pair(8000, 1)
                 val channels = (header[22].toInt() and 0xFF) or ((header[23].toInt() and 0xFF) shl 8)
                 val sampleRate = (header[24].toInt() and 0xFF) or
-                        ((header[25].toInt() and 0xFF) shl 8) or
-                        ((header[26].toInt() and 0xFF) shl 16) or
-                        ((header[27].toInt() and 0xFF) shl 24)
+                    ((header[25].toInt() and 0xFF) shl 8) or
+                    ((header[26].toInt() and 0xFF) shl 16) or
+                    ((header[27].toInt() and 0xFF) shl 24)
                 Pair(
                     if (sampleRate > 0) sampleRate else 8000,
                     if (channels > 0) channels else 1
                 )
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             Pair(8000, 1)
         }
     }
-
-
 
     object ModelStatus {
         fun isInstalled(context: Context, modelDirName: String = MODEL_DIR_NAME): Boolean {

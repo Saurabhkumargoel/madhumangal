@@ -55,6 +55,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Opt-in BootReceiver for always-listening resilience after reboot -->
+        <receiver
+            android:name=".audio.BootReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <!-- FileProvider for opening and sharing transcriptions, notes, and session logs -->
         <provider
             android:name="androidx.core.content.FileProvider"

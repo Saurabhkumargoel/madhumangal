@@ -14,10 +14,17 @@ import java.util.Locale
 
 object SettingsExportHelper {
 
-    fun exportToJson(prefs: UserPreferences): String {
+    const val DEFAULT_CLOUD_MODEL = "gemini-3.5-flash-lite"
+
+    /**
+     * Serializes preferences to JSON. Strips API keys, HF tokens, and LAN credentials by default
+     * so shared backups never leak secrets unless a caller explicitly requests it.
+     */
+    fun exportToJson(prefs: UserPreferences, includeSecrets: Boolean = false): String {
         val root = JSONObject().apply {
             put("app", "Madhumangal")
             put("exportTimestamp", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date()))
+            put("secretsStripped", !includeSecrets)
             put("settingsMode", prefs.settingsMode.name)
             put("bufferLengthSeconds", prefs.bufferLengthSeconds)
             put("overlapSeconds", prefs.overlapSeconds)
@@ -28,7 +35,7 @@ object SettingsExportHelper {
             put("selectedLanguage", prefs.selectedLanguage)
             put("selectedSttModel", prefs.selectedSttModel)
             put("selectedAiModel", prefs.selectedAiModel)
-            put("cloudApiKey", prefs.cloudApiKey)
+            put("cloudApiKey", if (includeSecrets) prefs.cloudApiKey else "")
             put("cloudModelName", prefs.cloudModelName)
             put("audioFolderPath", prefs.audioFolderPath)
             put("transcriptionFolderPath", prefs.transcriptionFolderPath)
@@ -49,7 +56,7 @@ object SettingsExportHelper {
             put("customCategories", JSONArray(prefs.customCategories))
             put("downloadedModels", JSONArray(prefs.downloadedModels))
             put("logFileExtension", prefs.logFileExtension)
-            put("huggingFaceToken", prefs.huggingFaceToken)
+            put("huggingFaceToken", if (includeSecrets) prefs.huggingFaceToken else "")
             put("recorderLayoutMode", prefs.recorderLayoutMode)
             put("defaultAbortSelection", prefs.defaultAbortSelection)
             put("showLogsTab", prefs.showLogsTab)
@@ -87,6 +94,13 @@ object SettingsExportHelper {
             val modeStr = root.optString("settingsMode", SettingsMode.SMART.name)
             val mode = runCatching { SettingsMode.valueOf(modeStr) }.getOrDefault(SettingsMode.SMART)
 
+            val rawModel = root.optString("cloudModelName", DEFAULT_CLOUD_MODEL)
+            val normalizedModel = if (rawModel.startsWith("gemini-1.") || rawModel.startsWith("gemini-2.") || rawModel.isBlank()) {
+                DEFAULT_CLOUD_MODEL
+            } else {
+                rawModel
+            }
+
             UserPreferences(
                 settingsMode = mode,
                 bufferLengthSeconds = root.optInt("bufferLengthSeconds", 1800),
@@ -99,7 +113,7 @@ object SettingsExportHelper {
                 selectedSttModel = root.optString("selectedSttModel", UserPreferences.STT_MODEL_VOSK_HINDI),
                 selectedAiModel = root.optString("selectedAiModel", UserPreferences.AI_MODEL_LOCAL_TINY),
                 cloudApiKey = root.optString("cloudApiKey", ""),
-                cloudModelName = root.optString("cloudModelName", "gemini-1.5-flash"),
+                cloudModelName = normalizedModel,
                 audioFolderPath = root.optString("audioFolderPath", ""),
                 transcriptionFolderPath = root.optString("transcriptionFolderPath", ""),
                 notesFolderPath = root.optString("notesFolderPath", ""),
@@ -155,7 +169,6 @@ object SettingsExportHelper {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/json"
                 putExtra(Intent.EXTRA_SUBJECT, "Madhumangal Settings Export ($dateStamp)")
-                putExtra(Intent.EXTRA_TEXT, jsonString)
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
