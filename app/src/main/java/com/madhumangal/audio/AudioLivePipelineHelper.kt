@@ -5,12 +5,30 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Handler
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.audio.AudioRecordingState
+import com.madhumangal.core.audio.DualBusAudioSplitter
+import com.madhumangal.core.kernel.PluginRegistry
+import com.madhumangal.core.pluginapi.PluginHealth
+import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
+import com.madhumangal.core.pluginapi.stt.SttCapability as PluginSttCapability
+import com.madhumangal.core.pluginapi.stt.SttPlugin
 import com.madhumangal.data.AudioSegment
+import com.madhumangal.data.UserPreferences
+import com.madhumangal.plugins.stt.vosk.VoskModelLocator
+import com.madhumangal.stt.LiveSpeechRecognizer
+import com.madhumangal.stt.VoskLiveTranscriber
 import com.madhumangal.stt.VoskSTTEngine
 import com.madhumangal.util.AppLogger
 import com.madhumangal.util.AppStorageManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.log10
@@ -57,7 +75,76 @@ internal object AudioLivePipelineHelper {
         return null
     }
 
+    fun resolvePluginRegistry(context: Context): PluginRegistry? {
+        val app = context.applicationContext as? MadhumangalApplication ?: return null
+        return runCatching { app.pluginRegistry }.getOrNull()
+    }
+
+    suspend fun resolveLiveSttPlugin(context: Context, selectedSttModel: String): SttPlugin? {
+        val registry = resolvePluginRegistry(context) ?: return null
+        val preferredPluginId = when {
+            selectedSttModel == UserPreferences.STT_MODEL_GOOGLE_SPEECH -> "google_speech"
+            selectedSttModel.startsWith("vosk") -> "vosk_stt"
+            else -> selectedSttModel
+        }
+        val plugin = registry.findById(preferredPluginId) as? SttPlugin ?: return null
+        val supportsLive = plugin.capability == PluginSttCapability.LIVE_ONLY ||
+            plugin.capability == PluginSttCapability.BOTH
+        if (!supportsLive) return null
+
+        val isHealthy = runCatching { plugin.healthCheck() == PluginHealth.Healthy }.getOrDefault(false)
+        return if (isHealthy) plugin else null
+    }
+
+    fun startFallbackLiveStt(
+        context: Context,
+        prefs: UserPreferences,
+        mainHandler: Handler,
+        isStillRecording: () -> Boolean,
+        onPartial: (String) -> Unit,
+        onFinal: (String) -> Unit,
+        onGoogleReady: (LiveSpeechRecognizer) -> Unit
+    ): VoskLiveTranscriber? {
+        if (prefs.selectedSttModel == UserPreferences.STT_MODEL_GOOGLE_SPEECH) {
+            AppLogger.i("STT", "Starting LiveSpeechRecognizer (${prefs.selectedLanguage})")
+            mainHandler.post {
+                if (!isStillRecording()) return@post
+                try {
+                    val recognizer = LiveSpeechRecognizer(
+                        context = context,
+                        initialLanguage = prefs.selectedLanguage,
+                        onPartialResult = onPartial,
+                        onFinalResult = onFinal
+                    ).apply { startListening() }
+                    onGoogleReady(recognizer)
+                } catch (e: Exception) {
+                    AppLogger.e("STT", "Failed to start LiveSpeechRecognizer", e)
+                }
+            }
+            return null
+        }
+
+        val voskModelDir = resolveVoskModelDir(context)
+        if (voskModelDir != null) {
+            AppLogger.i("STT", "Starting VoskLiveTranscriber (${voskModelDir.name}) at 16000Hz")
+            return VoskLiveTranscriber(
+                modelDir = voskModelDir,
+                sampleRate = DualBusAudioSplitter.ANALYSIS_SAMPLE_RATE_HZ.toFloat(),
+                onPartial = onPartial,
+                onFinal = onFinal
+            )
+        }
+
+        AppLogger.w("STT", "No Vosk offline speech model installed; live transcription inactive.")
+        AudioRecordingState.liveTranscript.value =
+            "(Offline speech model not installed - download in Settings or Recorder screen)"
+        return null
+    }
+
     fun resolveVoskModelDir(context: Context): File? {
+        val modelsRoot = AppStorageManager.getModelsDirectory(context)
+        VoskModelLocator.resolvePreferredModelDir(modelsRoot.absolutePath)?.let { return it }
+
         val candidates = listOf(
             VoskSTTEngine.MODEL_DIR_NAME,
             VoskSTTEngine.MODEL_DIR_EN_IN,
@@ -130,6 +217,43 @@ internal object AudioLivePipelineHelper {
             action()
         } catch (_: Throwable) {
         }
+    }
+}
+
+internal class LiveSttPluginSession(
+    val plugin: SttPlugin,
+    scope: CoroutineScope,
+    config: AudioStreamConfig,
+    onPartial: (String) -> Unit,
+    onFinal: (String) -> Unit
+) {
+    private val frameChannel = Channel<ByteArray>(
+        capacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    private val collectorJob: Job = scope.launch {
+        try {
+            plugin.streamLive(frameChannel.receiveAsFlow(), config).collect { chunk ->
+                if (chunk.text.isBlank()) return@collect
+                if (chunk.isFinal) onFinal(chunk.text) else onPartial(chunk.text)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            AppLogger.w("STT", "Live STT plugin stream closed (${plugin.pluginId}): ${e.message}")
+        }
+    }
+
+    fun feedAudio(pcm16k: ByteArray, length: Int) {
+        val safeLen = length.coerceAtMost(pcm16k.size)
+        if (safeLen <= 0) return
+        val copy = if (safeLen == pcm16k.size) pcm16k.copyOf() else pcm16k.copyOf(safeLen)
+        frameChannel.trySend(copy)
+    }
+
+    fun close() {
+        frameChannel.close()
+        collectorJob.cancel()
     }
 }
 

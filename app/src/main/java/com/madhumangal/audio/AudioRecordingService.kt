@@ -13,6 +13,7 @@ import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DualBusAudioSplitter
 import com.madhumangal.core.audio.VadFrameTracker
+import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.stt.LiveSpeechRecognizer
 import com.madhumangal.stt.VoskLiveTranscriber
@@ -55,6 +56,7 @@ class AudioRecordingService : Service() {
 
     private var voskLiveTranscriber: VoskLiveTranscriber? = null
     private var liveSpeechRecognizer: LiveSpeechRecognizer? = null
+    private var liveSttPluginSession: LiveSttPluginSession? = null
 
     private var sessionTimestamp: String = ""
     private var subtitleSequence: Int = 0
@@ -192,39 +194,34 @@ class AudioRecordingService : Service() {
         }
     }
 
-    private fun initializeLiveStt(prefs: UserPreferences) {
-        if (prefs.selectedSttModel == UserPreferences.STT_MODEL_GOOGLE_SPEECH) {
-            AppLogger.i("STT", "Starting LiveSpeechRecognizer (${prefs.selectedLanguage})")
-            mainHandler.post {
-                if (!isRecording) return@post
-                try {
-                    liveSpeechRecognizer = LiveSpeechRecognizer(
-                        context = applicationContext,
-                        initialLanguage = prefs.selectedLanguage,
-                        onPartialResult = { speechAccumulator.onPartial(it) },
-                        onFinalResult = { handleFinalUtterance(it) }
-                    ).apply { startListening() }
-                } catch (e: Exception) {
-                    AppLogger.e("STT", "Failed to start LiveSpeechRecognizer", e)
-                }
-            }
-            return
-        }
-
-        val voskModelDir = AudioLivePipelineHelper.resolveVoskModelDir(applicationContext)
-        if (voskModelDir != null) {
-            AppLogger.i("STT", "Starting VoskLiveTranscriber (${voskModelDir.name}) at 16000Hz")
-            voskLiveTranscriber = VoskLiveTranscriber(
-                modelDir = voskModelDir,
-                sampleRate = DualBusAudioSplitter.ANALYSIS_SAMPLE_RATE_HZ.toFloat(),
+    private suspend fun initializeLiveStt(prefs: UserPreferences) {
+        val plugin = AudioLivePipelineHelper.resolveLiveSttPlugin(applicationContext, prefs.selectedSttModel)
+        if (plugin != null) {
+            AppLogger.i("STT", "Starting live STT via PluginRegistry: ${plugin.pluginId} (${prefs.selectedLanguage})")
+            liveSttPluginSession = LiveSttPluginSession(
+                plugin = plugin,
+                scope = serviceScope,
+                config = AudioStreamConfig(
+                    sampleRateHz = DualBusAudioSplitter.ANALYSIS_SAMPLE_RATE_HZ,
+                    channels = 1,
+                    bitsPerSample = 16,
+                    languageTag = prefs.selectedLanguage
+                ),
                 onPartial = { speechAccumulator.onPartial(it) },
                 onFinal = { handleFinalUtterance(it) }
             )
-        } else {
-            AppLogger.w("STT", "No Vosk offline speech model installed; live transcription inactive.")
-            AudioRecordingState.liveTranscript.value =
-                "(Offline speech model not installed - download in Settings or Recorder screen)"
+            return
         }
+
+        voskLiveTranscriber = AudioLivePipelineHelper.startFallbackLiveStt(
+            context = applicationContext,
+            prefs = prefs,
+            mainHandler = mainHandler,
+            isStillRecording = { isRecording },
+            onPartial = { speechAccumulator.onPartial(it) },
+            onFinal = { handleFinalUtterance(it) },
+            onGoogleReady = { liveSpeechRecognizer = it }
+        )
     }
 
     private fun handleFinalUtterance(text: String) {
@@ -257,6 +254,7 @@ class AudioRecordingService : Service() {
                         val isSpeech16k = vadFrameTracker.isSpeechFrame(analysisPcm, analysisPcm.size)
                         vadFrameTracker.markSpeechFrame(analysisPcm.size, isSpeech16k)
 
+                        liveSttPluginSession?.feedAudio(analysisPcm, analysisPcm.size)
                         voskLiveTranscriber?.feedAudio(analysisPcm, analysisPcm.size)
                         bufferManager.appendPcmData(dualFrame.archivalPcm, dualFrame.archivalPcm.size)
                         AudioLivePipelineHelper.updateLevelMeters(audioBuffer, read)
@@ -297,9 +295,11 @@ class AudioRecordingService : Service() {
             }
         }
         AudioLivePipelineHelper.releaseSilently {
+            liveSttPluginSession?.close()
             voskLiveTranscriber?.flushRemaining()
             voskLiveTranscriber?.close()
         }
+        liveSttPluginSession = null
         voskLiveTranscriber = null
 
         AudioLivePipelineHelper.releaseSilently {

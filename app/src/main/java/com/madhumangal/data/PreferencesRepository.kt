@@ -260,6 +260,27 @@ class PreferencesRepository(
         syncBootPrefs(enabled)
     }
 
+    suspend fun updateLanEndpointUrl(url: String) = setKey(PreferencesKeys.LAN_ENDPOINT_URL, url.trim())
+
+    suspend fun updateLanModelName(model: String) =
+        setKey(PreferencesKeys.LAN_MODEL_NAME, model.trim().ifBlank { "qwen2.5:7b" })
+
+    suspend fun updateLlmRouteOrder(order: String) =
+        setKey(PreferencesKeys.LLM_ROUTE_ORDER, order.trim().ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" })
+
+    suspend fun updateLanAuthToken(token: String) {
+        val trimmed = token.trim()
+        val vault = credentialVault ?: return
+        if (trimmed.isEmpty()) {
+            vault.deleteSecret(SecretAliases.LAN_PC_AUTH_TOKEN)
+        } else {
+            vault.putSecret(SecretAliases.LAN_PC_AUTH_TOKEN, trimmed)
+        }
+    }
+
+    suspend fun getLanAuthToken(): String =
+        credentialVault?.getSecret(SecretAliases.LAN_PC_AUTH_TOKEN)?.getOrNull().orEmpty()
+
     private fun syncBootPrefs(enabled: Boolean) {
         context.applicationContext
             .getSharedPreferences(BOOT_PREFS_NAME, Context.MODE_PRIVATE)
@@ -320,6 +341,9 @@ class PreferencesRepository(
             preferences[PreferencesKeys.SELECTED_CALENDAR_APP] = p.selectedCalendarApp
             preferences[PreferencesKeys.DEV_ADVANCED_VISIBLE_SETTINGS] = p.devAdvancedVisibleSettings
             preferences[PreferencesKeys.AUTO_START_ON_BOOT] = p.autoStartOnBoot
+            preferences[PreferencesKeys.LAN_ENDPOINT_URL] = p.lanEndpointUrl
+            preferences[PreferencesKeys.LAN_MODEL_NAME] = p.lanModelName.ifBlank { "qwen2.5:7b" }
+            preferences[PreferencesKeys.LLM_ROUTE_ORDER] = p.llmRouteOrder.ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" }
         }
         syncBootPrefs(p.autoStartOnBoot)
     }
@@ -328,6 +352,7 @@ class PreferencesRepository(
         credentialVault?.let { vault ->
             vault.deleteSecret(SecretAliases.CLOUD_GEMINI_API_KEY)
             vault.deleteSecret(SecretAliases.HUGGING_FACE_TOKEN)
+            vault.deleteSecret(SecretAliases.LAN_PC_AUTH_TOKEN)
         }
         _secretsFlow.value = "" to ""
         context.dataStore.edit { it.clear() }

@@ -22,6 +22,19 @@ interface ActionExecutorPlugin : MadhuPlugin {
     suspend fun execute(request: ActionRequest): ActionResult
 }
 
+/** Calendar event returned by conflict queries for proactive interruption decisions. */
+data class CalendarConflictEvent(
+    val eventId: Long,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
+/** Contract allowing interruption policies to query calendar overlaps without module coupling. */
+interface CalendarConflictProvider : MadhuPlugin {
+    suspend fun queryConflicts(startMs: Long, endMs: Long): Result<List<CalendarConflictEvent>>
+}
+
 enum class TriggerType {
     SCHEDULE,
     GEOFENCE,

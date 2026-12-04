@@ -79,6 +79,9 @@ internal object PreferencesKeys {
     val APP_LOGO_STYLE = stringPreferencesKey("app_logo_style")
     val CUSTOM_APP_LOGO_URI = stringPreferencesKey("custom_app_logo_uri")
     val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
+    val LAN_ENDPOINT_URL = stringPreferencesKey("lan_endpoint_url")
+    val LAN_MODEL_NAME = stringPreferencesKey("lan_model_name")
+    val LLM_ROUTE_ORDER = stringPreferencesKey("llm_route_order")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -173,6 +176,10 @@ internal fun mapPreferencesToUserPreferences(
         homeCardOffsetY = preferences[PreferencesKeys.HOME_CARD_OFFSET_Y] ?: 0f,
         appLogoStyle = preferences[PreferencesKeys.APP_LOGO_STYLE] ?: "DEFAULT",
         customAppLogoUri = preferences[PreferencesKeys.CUSTOM_APP_LOGO_URI] ?: "",
-        autoStartOnBoot = preferences[PreferencesKeys.AUTO_START_ON_BOOT] ?: false
+        autoStartOnBoot = preferences[PreferencesKeys.AUTO_START_ON_BOOT] ?: false,
+        lanEndpointUrl = preferences[PreferencesKeys.LAN_ENDPOINT_URL] ?: "",
+        lanModelName = preferences[PreferencesKeys.LAN_MODEL_NAME]?.takeIf { it.isNotBlank() } ?: "qwen2.5:7b",
+        llmRouteOrder = preferences[PreferencesKeys.LLM_ROUTE_ORDER]?.takeIf { it.isNotBlank() }
+            ?: "LAN_PC,LOCAL_LLM,GEMINI_CLOUD"
     )
 }

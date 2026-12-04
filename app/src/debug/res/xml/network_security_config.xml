@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug builds additionally allow arbitrary user-entered local RFC-1918 LAN PC IPs -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

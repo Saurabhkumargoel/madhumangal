@@ -38,7 +38,7 @@ git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 || BASE_REF="HEAD~1"
 
 LEGACY_UI_ALLOWLIST="SettingsTab.kt DashboardTab.kt MainViewModel.kt AudioPlayerCard.kt DumbHomeTab.kt LogsTab.kt MainScreen.kt"
 
-echo "[1/6] Checking Kotlin file size ratchet (<= 400 lines on all new/modified & core/plugin files)..."
+echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines on all new/modified & core/plugin files)..."
 CHANGED_KT=$( { git diff --name-only "$BASE_REF" -- '*.kt' 2>/dev/null || true; git ls-files --others --exclude-standard -- '*.kt' 2>/dev/null || true; } | sort -u )
 while IFS= read -r file; do
   [ -z "$file" ] || [ ! -f "$file" ] && continue
@@ -67,35 +67,41 @@ while IFS= read -r file; do
   fi
 done <<< "$ALL_KT"
 
-echo "[2/6] Checking zero runBlocking in src/main..."
+echo "[2/7] Checking zero runBlocking in src/main..."
 MAIN_KT=$(find . -path "*/src/main/*" -name "*.kt" -not -path "*/build/*" 2>/dev/null || true)
 if [ -n "$MAIN_KT" ] && echo "$MAIN_KT" | xargs grep -Hn "runBlocking" 2>/dev/null; then
   echo "FAIL: runBlocking found in src/main"
   FAIL=1
 fi
 
-echo "[3/6] Checking zero fallbackToDestructiveMigration..."
+echo "[3/7] Checking zero fallbackToDestructiveMigration..."
 if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs grep -Hn "fallbackToDestructiveMigration" 2>/dev/null; then
   echo "FAIL: fallbackToDestructiveMigration found"
   FAIL=1
 fi
 
-echo "[4/6] Checking zero retired gemini-1.5-flash..."
+echo "[4/7] Checking zero retired gemini-1.5-flash..."
 if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs grep -Hn "gemini-1\.5-flash" 2>/dev/null; then
   echo "FAIL: gemini-1.5-flash found"
   FAIL=1
 fi
 
-echo "[5/6] Checking zero '?key=' API key query params..."
+echo "[5/7] Checking zero '?key=' API key query params..."
 if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs grep -Hn "?key=" 2>/dev/null; then
   echo "FAIL: '?key=' query parameter found"
   FAIL=1
 fi
 
-echo "[6/6] Checking zero legacy GoodEcho / com.echo identifiers..."
+echo "[6/7] Checking zero legacy GoodEcho / com.echo identifiers..."
 BUILD_AND_MANIFEST=$(find . \( -path "*/src/*" -o -name "*.gradle.kts" \) -not -path "*/build/*" 2>/dev/null || true)
 if [ -n "$BUILD_AND_MANIFEST" ] && echo "$BUILD_AND_MANIFEST" | xargs grep -HnE "GoodEcho|com\.echo" 2>/dev/null; then
   echo "FAIL: Legacy GoodEcho or com.echo reference found"
+  FAIL=1
+fi
+
+echo "[7/7] Checking zero hardcoded 'Madhu' / 'मधु' wake literals in plugins/voice-interrupter/src/main..."
+if [ -d "plugins/voice-interrupter/src/main" ] && grep -rniE "(^|[^a-zA-Z])madhu([^a-zA-Z]|$)|मधु" plugins/voice-interrupter/src/main; then
+  echo "FAIL: Hardcoded 'Madhu' or 'मधु' wake literal found in plugins/voice-interrupter/src/main"
   FAIL=1
 fi
 
@@ -110,11 +116,15 @@ echo "ALL STATIC GATES PASSED"
 ```powershell
 $ErrorActionPreference = "Stop"
 $fail = 0
+$ErrorActionPreference = "Continue"
 $baseRef = if (git rev-parse --verify v2/autopilot 2>$null) { "v2/autopilot" } else { "HEAD~1" }
+$ErrorActionPreference = "Stop"
 $allowlist = @("SettingsTab.kt", "DashboardTab.kt", "MainViewModel.kt", "AudioPlayerCard.kt", "DumbHomeTab.kt", "LogsTab.kt", "MainScreen.kt")
 
-Write-Host "[1/6] Checking Kotlin file size ratchet (<= 400 lines)..."
+Write-Host "[1/7] Checking Kotlin file size ratchet (<= 400 lines)..."
+$ErrorActionPreference = "Continue"
 $changedKt = @(git diff --name-only $baseRef -- '*.kt' 2>$null) + @(git ls-files --others --exclude-standard -- '*.kt' 2>$null) | Sort-Object -Unique
+$ErrorActionPreference = "Stop"
 foreach ($f in $changedKt) {
     if ($f -and (Test-Path $f)) {
         $lines = (Get-Content $f | Measure-Object -Line).Lines
@@ -134,26 +144,32 @@ foreach ($f in $allKt) {
 }
 
 $mainKt = $allKt | Where-Object { $_.FullName -match '\\src\\main\\' }
-Write-Host "[2/6] Checking zero runBlocking in src/main..."
+Write-Host "[2/7] Checking zero runBlocking in src/main..."
 $m = $mainKt | Select-String -Pattern '\brunBlocking\b'
 if ($m) { $m | Format-Table Path, LineNumber, Line; $fail = 1 }
 
-Write-Host "[3/6] Checking zero fallbackToDestructiveMigration..."
+Write-Host "[3/7] Checking zero fallbackToDestructiveMigration..."
 $m = $allKt | Select-String -Pattern 'fallbackToDestructiveMigration'
 if ($m) { $m | Format-Table Path, LineNumber, Line; $fail = 1 }
 
-Write-Host "[4/6] Checking zero retired gemini-1.5-flash..."
+Write-Host "[4/7] Checking zero retired gemini-1.5-flash..."
 $m = $allKt | Select-String -Pattern 'gemini-1\.5-flash'
 if ($m) { $m | Format-Table Path, LineNumber, Line; $fail = 1 }
 
-Write-Host "[5/6] Checking zero '?key=' API key query params..."
+Write-Host "[5/7] Checking zero '?key=' API key query params..."
 $m = $allKt | Select-String -SimpleMatch '?key='
 if ($m) { $m | Format-Table Path, LineNumber, Line; $fail = 1 }
 
-Write-Host "[6/6] Checking zero legacy GoodEcho / com.echo identifiers..."
+Write-Host "[6/7] Checking zero legacy GoodEcho / com.echo identifiers..."
 $scope = @($allKt) + @(Get-ChildItem -Recurse -Include *.gradle.kts, AndroidManifest.xml | Where-Object { $_.FullName -notmatch '\\build\\' })
 $m = $scope | Select-String -Pattern 'GoodEcho|com\.echo'
 if ($m) { $m | Format-Table Path, LineNumber, Line; $fail = 1 }
+
+Write-Host "[7/7] Checking zero hardcoded 'Madhu' / 'मधु' wake literals in plugins/voice-interrupter/src/main..."
+if (Test-Path "plugins/voice-interrupter/src/main") {
+    $m = Get-ChildItem -Recurse plugins/voice-interrupter/src/main -Filter *.kt | Select-String -Pattern '(?<![a-zA-Z])madhu(?![a-zA-Z])|मधु'
+    if ($m) { $m | Format-Table Path, LineNumber, Line; $fail = 1 }
+}
 
 if ($fail -ne 0) { throw "STATIC GATES FAILED" }
 Write-Host "ALL STATIC GATES PASSED"

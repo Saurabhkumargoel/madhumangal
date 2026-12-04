@@ -23,5 +23,14 @@ include(
     ":core:kernel",
     ":core:audio",
     ":core:database",
-    ":core:security"
+    ":core:security",
+    ":plugins:stt-vosk",
+    ":plugins:stt-android",
+    ":plugins:voice-interrupter",
+    ":plugins:action-calendar",
+    ":plugins:action-alarm",
+    ":plugins:trigger-geofence",
+    ":plugins:llm-gemini",
+    ":plugins:llm-lan-spooler",
+    ":plugins:llm-router"
 )

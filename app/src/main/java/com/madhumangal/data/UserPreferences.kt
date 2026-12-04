@@ -72,7 +72,10 @@ data class UserPreferences(
     val homeCardOffsetY: Float = 0f,
     val appLogoStyle: String = "DEFAULT",
     val customAppLogoUri: String = "",
-    val autoStartOnBoot: Boolean = false
+    val autoStartOnBoot: Boolean = false,
+    val lanEndpointUrl: String = "",
+    val lanModelName: String = "qwen2.5:7b",
+    val llmRouteOrder: String = "LAN_PC,LOCAL_LLM,GEMINI_CLOUD"
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER

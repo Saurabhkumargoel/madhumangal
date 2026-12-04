@@ -1,7 +1,13 @@
 package com.madhumangal.stt
 
 import android.content.Context
+import com.madhumangal.MadhumangalApplication
 import com.madhumangal.ai.TinyAiProcessor
+import com.madhumangal.core.kernel.PluginRegistry
+import com.madhumangal.core.pluginapi.PluginHealth
+import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
+import com.madhumangal.core.pluginapi.stt.SttCapability as PluginSttCapability
+import com.madhumangal.core.pluginapi.stt.SttPlugin
 import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.AudioSegmentDao
 import com.madhumangal.data.NoteTaskDao
@@ -22,7 +28,8 @@ class TranscriptionManager(
     private val context: Context,
     private val audioSegmentDao: AudioSegmentDao,
     private val transcriptionDao: TranscriptionDao,
-    private val noteTaskDao: NoteTaskDao
+    private val noteTaskDao: NoteTaskDao,
+    private val pluginRegistryProvider: (() -> PluginRegistry?)? = null
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val transcriptionQueue = Channel<Pair<Long, String?>>(Channel.UNLIMITED)
@@ -57,19 +64,24 @@ class TranscriptionManager(
         val textToUse = if (!liveTranscript.isNullOrBlank()) {
             liveTranscript
         } else if (audioFile.exists() && audioFile.length() > 44) {
-            // Live speech was empty or disconnected; automatically decode the recorded audio chunk
-            val targetModel = if (UserPreferences.getModelCapability(prefs.selectedSttModel) == SttCapability.LIVE_ONLY) {
-                UserPreferences.STT_MODEL_VOSK_HINDI
+            val pluginDecoded = decodeViaPluginRegistry(audioFile, prefs)
+            if (pluginDecoded != null) {
+                pluginDecoded
             } else {
-                prefs.selectedSttModel
-            }
-            com.madhumangal.util.AppLogger.i("TRANSCRIPTION", "Live speech stream was blank; decoding ${audioFile.name} with offline model ($targetModel)...")
-            val res = sttEngine.transcribeAudioFile(audioFile, targetModel)
-            val decoded = res.getOrNull()
-            if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
-                decoded
-            } else {
-                "[Audio Recorded: ${audioFile.name}]"
+                // Live speech was empty or disconnected; automatically decode the recorded audio chunk
+                val targetModel = if (UserPreferences.getModelCapability(prefs.selectedSttModel) == SttCapability.LIVE_ONLY) {
+                    UserPreferences.STT_MODEL_VOSK_HINDI
+                } else {
+                    prefs.selectedSttModel
+                }
+                com.madhumangal.util.AppLogger.i("TRANSCRIPTION", "Live speech stream was blank; decoding ${audioFile.name} with offline model ($targetModel)...")
+                val res = sttEngine.transcribeAudioFile(audioFile, targetModel)
+                val decoded = res.getOrNull()
+                if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
+                    decoded
+                } else {
+                    "[Audio Recorded: ${audioFile.name}]"
+                }
             }
         } else {
             "[Ambient Audio: ${audioFile.name}]"
@@ -137,5 +149,50 @@ class TranscriptionManager(
                 e.printStackTrace()
             }
         }
+    }
+
+    private fun resolvePluginRegistry(): PluginRegistry? {
+        pluginRegistryProvider?.invoke()?.let { return it }
+        val app = context.applicationContext as? MadhumangalApplication ?: return null
+        return runCatching { app.pluginRegistry }.getOrNull()
+    }
+
+    private suspend fun decodeViaPluginRegistry(audioFile: File, prefs: UserPreferences): String? {
+        val registry = resolvePluginRegistry() ?: return null
+        val preferredId = when {
+            prefs.selectedSttModel.startsWith("vosk") -> "vosk_stt"
+            prefs.selectedSttModel == UserPreferences.STT_MODEL_GOOGLE_SPEECH -> "vosk_stt"
+            else -> prefs.selectedSttModel
+        }
+        val allowFallback = preferredId == "vosk_stt" || prefs.cloudApiKey.isBlank()
+        val candidates = buildList {
+            (registry.findById(preferredId) as? SttPlugin)?.let { add(it) }
+            if (allowFallback) {
+                registry.sttPlugins()
+                    .filter { it.pluginId != preferredId && it.capability != PluginSttCapability.LIVE_ONLY }
+                    .forEach { add(it) }
+            }
+        }
+        for (plugin in candidates) {
+            if (plugin.capability == PluginSttCapability.LIVE_ONLY) continue
+            val healthy = runCatching { plugin.healthCheck() == PluginHealth.Healthy }.getOrDefault(false)
+            if (!healthy) continue
+
+            val config = AudioStreamConfig(
+                sampleRateHz = prefs.sampleRate.coerceAtLeast(16_000),
+                channels = 1,
+                bitsPerSample = 16,
+                languageTag = prefs.selectedLanguage
+            )
+            val result = plugin.transcribeFile(audioFile.absolutePath, config)
+            if (result.isSuccess) {
+                val combined = result.getOrThrow()
+                    .mapNotNull { it.text.trim().takeIf(String::isNotBlank) }
+                    .joinToString(" ")
+                    .trim()
+                return if (combined.isNotBlank()) combined else "[Silence: ${audioFile.name}]"
+            }
+        }
+        return null
     }
 }
