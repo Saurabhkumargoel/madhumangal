@@ -158,6 +158,49 @@ class ReleaseNotesGeneratorTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 grn.scan_apks(empty_dir)
 
+    def test_categorizes_core_and_full_apks_in_download_table(self) -> None:
+        self.assertEqual("core", grn.detect_flavor("Madhumangal-v0.1.0-alpha.2-core-arm64-v8a.apk"))
+        self.assertEqual("full", grn.detect_flavor("Madhumangal-v0.1.0-alpha.2-full-universal.apk"))
+        self.assertEqual("standard", grn.detect_flavor("Madhumangal-v0.1.0-alpha.1-arm64-v8a.apk"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apk_dir = root / "dist"
+            apk_dir.mkdir()
+            payloads = {
+                "Madhumangal-v0.1.0-alpha.2-core-arm64-v8a.apk": b"core-arm64-" * 400,
+                "Madhumangal-v0.1.0-alpha.2-core-armeabi-v7a.apk": b"core-armv7-" * 350,
+                "Madhumangal-v0.1.0-alpha.2-core-x86_64.apk": b"core-x86_64-" * 420,
+                "Madhumangal-v0.1.0-alpha.2-core-x86.apk": b"core-x86-" * 300,
+                "Madhumangal-v0.1.0-alpha.2-core-universal.apk": b"core-uni-" * 700,
+                "Madhumangal-v0.1.0-alpha.2-full-arm64-v8a.apk": b"full-arm64-" * 900,
+                "Madhumangal-v0.1.0-alpha.2-full-universal.apk": b"full-uni-" * 1200,
+            }
+            for filename, data in payloads.items():
+                (apk_dir / filename).write_bytes(data)
+
+            out_notes = apk_dir / "RELEASE_NOTES.md"
+            out_sums = apk_dir / "SHA256SUMS.txt"
+            rc = grn.main([
+                "--tag", "v0.1.0-alpha.2",
+                "--apk-dir", str(apk_dir),
+                "--out-notes", str(out_notes),
+                "--out-checksums", str(out_sums),
+                "--signed-mode", "debug",
+                "--repo-root", str(root),
+            ])
+            self.assertEqual(0, rc)
+            notes = out_notes.read_text(encoding="utf-8")
+            self.assertIn("**APKs:** `7`", notes)
+            self.assertIn("### Core APKs (Lightweight — Recommended)", notes)
+            self.assertIn("### Full Bundle APKs (All Plugins Pre-Enabled)", notes)
+            self.assertIn("| `arm64-v8a` | `Madhumangal-v0.1.0-alpha.2-core-arm64-v8a.apk` |", notes)
+            self.assertIn("| `universal` | `Madhumangal-v0.1.0-alpha.2-full-universal.apk` |", notes)
+            core_idx = notes.index("### Core APKs")
+            full_idx = notes.index("### Full Bundle APKs")
+            self.assertLess(core_idx, full_idx)
+            self.assertEqual(7, len(out_sums.read_text(encoding="utf-8").strip().splitlines()))
+
 
 if __name__ == "__main__":
     unittest.main()

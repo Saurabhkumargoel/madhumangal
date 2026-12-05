@@ -101,6 +101,7 @@ fun MainScreen(
     val pendingLanJobCount by viewModel.pendingLanJobCount.collectAsState(initial = 0)
     val isFlushingLanJobs by viewModel.isFlushingLanJobs.collectAsState(initial = false)
     val speakerProfiles by viewModel.speakerProfiles.collectAsState(initial = emptyList())
+    val modelDownloadStates by viewModel.modelDownloadStates.collectAsState(initial = emptyMap())
     val liveSttError by viewModel.liveSttError.collectAsState(initial = null)
 
     var showAiAskSheet by remember { mutableStateOf(false) }
@@ -132,8 +133,8 @@ fun MainScreen(
     var lastClickedTab by remember { mutableStateOf<MainTab?>(null) }
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(userPreferences.lastSeenVersionCode) {
-        if (AppConstants.VERSION_CODE > userPreferences.lastSeenVersionCode) {
+    LaunchedEffect(userPreferences.hasCompletedOnboarding, userPreferences.lastSeenVersionCode) {
+        if (userPreferences.hasCompletedOnboarding && AppConstants.VERSION_CODE > userPreferences.lastSeenVersionCode) {
             val unread = ReleaseNotesRegistry.getReleasesSince(userPreferences.lastSeenVersionCode)
             if (unread.isNotEmpty()) {
                 releasesToShow = unread
@@ -334,15 +335,23 @@ fun MainScreen(
             )
         }
         if (!userPreferences.hasCompletedOnboarding) {
-            OnboardingSetupDialog(isHindi = isHindi) { lang, mode, sttModel ->
-                viewModel.updateAppLanguage(lang)
-                viewModel.updateSettingsMode(mode)
-                viewModel.updateSttModel(sttModel)
-                if (sttModel == UserPreferences.STT_MODEL_VOSK_HINDI || sttModel == UserPreferences.STT_MODEL_VOSK_EN_IN) {
-                    viewModel.startOrResumeModelDownload(sttModel)
+            FirstLaunchWizardDialog(
+                initialIsHindi = isHindi,
+                downloadedModels = userPreferences.downloadedModels,
+                modelDownloadStates = modelDownloadStates,
+                onStartOfflineModelDownload = { modelId -> viewModel.startOrResumeModelDownload(modelId) },
+                onCancelOfflineModelDownload = { modelId -> viewModel.cancelModelDownload(modelId) },
+                onComplete = { completion ->
+                    viewModel.updateAppLanguage(completion.appLanguage)
+                    viewModel.updateLanguage(completion.speechLanguage)
+                    viewModel.updateCustomBotName(completion.assistantName)
+                    viewModel.updateSettingsMode(completion.settingsMode)
+                    viewModel.updateOperatingMode(completion.operatingMode)
+                    viewModel.updateSttModel(completion.selectedSttModel)
+                    viewModel.updateLastSeenVersionCode(AppConstants.VERSION_CODE)
+                    viewModel.completeOnboarding()
                 }
-                viewModel.completeOnboarding()
-            }
+            )
         }
     }
 }

@@ -5,4 +5,6 @@ import com.madhumangal.BuildConfig
 object AppConstants {
     val APP_VERSION: String get() = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int get() = BuildConfig.VERSION_CODE
+    val DISTRIBUTION_FLAVOR: String get() = BuildConfig.DISTRIBUTION_FLAVOR
+    val PRE_ENABLE_ALL_PLUGINS: Boolean get() = BuildConfig.PRE_ENABLE_ALL_PLUGINS
 }

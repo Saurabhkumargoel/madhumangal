@@ -54,8 +54,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run Gradle unit tests
-        run: ./gradlew testDebugUnitTest :core:kernel:test --no-daemon
+      - name: Run Gradle core unit tests and build Core Debug APK
+        run: ./gradlew testCoreDebugUnitTest :core:kernel:test assembleCoreDebug --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -122,10 +122,7 @@ jobs:
           python3 tools/check_fdroid_compliance.py
           echo "ALL STATIC & F-DROID GATES PASSED"
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon
-
-      - name: Verify exported debug APK
+      - name: Verify exported Core debug APK
         shell: bash
         run: |
           set -euo pipefail
