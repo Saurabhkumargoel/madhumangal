@@ -34,7 +34,7 @@ object AppThemeColors {
         surfaceVariantDark = scheme.surfaceVariant
         primaryBlue = scheme.primary
         accentPurple = scheme.secondary
-        activeRed = scheme.tertiary
+        activeRed = if (themeId == "LIGHT") Color(0xFFDC2626) else Color(0xFFEF4444)
         textPrimary = scheme.onBackground
         textSecondary = scheme.onSurface.copy(alpha = 0.75f)
         textMuted = scheme.onSurface.copy(alpha = 0.5f)

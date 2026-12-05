@@ -68,6 +68,7 @@ class TranscriptionManager(
         val audioFile = File(segment.filePath)
         val prefs = prefsRepo.userPreferencesFlow.first()
 
+        var failureReason: String? = null
         val textToUse = if (!liveTranscript.isNullOrBlank()) {
             liveTranscript
         } else if (audioFile.exists() && audioFile.length() > 44) {
@@ -87,11 +88,34 @@ class TranscriptionManager(
                 if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
                     decoded
                 } else {
-                    "[Audio Recorded: ${audioFile.name}]"
+                    failureReason = res.exceptionOrNull()?.message
+                        ?: com.madhumangal.audio.AudioRecordingState.liveSttError.value
+                        ?: "Offline Vosk model not installed — tap to download"
+                    "[ERROR] $failureReason"
                 }
             }
         } else {
-            "[Ambient Audio: ${audioFile.name}]"
+            failureReason = "Audio file missing or empty (${audioFile.name})"
+            "[ERROR] $failureReason"
+        }
+
+        if (failureReason != null) {
+            com.madhumangal.util.AppLogger.e(
+                "TRANSCRIPTION",
+                "Transcription FAILED for ${audioFile.name}: $failureReason (skipping transcript/AI notes file saves)"
+            )
+            transcriptionDao.insertTranscription(
+                Transcription(
+                    segmentId = segment.id,
+                    text = textToUse,
+                    timestampMillis = segment.startTimeMillis,
+                    durationSeconds = segment.durationSeconds,
+                    confidence = 0.0f
+                )
+            )
+            audioSegmentDao.updateSegment(segment.copy(status = AudioSegment.STATUS_FAILED))
+            com.madhumangal.audio.AudioRecordingState.liveSttError.value = failureReason
+            return
         }
 
         // Insert into transcriptions table
@@ -107,7 +131,9 @@ class TranscriptionManager(
         // Update live transcript display, diarize, save TranscriptUtterance & publish to EventBus ONLY if real speech
         val isRealSpeech = !textToUse.startsWith("[Ambient") &&
             !textToUse.startsWith("[Silence") &&
-            !textToUse.startsWith("[Audio Recorded")
+            !textToUse.startsWith("[No speech detected") &&
+            !textToUse.startsWith("[Audio Recorded") &&
+            !textToUse.startsWith("[ERROR]")
         if (isRealSpeech) {
             val diarizedSegment = if (audioFile.exists() && audioFile.length() > 44L) {
                 diarizeSegmentIfHealthy(audioFile, prefs.sampleRate.coerceAtLeast(16_000))
@@ -149,7 +175,7 @@ class TranscriptionManager(
         }
 
         // Process with Tiny AI to extract NoteTasks ONLY if real speech is present!
-        val extractedTasks = if (!textToUse.startsWith("[Ambient") && !textToUse.startsWith("[Silence") && !textToUse.startsWith("[Audio Recorded")) {
+        val extractedTasks = if (isRealSpeech) {
             val hierarchical = tinyAiProcessor.processTranscriptionHierarchical(textToUse, transcriptionId)
             val saved = tinyAiProcessor.saveHierarchicalTasksToDatabase(noteTaskDao, hierarchical)
             com.madhumangal.util.AppLogger.i("AI", "Extracted ${saved.size} background tasks into Dashboard:")
@@ -161,27 +187,29 @@ class TranscriptionManager(
             emptyList()
         }
 
-        // Save transcription and AI notes files to user configured folders (default: Download/App data/poc/yesboss)
-        try {
-            com.madhumangal.util.AppStorageManager.saveTranscriptionToFile(
-                context = context,
-                audioFileName = audioFile.name,
-                text = textToUse,
-                durationSeconds = segment.durationSeconds,
-                overlapSeconds = segment.overlapSeconds,
-                engineName = prefs.selectedSttModel,
-                tasks = extractedTasks,
-                customTranscriptionDir = prefs.transcriptionFolderPath
-            )
-            com.madhumangal.util.AppStorageManager.saveNotesToFile(
-                context = context,
-                audioFileName = audioFile.name,
-                transcriptionText = textToUse,
-                tasks = extractedTasks,
-                customNotesDir = prefs.notesFolderPath
-            )
-        } catch (e: Exception) {
-            com.madhumangal.util.AppLogger.e("STORAGE", "Error saving transcript/note file", e)
+        // Save transcription and AI notes files ONLY when real speech was captured (avoid empty dummy saves)
+        if (isRealSpeech) {
+            try {
+                com.madhumangal.util.AppStorageManager.saveTranscriptionToFile(
+                    context = context,
+                    audioFileName = audioFile.name,
+                    text = textToUse,
+                    durationSeconds = segment.durationSeconds,
+                    overlapSeconds = segment.overlapSeconds,
+                    engineName = prefs.selectedSttModel,
+                    tasks = extractedTasks,
+                    customTranscriptionDir = prefs.transcriptionFolderPath
+                )
+                com.madhumangal.util.AppStorageManager.saveNotesToFile(
+                    context = context,
+                    audioFileName = audioFile.name,
+                    transcriptionText = textToUse,
+                    tasks = extractedTasks,
+                    customNotesDir = prefs.notesFolderPath
+                )
+            } catch (e: Exception) {
+                com.madhumangal.util.AppLogger.e("STORAGE", "Error saving transcript/note file", e)
+            }
         }
 
         // Mark segment COMPLETED

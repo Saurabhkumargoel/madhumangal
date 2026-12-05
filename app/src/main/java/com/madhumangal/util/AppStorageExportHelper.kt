@@ -102,7 +102,7 @@ internal object AppStorageExportHelper {
     suspend fun exportModelsDirectory(context: Context, customDestDir: String? = null): AppStorageManager.ExportResult = withContext(Dispatchers.IO) {
         val sourceDir = AppStorageManager.getModelsDirectory(context)
         val targetDir = if (!customDestDir.isNullOrBlank()) File(customDestDir).apply { mkdirs() }
-        else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "App data/poc/yesboss/models").apply { mkdirs() }
+        else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "App data/Madhumangal/models").apply { mkdirs() }
 
         var modelsCopied = 0
         try {

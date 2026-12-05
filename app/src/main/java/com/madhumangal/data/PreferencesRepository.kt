@@ -139,11 +139,41 @@ class PreferencesRepository(
         }
     }
 
-    suspend fun updateAudioFolderPath(path: String) = setKey(PreferencesKeys.AUDIO_FOLDER_PATH, path.trim())
-    suspend fun updateTranscriptionFolderPath(path: String) = setKey(PreferencesKeys.TRANSCRIPTION_FOLDER_PATH, path.trim())
-    suspend fun updateNotesFolderPath(path: String) = setKey(PreferencesKeys.NOTES_FOLDER_PATH, path.trim())
-    suspend fun updateLogsFolderPath(path: String) = setKey(PreferencesKeys.LOGS_FOLDER_PATH, path.trim())
-    suspend fun updateBaseFolderPath(path: String) = setKey(PreferencesKeys.BASE_FOLDER_PATH, path.trim())
+    suspend fun updateAudioFolderPath(path: String) {
+        val trimmed = path.trim()
+        com.madhumangal.util.AppStorageSafHelper.saveAudioPath(context, trimmed)
+        setKey(PreferencesKeys.AUDIO_FOLDER_PATH, trimmed)
+    }
+
+    suspend fun updateTranscriptionFolderPath(path: String) {
+        val trimmed = path.trim()
+        com.madhumangal.util.AppStorageSafHelper.saveTranscriptionsPath(context, trimmed)
+        setKey(PreferencesKeys.TRANSCRIPTION_FOLDER_PATH, trimmed)
+    }
+
+    suspend fun updateNotesFolderPath(path: String) {
+        val trimmed = path.trim()
+        com.madhumangal.util.AppStorageSafHelper.saveNotesPath(context, trimmed)
+        setKey(PreferencesKeys.NOTES_FOLDER_PATH, trimmed)
+    }
+
+    suspend fun updateLogsFolderPath(path: String) {
+        val trimmed = path.trim()
+        com.madhumangal.util.AppStorageSafHelper.saveLogsPath(context, trimmed)
+        setKey(PreferencesKeys.LOGS_FOLDER_PATH, trimmed)
+    }
+
+    suspend fun updateBaseFolderPath(path: String) {
+        val trimmed = path.trim()
+        com.madhumangal.util.AppStorageSafHelper.saveBasePath(context, trimmed)
+        setKey(PreferencesKeys.BASE_FOLDER_PATH, trimmed)
+    }
+
+    suspend fun updateBaseTreeUri(treeUri: String) {
+        val trimmed = treeUri.trim()
+        com.madhumangal.util.AppStorageSafHelper.saveBaseTreeUri(context, trimmed)
+        setKey(PreferencesKeys.BASE_TREE_URI, trimmed)
+    }
     suspend fun updateLastExportSourcePath(path: String) = setKey(PreferencesKeys.LAST_EXPORT_SOURCE_PATH, path.trim())
     suspend fun updateActiveTheme(theme: String) = setKey(PreferencesKeys.ACTIVE_THEME, theme)
     suspend fun updatePinnedCategories(pinned: Set<String>) = setKey(PreferencesKeys.PINNED_CATEGORIES, pinned)
@@ -328,58 +358,18 @@ class PreferencesRepository(
         if (p.huggingFaceToken.isNotBlank()) updateHuggingFaceToken(p.huggingFaceToken)
 
         context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SETTINGS_MODE] = p.settingsMode.name
-            preferences[PreferencesKeys.BUFFER_LENGTH_SECONDS] = p.bufferLengthSeconds
-            preferences[PreferencesKeys.OVERLAP_SECONDS] = p.overlapSeconds
-            preferences[PreferencesKeys.SAMPLE_RATE] = p.sampleRate
-            preferences[PreferencesKeys.LIVE_TRANSCRIBE] = p.liveTranscribe
-            preferences[PreferencesKeys.SKIP_SILENCE] = p.skipSilence
-            preferences[PreferencesKeys.AUTO_DELETE_AUDIO] = p.autoDeleteAudio
-            preferences[PreferencesKeys.SELECTED_LANGUAGE] = p.selectedLanguage
-            preferences[PreferencesKeys.SELECTED_STT_MODEL] = p.selectedSttModel
-            preferences[PreferencesKeys.SELECTED_AI_MODEL] = p.selectedAiModel
-            preferences[PreferencesKeys.CLOUD_MODEL_NAME] = GeminiApiService.normalizeModelName(p.cloudModelName)
-            preferences[PreferencesKeys.AUDIO_FOLDER_PATH] = p.audioFolderPath
-            preferences[PreferencesKeys.TRANSCRIPTION_FOLDER_PATH] = p.transcriptionFolderPath
-            preferences[PreferencesKeys.NOTES_FOLDER_PATH] = p.notesFolderPath
-            preferences[PreferencesKeys.LOGS_FOLDER_PATH] = p.logsFolderPath
-            preferences[PreferencesKeys.BASE_FOLDER_PATH] = p.baseFolderPath
-            preferences[PreferencesKeys.ACTIVE_THEME] = p.activeTheme
-            preferences[PreferencesKeys.APP_LANGUAGE] = p.appLanguage
-            preferences[PreferencesKeys.IS_WEB_SEARCH_ENABLED] = p.isWebSearchEnabled
-            preferences[PreferencesKeys.CUSTOM_SYSTEM_PROMPT] = p.customSystemPrompt
-            preferences[PreferencesKeys.AI_LANGUAGE] = p.aiLanguage
-            preferences[PreferencesKeys.FONT_SCALE] = p.fontScale
-            preferences[PreferencesKeys.FONT_MODE] = p.fontMode
-            preferences[PreferencesKeys.CUSTOM_THEME_JSON] = p.customThemeJson
-            preferences[PreferencesKeys.CUSTOM_AI_MODELS] = p.customAiModels
-            preferences[PreferencesKeys.TTS_SPEED] = p.ttsSpeed
-            preferences[PreferencesKeys.PINNED_CATEGORIES] = p.pinnedCategories
-            preferences[PreferencesKeys.CUSTOM_CATEGORIES] = p.customCategories
-            preferences[PreferencesKeys.LOG_FILE_EXTENSION] = p.logFileExtension
-            preferences[PreferencesKeys.RECORDER_LAYOUT_MODE] = p.recorderLayoutMode
-            preferences[PreferencesKeys.DEFAULT_ABORT_SELECTION] = p.defaultAbortSelection
-            preferences[PreferencesKeys.SHOW_LOGS_TAB] = p.showLogsTab
-            preferences[PreferencesKeys.SHOW_AI_TAB] = p.showAiTab
-            preferences[PreferencesKeys.HOME_TAB] = p.homeTab
-            preferences[PreferencesKeys.SHOW_DASHBOARD_TAB] = p.showDashboardTab
-            preferences[PreferencesKeys.SHOW_RECORDER_TAB] = p.showRecorderTab
-            preferences[PreferencesKeys.SHOW_MEDIA_TAB] = p.showMediaTab
-            preferences[PreferencesKeys.SHOW_ASSISTANT_TAB] = p.showAssistantTab
-            preferences[PreferencesKeys.TAB_ORDER] = p.tabOrder
-            preferences[PreferencesKeys.BOT_CUSTOM_ACTIONS] = p.botCustomActions
-            preferences[PreferencesKeys.BOT_INTERRUPTION_NOISE_GATE_DB] = p.botInterruptionNoiseGateDb
-            preferences[PreferencesKeys.LOG_GROUPING_GAP_MINUTES] = p.logGroupingGapMinutes
-            preferences[PreferencesKeys.LOG_FILES_PER_PAGE] = p.logFilesPerPage
-            preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] = p.hasCompletedOnboarding
-            preferences[PreferencesKeys.SELECTED_CALENDAR_APP] = p.selectedCalendarApp
-            preferences[PreferencesKeys.DEV_ADVANCED_VISIBLE_SETTINGS] = p.devAdvancedVisibleSettings
-            preferences[PreferencesKeys.AUTO_START_ON_BOOT] = p.autoStartOnBoot
-            preferences[PreferencesKeys.LAN_ENDPOINT_URL] = p.lanEndpointUrl
-            preferences[PreferencesKeys.LAN_MODEL_NAME] = p.lanModelName.ifBlank { "qwen2.5:7b" }
-            preferences[PreferencesKeys.LLM_ROUTE_ORDER] = p.llmRouteOrder.ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" }
+            writeUserPreferencesToMutablePrefs(preferences, p)
         }
         syncBootPrefs(p.autoStartOnBoot)
+        com.madhumangal.util.AppStorageSafHelper.saveAllPaths(
+            context = context,
+            basePath = p.baseFolderPath,
+            baseTreeUri = p.baseTreeUri,
+            audioPath = p.audioFolderPath,
+            transcriptionsPath = p.transcriptionFolderPath,
+            notesPath = p.notesFolderPath,
+            logsPath = p.logsFolderPath
+        )
     }
 
     suspend fun resetAllPreferences() {
@@ -390,6 +380,7 @@ class PreferencesRepository(
         }
         _secretsFlow.value = "" to ""
         context.dataStore.edit { it.clear() }
+        com.madhumangal.util.AppStorageSafHelper.saveAllPaths(context, "", "", "", "", "", "")
         syncBootPrefs(false)
     }
 

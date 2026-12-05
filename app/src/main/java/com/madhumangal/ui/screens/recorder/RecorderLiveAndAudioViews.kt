@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.components.ErrorSeverityClassifier
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.CardBorder
 import com.madhumangal.ui.theme.PrimaryBlue
@@ -56,8 +58,46 @@ internal fun RecorderVoskStatusBanner(
 ) {
     val isDownloading = voskDownload?.status == ModelDownloadStatus.DOWNLOADING ||
         voskDownload?.status == ModelDownloadStatus.EXTRACTING
+    val isDownloadError = voskDownload?.status == ModelDownloadStatus.ERROR
 
-    if (!isVoskInstalled) {
+    if (isDownloadError && !isVoskInstalled) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = ErrorSeverityClassifier.ErrorSurfaceTint,
+            border = BorderStroke(1.dp, ErrorSeverityClassifier.ErrorRed),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ErrorSeverityClassifier.ErrorRed, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isHindi) "मॉडल डाउनलोड विफल" else "Speech Model Download Failed",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = ErrorSeverityClassifier.ErrorRed
+                        )
+                    }
+                    Button(
+                        onClick = onDownloadClick,
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ErrorSeverityClassifier.ErrorRed),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(if (isHindi) "पुनः प्रयास" else "Retry", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = voskDownload?.errorMessage ?: "Failed to download offline speech model",
+                    fontSize = 11.sp,
+                    color = ErrorSeverityClassifier.ErrorRed,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+    } else if (!isVoskInstalled) {
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = AccentPurple.copy(alpha = 0.12f),
@@ -122,42 +162,86 @@ internal fun RecorderVoskStatusBanner(
 internal fun RecorderLiveTranscriptCard(
     isServiceRunning: Boolean,
     liveTranscript: String,
+    liveSttError: String?,
     activeModelName: String,
     bufferLengthSeconds: Int,
     isHindi: Boolean
 ) {
+    val hasError = !liveSttError.isNullOrBlank() || ErrorSeverityClassifier.isError(liveTranscript)
+    val borderColor = when {
+        hasError -> ErrorSeverityClassifier.ErrorRed
+        isServiceRunning -> PrimaryBlue
+        else -> CardBorder
+    }
+    val containerColor = if (hasError) ErrorSeverityClassifier.ErrorSurfaceTint else SurfaceDark
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = CardDefaults.outlinedCardBorder().copy(brush = SolidColor(if (isServiceRunning) PrimaryBlue else CardBorder))
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = CardDefaults.outlinedCardBorder().copy(brush = SolidColor(borderColor))
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.RecordVoiceOver, contentDescription = null, tint = if (isServiceRunning) PrimaryBlue else TextMuted)
+                    Icon(
+                        imageVector = if (hasError) Icons.Default.ErrorOutline else Icons.Default.RecordVoiceOver,
+                        contentDescription = null,
+                        tint = when {
+                            hasError -> ErrorSeverityClassifier.ErrorRed
+                            isServiceRunning -> PrimaryBlue
+                            else -> TextMuted
+                        }
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isHindi) "लाइव वाक् प्रतिलेखन" else "Live Speech Transcribe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = TextPrimary)
-                }
-                Surface(shape = RoundedCornerShape(8.dp), color = if (isServiceRunning) PrimaryBlue.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant) {
                     Text(
-                        text = if (isServiceRunning) "LIVE • $activeModelName" else activeModelName.uppercase(),
+                        text = if (hasError) {
+                            if (isHindi) "वाक् पहचान त्रुटि" else "Live Speech Error"
+                        } else if (isHindi) "लाइव वाक् प्रतिलेखन" else "Live Speech Transcribe",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasError) ErrorSeverityClassifier.ErrorRed else TextPrimary
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = when {
+                        hasError -> ErrorSeverityClassifier.ErrorRed.copy(alpha = 0.2f)
+                        isServiceRunning -> PrimaryBlue.copy(alpha = 0.2f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ) {
+                    Text(
+                        text = when {
+                            hasError -> "ERROR • $activeModelName"
+                            isServiceRunning -> "LIVE • $activeModelName"
+                            else -> activeModelName.uppercase()
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isServiceRunning) PrimaryBlue else TextMuted,
+                        color = when {
+                            hasError -> ErrorSeverityClassifier.ErrorRed
+                            isServiceRunning -> PrimaryBlue
+                            else -> TextMuted
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+            val displayMessage = when {
+                !liveSttError.isNullOrBlank() -> liveSttError
+                liveTranscript.isNotBlank() && isServiceRunning -> liveTranscript
+                isServiceRunning -> if (isHindi) "$activeModelName के साथ सुन रहा है... बोलने पर तुरंत लिखा जाएगा।" else "Listening with $activeModelName in Hindi, Hinglish, or English... Speak now."
+                else -> if (isHindi) "$activeModelName के साथ प्रतिलेखन के लिए रिकॉर्डिंग शुरू करें।" else "Start recording to transcribe and extract action items with $activeModelName."
+            }
             Text(
-                text = when {
-                    liveTranscript.isNotBlank() && isServiceRunning -> liveTranscript
-                    isServiceRunning -> if (isHindi) "$activeModelName के साथ सुन रहा है... बोलने पर तुरंत लिखा जाएगा।" else "Listening with $activeModelName in Hindi, Hinglish, or English... Speak now."
-                    else -> if (isHindi) "$activeModelName के साथ प्रतिलेखन के लिए रिकॉर्डिंग शुरू करें।" else "Start recording to transcribe and extract action items with $activeModelName."
-                },
+                text = displayMessage,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (liveTranscript.isNotBlank() && isServiceRunning) TextPrimary else TextMuted,
+                color = when {
+                    hasError -> ErrorSeverityClassifier.ErrorRed
+                    liveTranscript.isNotBlank() && isServiceRunning -> TextPrimary
+                    else -> TextMuted
+                },
                 lineHeight = 22.sp
             )
             if (isServiceRunning) {

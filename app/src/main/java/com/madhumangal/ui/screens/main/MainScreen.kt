@@ -101,6 +101,7 @@ fun MainScreen(
     val pendingLanJobCount by viewModel.pendingLanJobCount.collectAsState(initial = 0)
     val isFlushingLanJobs by viewModel.isFlushingLanJobs.collectAsState(initial = false)
     val speakerProfiles by viewModel.speakerProfiles.collectAsState(initial = emptyList())
+    val liveSttError by viewModel.liveSttError.collectAsState(initial = null)
 
     var showAiAskSheet by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
@@ -238,7 +239,7 @@ fun MainScreen(
                 viewModel = viewModel, isServiceRunning = isServiceRunning, currentAmplitude = currentAmplitude,
                 currentDb = currentDb, elapsedSeconds = elapsedSeconds, liveTranscript = liveTranscript,
                 createdSegmentsCount = createdSegmentsCount, isSpeechDetected = isSpeechDetected,
-                statusMessage = statusMessage, userPreferences = userPreferences,
+                statusMessage = statusMessage, liveSttError = liveSttError, userPreferences = userPreferences,
                 onRequestPermission = onRequestPermission, modifier = contentMod
             )
             MainTab.AI -> AiTab(viewModel = viewModel, tasks = noteTasks, modifier = contentMod)
@@ -281,7 +282,7 @@ fun MainScreen(
             else -> DumbHomeTab(
                 viewModel = viewModel, isRecording = isServiceRunning, currentAmplitude = currentAmplitude,
                 currentDb = currentDb, elapsedSeconds = elapsedSeconds, liveTranscript = liveTranscript,
-                isSpeechDetected = isSpeechDetected, userPreferences = userPreferences,
+                liveSttError = liveSttError, isSpeechDetected = isSpeechDetected, userPreferences = userPreferences,
                 onToggleRecording = toggleRecording, modifier = contentMod
             )
         }

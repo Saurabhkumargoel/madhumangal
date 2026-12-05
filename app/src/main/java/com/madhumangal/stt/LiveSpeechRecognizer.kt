@@ -9,6 +9,8 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.madhumangal.audio.AudioRecordingState
+import com.madhumangal.plugins.stt.android.AndroidSpeechSttPlugin
+import com.madhumangal.util.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,10 +139,12 @@ class LiveSpeechRecognizer(
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         _isRecognizing.value = true
+                        AppLogger.i("STT", "LiveSpeechRecognizer onReadyForSpeech (lang=$languageCode)")
                     }
 
                     override fun onBeginningOfSpeech() {
                         AudioRecordingState.isSpeechDetected.value = true
+                        AppLogger.i("STT", "LiveSpeechRecognizer onBeginningOfSpeech (lang=$languageCode)")
                     }
 
                     override fun onRmsChanged(rmsdB: Float) {
@@ -159,29 +163,20 @@ class LiveSpeechRecognizer(
                         _isRecognizing.value = false
                         AudioRecordingState.isSpeechDetected.value = false
 
-                        val errorName = when (error) {
-                            SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO (3: Audio recording error)"
-                            SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT (5: Client side error)"
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ERROR_INSUFFICIENT_PERMISSIONS (9: Missing RECORD_AUDIO)"
-                            SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK (2: No internet connection)"
-                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT (1: Network timeout)"
-                            SpeechRecognizer.ERROR_NO_MATCH -> "ERROR_NO_MATCH (7: Silence/No speech in slice)"
-                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ERROR_RECOGNIZER_BUSY (8: Service busy)"
-                            SpeechRecognizer.ERROR_SERVER -> "ERROR_SERVER (4: Server error)"
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ERROR_SPEECH_TIMEOUT (6: Speech timeout)"
-                            10 -> "ERROR_TOO_MANY_REQUESTS (10: Rate limit exceeded)"
-                            11 -> "ERROR_SERVER_DISCONNECTED (11: Server disconnected)"
-                            12 -> "ERROR_LANGUAGE_NOT_SUPPORTED (12: Language not supported)"
-                            13 -> "ERROR_LANGUAGE_UNAVAILABLE (13: Offline language pack not installed)"
-                            14 -> "ERROR_CANNOT_CHECK_SUPPORT (14: Cannot check support)"
-                            else -> "ERROR_CODE_$error"
-                        }
+                        val (codeName, detail) = AndroidSpeechSttPlugin.mapErrorCodeToName(error)
+                        val errorName = "$codeName ($error: $detail)"
 
-                        // Silence / no-match is completely normal in conversational pauses: log only at debug
                         if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                            com.madhumangal.util.AppLogger.d("STT", "LiveSpeechRecognizer status: $errorName")
+                            AppLogger.d("STT", "LiveSpeechRecognizer onError($error): $errorName")
+                        } else if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                            val micHeld = AudioRecordingState.isRunning.value
+                            val fullReason = if (micHeld) "$errorName — microphone held by AudioRecord on Android 14" else errorName
+                            AppLogger.e("STT", "LiveSpeechRecognizer onError($error): $fullReason")
+                            AudioRecordingState.liveSttError.value = "Google Speech $codeName: $detail"
+                            AudioRecordingState.statusMessage.value = "ERROR: Google Speech $codeName"
                         } else {
-                            com.madhumangal.util.AppLogger.w("STT", "LiveSpeechRecognizer status: $errorName")
+                            AppLogger.e("STT", "LiveSpeechRecognizer onError($error): $errorName")
+                            AudioRecordingState.liveSttError.value = "Google Speech error ($codeName): $detail"
                         }
 
                         if (!isListening) return
@@ -293,8 +288,9 @@ class LiveSpeechRecognizer(
                     override fun onResults(results: Bundle?) {
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = matches?.firstOrNull()?.trim() ?: ""
+                        AppLogger.i("STT", "LiveSpeechRecognizer onResults: finalLength=${text.length}, lang=$languageCode")
                         if (text.isNotBlank()) {
-                            com.madhumangal.util.AppLogger.i("STT", "LiveSpeechRecognizer captured final text: \"$text\"")
+                            AudioRecordingState.liveSttError.value = null
                             _liveTranscript.value = text
                             AudioRecordingState.liveTranscript.value = text
                             onFinalResult(text)
@@ -315,8 +311,10 @@ class LiveSpeechRecognizer(
                     override fun onPartialResults(partialResults: Bundle?) {
                         val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val partial = matches?.firstOrNull()?.trim() ?: ""
+                        val words = if (partial.isBlank()) 0 else partial.split(Regex("\\s+")).count { it.isNotBlank() }
+                        AppLogger.d("STT", "LiveSpeechRecognizer onPartialResults: words=$words, chars=${partial.length}")
                         if (partial.isNotBlank()) {
-                            com.madhumangal.util.AppLogger.d("STT", "LiveSpeechRecognizer partial: \"$partial\"")
+                            AudioRecordingState.liveSttError.value = null
                             _liveTranscript.value = partial
                             AudioRecordingState.liveTranscript.value = partial
                             onPartialResult?.invoke(partial)

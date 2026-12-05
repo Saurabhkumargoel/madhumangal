@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.NoteTask
 import com.madhumangal.data.TranscriptionWithAudio
 import com.madhumangal.data.UserPreferences
@@ -99,8 +100,10 @@ fun AudioPlayerCard(
         formatAudioTimestamp(transcription.timestampMillis)
     }
 
+    val isFailed = transcription.segmentStatus == AudioSegment.STATUS_FAILED ||
+        ErrorSeverityClassifier.isError(transcription.text)
     val isPlaceholder = isPlaceholderTranscript(transcription.text)
-    val hasValidTranscript = transcription.text.isNotBlank() && !isPlaceholder
+    val hasValidTranscript = transcription.text.isNotBlank() && !isPlaceholder && !isFailed
 
     fun togglePlay() {
         if (!audioExists) {
@@ -177,7 +180,13 @@ fun AudioPlayerCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (hasValidTranscript) {
+            if (isFailed) {
+                AudioFailedErrorBox(
+                    errorText = transcription.text.removePrefix("[ERROR]").trim(),
+                    isHindi = isHindi,
+                    onRetryClick = { showFlowActionsPopup = true }
+                )
+            } else if (hasValidTranscript) {
                 AudioTranscriptBox(
                     text = transcription.text,
                     isHindi = isHindi,

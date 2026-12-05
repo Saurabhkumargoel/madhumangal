@@ -116,7 +116,8 @@ internal class MainViewModelMediaDelegate(
 
     fun refreshStorageUsage() {
         scope.launch(Dispatchers.IO) {
-            val audioDir = AppStorageManager.getAudioDirectory(app)
+            val prefs = runCatching { prefsRepo.userPreferencesFlow.first() }.getOrNull()
+            val audioDir = AppStorageManager.getAudioDirectory(app, prefs?.audioFolderPath?.ifBlank { null })
             val legacyAudioDir = File(app.filesDir, "audio_chunks")
             var totalBytes = 0L
             if (audioDir.exists()) totalBytes += audioDir.listFiles()?.sumOf { it.length() } ?: 0L

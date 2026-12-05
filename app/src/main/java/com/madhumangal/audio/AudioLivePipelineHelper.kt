@@ -139,9 +139,10 @@ internal object AudioLivePipelineHelper {
             )
         }
 
-        AppLogger.w("STT", "No Vosk offline speech model installed; live transcription inactive.")
-        AudioRecordingState.liveTranscript.value =
-            "(Offline speech model not installed - download in Settings or Recorder screen)"
+        AppLogger.e("STT", "No Vosk offline speech model installed; live transcription inactive.")
+        val missingMsg = "Offline Vosk model not installed — tap to download in Settings or Recorder"
+        AudioRecordingState.liveSttError.value = missingMsg
+        AudioRecordingState.liveTranscript.value = "[ERROR] $missingMsg"
         return null
     }
 
@@ -325,7 +326,8 @@ internal class LiveSttPluginSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            AppLogger.w("STT", "Live STT plugin stream closed (${plugin.pluginId}): ${e.message}")
+            AppLogger.e("STT", "Live STT plugin stream closed with error (${plugin.pluginId}): ${e.message}", e)
+            AudioRecordingState.liveSttError.value = e.message ?: "Live STT (${plugin.pluginId}) failed"
         }
     }
 

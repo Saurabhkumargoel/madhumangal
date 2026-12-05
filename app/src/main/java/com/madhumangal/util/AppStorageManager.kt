@@ -7,11 +7,13 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import com.madhumangal.data.AppDatabase
 import com.madhumangal.data.NoteTask
+import com.madhumangal.plugins.stt.vosk.VoskModelLocator
 import java.io.File
 
 object AppStorageManager {
 
-    const val DEFAULT_RELATIVE_PATH = "Download/App data/poc/yesboss"
+    const val DEFAULT_RELATIVE_PATH = "Download/App data/Madhumangal"
+    private const val LEGACY_RELATIVE_PATH = "App data/poc/yesboss"
     internal const val FOLDER_AUDIO = "audio"
     internal const val FOLDER_TRANSCRIPTIONS = "transcriptions"
     internal const val FOLDER_NOTES = "notes"
@@ -37,29 +39,39 @@ object AppStorageManager {
     )
 
     fun getBaseDirectory(context: Context? = null, customBasePath: String? = null): File {
-        if (!customBasePath.isNullOrBlank()) {
-            val custom = File(customBasePath)
-            if (custom.isAbsolute) {
-                if (!custom.exists()) custom.mkdirs()
-                if (custom.canWrite() || custom.exists()) return custom
+        val candidatePath = customBasePath?.trim()?.takeIf { it.isNotEmpty() }
+            ?: AppStorageSafHelper.readBasePath(context).takeIf { it.isNotEmpty() && !it.startsWith("content://") }
+
+        if (!candidatePath.isNullOrBlank()) {
+            val custom = File(candidatePath)
+            if (custom.isAbsolute && AppStorageSafHelper.isDirectoryWritable(custom)) {
+                return custom
             }
         }
+
         return try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val baseDir = File(downloadsDir, "App data/poc/yesboss").apply { if (!exists()) mkdirs() }
+            val baseDir = File(downloadsDir, "App data/Madhumangal")
             when {
-                baseDir.exists() && (baseDir.canWrite() || baseDir.isDirectory) -> baseDir
+                AppStorageSafHelper.isDirectoryWritable(baseDir) -> baseDir
                 context != null -> getAppSpecificBaseDir(context)
-                else -> baseDir
+                else -> baseDir.apply { if (!exists()) mkdirs() }
             }
         } catch (_: Exception) {
-            if (context != null) getAppSpecificBaseDir(context) else File("Download/App data/poc/yesboss").apply { mkdirs() }
+            if (context != null) getAppSpecificBaseDir(context)
+            else File(DEFAULT_RELATIVE_PATH).apply { mkdirs() }
         }
     }
 
     private fun getAppSpecificBaseDir(context: Context): File {
         val ext = context.getExternalFilesDir(null)
-        val dir = if (ext != null) File(ext, "poc/yesboss") else File(context.filesDir, "poc/yesboss")
+        val dir = if (ext != null) File(ext, "Madhumangal") else File(context.filesDir, "Madhumangal")
+        return dir.apply { if (!exists()) mkdirs() }
+    }
+
+    fun getWorkingLogsDirectory(context: Context): File {
+        val extLogs = context.getExternalFilesDir(FOLDER_LOGS)
+        val dir = extLogs ?: File(context.filesDir, FOLDER_LOGS)
         return dir.apply { if (!exists()) mkdirs() }
     }
 
@@ -78,8 +90,14 @@ object AppStorageManager {
                     val type = split[0]
                     val relativePath = if (split.size > 1) split[1] else ""
                     if (type.equals("primary", ignoreCase = true)) {
-                        val resolved = if (relativePath.isNotBlank()) File(Environment.getExternalStorageDirectory(), relativePath) else Environment.getExternalStorageDirectory()
-                        return resolved.apply { if (!exists()) mkdirs() }.absolutePath
+                        val resolved = if (relativePath.isNotBlank()) {
+                            File(Environment.getExternalStorageDirectory(), relativePath)
+                        } else {
+                            Environment.getExternalStorageDirectory()
+                        }
+                        if (AppStorageSafHelper.isDirectoryWritable(resolved)) {
+                            return resolved.absolutePath
+                        }
                     }
                     for (f in context.getExternalFilesDirs(null)) {
                         val abs = f?.absolutePath ?: continue
@@ -87,7 +105,9 @@ object AppStorageManager {
                         if (idx > 0) {
                             val root = abs.substring(0, idx)
                             val candidate = if (relativePath.isNotBlank()) File(root, relativePath) else File(root)
-                            return candidate.apply { if (!exists()) mkdirs() }.absolutePath
+                            if (AppStorageSafHelper.isDirectoryWritable(candidate)) {
+                                return candidate.absolutePath
+                            }
                         }
                     }
                 }
@@ -100,11 +120,28 @@ object AppStorageManager {
     }
 
     private fun resolveSubdir(context: Context?, customPath: String?, folder: String): File {
-        if (!customPath.isNullOrBlank()) {
-            val f = File(customPath).apply { if (!exists()) mkdirs() }
-            if (f.exists()) return f
+        val explicitOrPersisted = customPath?.trim()?.takeIf { it.isNotEmpty() }
+            ?: AppStorageSafHelper.readSubdirPath(context, folder).takeIf { it.isNotEmpty() }
+
+        if (!explicitOrPersisted.isNullOrBlank() && !explicitOrPersisted.startsWith("content://")) {
+            val f = File(explicitOrPersisted)
+            if (context == null) {
+                f.mkdirs()
+                if (f.exists()) return f
+            } else if (AppStorageSafHelper.isDirectoryWritable(f)) {
+                return f
+            }
         }
-        return File(getBaseDirectory(context), folder).apply { if (!exists()) mkdirs() }
+
+        val candidate = File(getBaseDirectory(context), folder)
+        if (context == null) {
+            return candidate.apply { if (!exists()) mkdirs() }
+        }
+        if (AppStorageSafHelper.isDirectoryWritable(candidate)) {
+            return candidate
+        }
+        val appPrivate = context.getExternalFilesDir(folder) ?: File(context.filesDir, folder)
+        return appPrivate.apply { if (!exists()) mkdirs() }
     }
 
     fun getAudioDirectory(context: Context? = null, customPath: String? = null): File =
@@ -116,21 +153,75 @@ object AppStorageManager {
     fun getNotesDirectory(context: Context? = null, customPath: String? = null): File =
         resolveSubdir(context, customPath, FOLDER_NOTES)
 
-    fun getLogsDirectory(context: Context? = null, customPath: String? = null): File =
-        resolveSubdir(context, customPath, FOLDER_LOGS)
+    fun getLogsDirectory(context: Context? = null, customPath: String? = null): File {
+        if (context == null) return resolveSubdir(null, customPath, FOLDER_LOGS)
+        val explicitOrPersisted = customPath?.trim()?.takeIf { it.isNotEmpty() }
+            ?: AppStorageSafHelper.readSubdirPath(context, FOLDER_LOGS).takeIf { it.isNotEmpty() }
+        if (!explicitOrPersisted.isNullOrBlank() && !explicitOrPersisted.startsWith("content://")) {
+            val customDir = File(explicitOrPersisted)
+            if (AppStorageSafHelper.isDirectoryWritable(customDir)) return customDir
+        }
+
+        val activeTreeUri = AppStorageSafHelper.readBaseTreeUri(context)
+        val activeBasePath = AppStorageSafHelper.readBasePath(context)
+        if (activeTreeUri.startsWith("content://") && activeBasePath.isBlank()) {
+            return getWorkingLogsDirectory(context)
+        }
+
+        val baseLogsDir = File(getBaseDirectory(context), FOLDER_LOGS)
+        if (AppStorageSafHelper.isDirectoryWritable(baseLogsDir)) return baseLogsDir
+        return getWorkingLogsDirectory(context)
+    }
 
     fun getModelsDirectory(context: Context? = null, customBasePath: String? = null): File {
-        val modelsDir = File(getBaseDirectory(context, customBasePath), FOLDER_MODELS).apply { if (!exists()) mkdirs() }
+        if (context == null) {
+            return File(getBaseDirectory(null, customBasePath), FOLDER_MODELS).apply { if (!exists()) mkdirs() }
+        }
+        // Native AI/STT/Diarization engines require POSIX filesystem ownership across reinstalls;
+        // always use app-private storage to prevent Android 11+ Scoped Storage EACCES failures.
+        val appPrivateModelsDir = (context.getExternalFilesDir(FOLDER_MODELS)
+            ?: File(context.filesDir, FOLDER_MODELS)).apply { if (!exists()) mkdirs() }
+
+        migrateLegacyModelsSafely(context, appPrivateModelsDir)
+        return appPrivateModelsDir
+    }
+
+    private fun migrateLegacyModelsSafely(context: Context, targetModelsDir: File) {
+        val internalLegacyDir = File(context.filesDir, FOLDER_MODELS)
+        if (internalLegacyDir.absolutePath != targetModelsDir.absolutePath) {
+            copyModelsDirSafely(internalLegacyDir, targetModelsDir, requireKaldiCheck = false)
+        }
+
         runCatching {
-            val legacyDir = context?.let { File(it.filesDir, FOLDER_MODELS) }
-            if (legacyDir != null && legacyDir.exists() && legacyDir.isDirectory) {
-                legacyDir.listFiles()?.forEach { legacyFile ->
-                    val dest = File(modelsDir, legacyFile.name)
-                    if (!dest.exists() || dest.length() < legacyFile.length()) legacyFile.copyTo(dest, overwrite = true)
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            listOf(
+                File(downloadsDir, "$LEGACY_RELATIVE_PATH/$FOLDER_MODELS"),
+                File(downloadsDir, "App data/Madhumangal/$FOLDER_MODELS")
+            ).forEach { legacyPublicDir ->
+                copyModelsDirSafely(legacyPublicDir, targetModelsDir, requireKaldiCheck = true)
+            }
+        }
+    }
+
+    private fun copyModelsDirSafely(sourceModelsDir: File, targetModelsDir: File, requireKaldiCheck: Boolean) {
+        runCatching {
+            if (!sourceModelsDir.exists() || !sourceModelsDir.isDirectory || !sourceModelsDir.canRead()) return
+            sourceModelsDir.listFiles()?.forEach { legacyEntry ->
+                runCatching {
+                    val dest = File(targetModelsDir, legacyEntry.name)
+                    if (legacyEntry.isDirectory) {
+                        if (VoskModelLocator.findValidModelDir(dest) != null) return@runCatching
+                        if (!requireKaldiCheck || VoskModelLocator.findValidModelDir(legacyEntry) != null) {
+                            legacyEntry.copyRecursively(dest, overwrite = true)
+                        }
+                    } else if (legacyEntry.isFile && legacyEntry.length() > 0L) {
+                        if (!dest.exists() || dest.length() < legacyEntry.length()) {
+                            legacyEntry.copyTo(dest, overwrite = true)
+                        }
+                    }
                 }
             }
-        }.onFailure { AppLogger.e("STORAGE", "Failed to migrate legacy models from filesDir", it) }
-        return modelsDir
+        }
     }
 
     fun stripMetadataFromTranscript(rawContent: String): String =

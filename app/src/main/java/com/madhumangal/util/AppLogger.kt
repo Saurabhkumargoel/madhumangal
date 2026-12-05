@@ -2,6 +2,7 @@ package com.madhumangal.util
 
 import android.content.Context
 import android.util.Log
+import com.madhumangal.core.audio.DiagnosticLogBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +11,7 @@ import java.io.FileWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 data class LogEntry(
     val timestamp: String,
@@ -21,6 +23,7 @@ data class LogEntry(
 object AppLogger {
     private const val MAX_IN_MEMORY_LOGS = 500
     private const val MAX_SESSION_LOG_SIZE_BYTES = 512 * 1024L // 512 KB rollover limit
+    private const val SAF_MIRROR_MIN_INTERVAL_MS = 2_000L
     private val logList = mutableListOf<LogEntry>()
     private val _logsFlow = MutableStateFlow<List<LogEntry>>(emptyList())
     val logsFlow: StateFlow<List<LogEntry>> = _logsFlow.asStateFlow()
@@ -30,6 +33,9 @@ object AppLogger {
     private var appLogFile: File? = null
     private var sessionLogFile: File? = null
     private var sessionLogsDir: File? = null
+    private val safMirrorExecutor = Executors.newSingleThreadExecutor()
+    @Volatile
+    private var lastSafMirrorTimeMs: Long = 0L
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val fileDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
@@ -43,9 +49,12 @@ object AppLogger {
 
     fun init(context: Context, customLogsDir: String? = null, extension: String = "txt") {
         appContext = context.applicationContext
-        customLogsDirPath = customLogsDir
+        customLogsDirPath = customLogsDir?.takeIf { it.isNotBlank() }
         logFileExtension = extension.removePrefix(".")
-        sessionLogsDir = AppStorageManager.getLogsDirectory(context, customLogsDir)
+        DiagnosticLogBridge.registerSink { level, tag, msg, t ->
+            log(level, tag, msg, t)
+        }
+        sessionLogsDir = AppStorageManager.getLogsDirectory(context, customLogsDirPath)
         appLogFile = File(context.filesDir, "app_logs.txt")
 
         val sessionTimestamp = sessionDateFormat.format(Date())
@@ -54,14 +63,69 @@ object AppLogger {
         i("SYSTEM", "Madhumangal Logger initialized. Active session file: ${sessionLogFile?.absolutePath}")
     }
 
+    fun syncWithPreferences(
+        context: Context,
+        baseFolderPath: String,
+        baseTreeUri: String,
+        audioFolderPath: String,
+        transcriptionFolderPath: String,
+        notesFolderPath: String,
+        logsFolderPath: String,
+        extension: String
+    ) {
+        AppStorageSafHelper.saveAllPaths(
+            context = context,
+            basePath = baseFolderPath,
+            baseTreeUri = baseTreeUri,
+            audioPath = audioFolderPath,
+            transcriptionsPath = transcriptionFolderPath,
+            notesPath = notesFolderPath,
+            logsPath = logsFolderPath
+        )
+        setLogFileExtension(extension)
+        val expectedDir = AppStorageManager.getLogsDirectory(context, logsFolderPath.ifBlank { null })
+        val currentDir = sessionLogsDir
+        if (currentDir == null || currentDir.absolutePath != expectedDir.absolutePath) {
+            reinitializeForStorageChange(context, logsFolderPath.ifBlank { null }, extension)
+        }
+    }
+
+    @Synchronized
+    fun reinitializeForStorageChange(
+        context: Context,
+        customLogsDir: String? = null,
+        extension: String? = null
+    ) {
+        appContext = context.applicationContext
+        customLogsDirPath = customLogsDir?.takeIf { it.isNotBlank() }
+        if (!extension.isNullOrBlank()) logFileExtension = extension.removePrefix(".")
+
+        val previousFile = sessionLogFile
+        val newDir = AppStorageManager.getLogsDirectory(context, customLogsDirPath)
+        val dirChanged = sessionLogsDir?.absolutePath != newDir.absolutePath
+        sessionLogsDir = newDir
+
+        if (dirChanged || sessionLogFile == null) {
+            val sessionTimestamp = sessionDateFormat.format(Date())
+            val nextFile = File(newDir, "session_${sessionTimestamp}.${logFileExtension}")
+            if (previousFile != null && previousFile.exists() && previousFile.length() > 0L && previousFile.absolutePath != nextFile.absolutePath) {
+                runCatching { previousFile.copyTo(nextFile, overwrite = true) }
+            }
+            sessionLogFile = nextFile
+            i("SYSTEM", "Storage path updated; active session log: ${nextFile.absolutePath}")
+            scheduleSafMirror(force = true)
+        }
+    }
+
     fun startNewSession(context: Context, customLogsDir: String? = null, extension: String? = null) {
         appContext = context.applicationContext
-        if (customLogsDir != null) customLogsDirPath = customLogsDir
+        if (customLogsDir != null) customLogsDirPath = customLogsDir.takeIf { it.isNotBlank() }
         if (extension != null) logFileExtension = extension.removePrefix(".")
         sessionLogsDir = AppStorageManager.getLogsDirectory(context, customLogsDirPath)
         val sessionTimestamp = sessionDateFormat.format(Date())
         sessionLogFile = File(sessionLogsDir, "session_${sessionTimestamp}.${logFileExtension}")
-        i("SYSTEM", "=== New Session Started: ${sessionLogFile?.name} ===")
+        i("SYSTEM", "=== New Session Started: ${sessionLogFile?.name} (${sessionLogsDir?.absolutePath}) ===")
+        scheduleSafMirror(force = true)
     }
 
     @Synchronized
@@ -96,7 +160,6 @@ object AppLogger {
 
         val logLine = "[$fileTimeStr] [$level] [$tag] $fullMsg\n"
 
-        // Check for automatic rollover if session log exceeds 512 KB
         val currentFile = sessionLogFile
         if (currentFile != null && currentFile.exists() && currentFile.length() > MAX_SESSION_LOG_SIZE_BYTES) {
             val oldName = currentFile.name
@@ -109,26 +172,44 @@ object AppLogger {
             }
         }
 
-        // Append to current session log file in user-configured folder
         sessionLogFile?.let { file ->
             try {
-                FileWriter(file, true).use { writer ->
-                    writer.write(logLine)
+                file.parentFile?.mkdirs()
+                FileWriter(file, true).use { writer -> writer.write(logLine) }
+            } catch (_: Exception) {
+                appContext?.let { ctx ->
+                    val fallbackDir = AppStorageManager.getWorkingLogsDirectory(ctx)
+                    val fallbackFile = File(fallbackDir, file.name)
+                    sessionLogsDir = fallbackDir
+                    sessionLogFile = fallbackFile
+                    runCatching { FileWriter(fallbackFile, true).use { it.write(logLine) } }
                 }
-            } catch (e: Exception) {
-                // Ignore file write error
             }
         }
 
-        // Also append to main internal app log file
+        scheduleSafMirror(force = level == "ERROR" || level == "WARN")
+
         appLogFile?.let { file ->
-            try {
-                FileWriter(file, true).use { writer ->
-                    writer.write(logLine)
-                }
-            } catch (e: Exception) {
-                // Ignore file write error
-            }
+            runCatching { FileWriter(file, true).use { writer -> writer.write(logLine) } }
+        }
+    }
+
+    private fun scheduleSafMirror(force: Boolean) {
+        val ctx = appContext ?: return
+        val file = sessionLogFile ?: return
+        val treeUri = AppStorageSafHelper.readBaseTreeUri(ctx)
+        if (!treeUri.startsWith("content://")) return
+        val nowMs = System.currentTimeMillis()
+        if (!force && nowMs - lastSafMirrorTimeMs < SAF_MIRROR_MIN_INTERVAL_MS) return
+        lastSafMirrorTimeMs = nowMs
+        safMirrorExecutor.execute {
+            AppStorageSafHelper.mirrorFileToTreeSubdir(
+                context = ctx,
+                treeUriString = treeUri,
+                subfolderName = AppStorageManager.FOLDER_LOGS,
+                sourceFile = file,
+                mimeType = "text/plain"
+            )
         }
     }
 
@@ -137,9 +218,8 @@ object AppLogger {
     fun w(tag: String, msg: String) = log("WARN", tag, msg)
     fun e(tag: String, msg: String, t: Throwable? = null) = log("ERROR", tag, msg, t)
 
-    fun getAllLogsText(): String {
-        return logList.joinToString("\n") { "[${it.timestamp}] [${it.level}] [${it.tag}] ${it.message}" }
-    }
+    fun getAllLogsText(): String =
+        logList.joinToString("\n") { "[${it.timestamp}] [${it.level}] [${it.tag}] ${it.message}" }
 
     fun getAllSessionLogsText(context: Context): String {
         val files = getSessionFiles(context).sortedBy { it.lastModified() }
@@ -150,27 +230,21 @@ object AppLogger {
         sb.append("   Total Sessions: ${files.size}\n")
         sb.append("   Export Time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}\n")
         sb.append("=========================================\n\n")
-
         for (file in files) {
             sb.append("--------------------------------------------------\n")
             sb.append("SESSION FILE: ${file.name} (${file.length() / 1024} KB)\n")
             sb.append("--------------------------------------------------\n")
-            try {
-                sb.append(file.readText())
-            } catch (e: Exception) {
-                sb.append("[Error reading file ${file.name}: ${e.message}]\n")
-            }
+            runCatching { sb.append(file.readText()) }.onFailure { sb.append("[Error reading file ${file.name}: ${it.message}]\n") }
             sb.append("\n\n")
         }
         return sb.toString()
     }
 
     fun getLogFile(): File? = sessionLogFile ?: appLogFile
-
     fun getCurrentSessionFile(): File? = sessionLogFile
 
     fun getSessionFiles(context: Context, customLogsDir: String? = null): List<File> {
-        val dir = sessionLogsDir ?: AppStorageManager.getLogsDirectory(context, customLogsDir)
+        val dir = AppStorageManager.getLogsDirectory(context, customLogsDir ?: customLogsDirPath)
         return dir.listFiles { f -> f.isFile && (f.extension.equals("log", true) || f.extension.equals("txt", true) || f.extension.equals("md", true)) }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
@@ -184,16 +258,11 @@ object AppLogger {
         sb.append("   Total Selected Sessions: ${files.size}\n")
         sb.append("   Export Time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}\n")
         sb.append("=========================================\n\n")
-
         for (file in files) {
             sb.append("--------------------------------------------------\n")
             sb.append("SESSION FILE: ${file.name} (${file.length() / 1024} KB)\n")
             sb.append("--------------------------------------------------\n")
-            try {
-                sb.append(file.readText())
-            } catch (e: Exception) {
-                sb.append("[Error reading file ${file.name}: ${e.message}]\n")
-            }
+            runCatching { sb.append(file.readText()) }.onFailure { sb.append("[Error reading file ${file.name}: ${it.message}]\n") }
             sb.append("\n\n")
         }
         return sb.toString()
@@ -201,6 +270,7 @@ object AppLogger {
 
     fun logSafeExit() {
         i("SYSTEM", "=== Application Session Safely Exited & Flushed ===")
+        scheduleSafMirror(force = true)
     }
 
     fun getFilteredLogsText(filter: String, entries: List<LogEntry>): String {
@@ -213,7 +283,6 @@ object AppLogger {
         sb.append("   Total Matching Entries: ${entries.size}\n")
         sb.append("   Exported At: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}\n")
         sb.append("====================================================\n\n")
-
         for (entry in entries) {
             sb.append("[${entry.timestamp}] [${entry.level}] [${entry.tag}] ${entry.message}\n")
         }
@@ -227,7 +296,9 @@ object AppLogger {
         val ctx = context ?: appContext
         if (ctx != null) {
             val sessionTimestamp = sessionDateFormat.format(Date())
-            sessionLogFile = File(sessionLogsDir ?: AppStorageManager.getLogsDirectory(ctx, customLogsDirPath), "session_${sessionTimestamp}.${logFileExtension}")
+            val dir = AppStorageManager.getLogsDirectory(ctx, customLogsDirPath)
+            sessionLogsDir = dir
+            sessionLogFile = File(dir, "session_${sessionTimestamp}.${logFileExtension}")
         }
         i("SYSTEM", "Display cleared by user. New session started: ${sessionLogFile?.name ?: "active"}")
     }

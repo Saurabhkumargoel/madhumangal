@@ -21,6 +21,7 @@ data class UserPreferences(
     val notesFolderPath: String = "",
     val logsFolderPath: String = "",
     val baseFolderPath: String = "",
+    val baseTreeUri: String = "",
     val lastExportSourcePath: String = "",
     val activeTheme: String = "MIDNIGHT_BLUE",
     val appLanguage: String = "en",

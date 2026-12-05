@@ -97,6 +97,13 @@ internal object AppStorageFilesHelper {
                 File(dir, "$baseName.srt").writeText(srtContent)
             }
             AppLogger.i("STORAGE", "Saved transcription: ${versionedFile.name} (Latest updated: ${latestFile.name})")
+            context?.let { ctx ->
+                val treeUri = AppStorageSafHelper.readBaseTreeUri(ctx)
+                if (treeUri.startsWith("content://")) {
+                    AppStorageSafHelper.mirrorFileToTreeSubdir(ctx, treeUri, AppStorageManager.FOLDER_TRANSCRIPTIONS, versionedFile, "text/markdown")
+                    AppStorageSafHelper.mirrorFileToTreeSubdir(ctx, treeUri, AppStorageManager.FOLDER_TRANSCRIPTIONS, latestFile, "text/markdown")
+                }
+            }
         } catch (e: Exception) {
             AppLogger.e("STORAGE", "Failed to write transcription file", e)
         }
@@ -232,6 +239,13 @@ internal object AppStorageFilesHelper {
             versionedHtml.writeText(htmlContent)
             latestHtml.writeText(htmlContent)
             AppLogger.i("STORAGE", "Saved AI notes: ${versionedMd.name} & ${versionedHtml.name}")
+            context?.let { ctx ->
+                val treeUri = AppStorageSafHelper.readBaseTreeUri(ctx)
+                if (treeUri.startsWith("content://")) {
+                    AppStorageSafHelper.mirrorFileToTreeSubdir(ctx, treeUri, AppStorageManager.FOLDER_NOTES, latestMd, "text/markdown")
+                    AppStorageSafHelper.mirrorFileToTreeSubdir(ctx, treeUri, AppStorageManager.FOLDER_NOTES, latestHtml, "text/html")
+                }
+            }
         }.onFailure { AppLogger.e("STORAGE", "Failed to write notes files", it) }
 
         return latestMd to latestHtml
