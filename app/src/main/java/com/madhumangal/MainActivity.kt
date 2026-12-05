@@ -21,7 +21,9 @@ import com.madhumangal.ui.components.ModeAndPersonalizationStrip
 import com.madhumangal.ui.screens.MainScreen
 import com.madhumangal.ui.theme.MadhumangalTheme
 import com.madhumangal.ui.viewmodel.MainViewModel
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()

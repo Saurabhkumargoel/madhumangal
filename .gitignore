@@ -44,6 +44,7 @@ __pycache__/
 autoloop.py
 requirements.txt
 scratch/
+start_ag_bridge.bat
 
 # Artifacts & Local Releases
 .shared/

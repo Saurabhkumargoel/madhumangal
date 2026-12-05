@@ -1,6 +1,8 @@
 package com.madhumangal.core.pluginapi.llm
 
 import com.madhumangal.core.pluginapi.MadhuPlugin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 /** Hybrid inference destination ordered by local/LAN/cloud preference. */
 enum class LlmRoute {
@@ -37,11 +39,34 @@ data class LlmResponse(
     val completionTokens: Int = 0
 )
 
+data class LlmCapabilities(
+    val maxContextTokens: Int,
+    val supportsJsonMode: Boolean,
+    val estimatedRamMb: Int,
+    val isOnDevice: Boolean
+)
+
 /** Contract for swappable LAN, local edge, and cloud LLM backends. */
 interface LlmProviderPlugin : MadhuPlugin {
     val route: LlmRoute
     val priorityOrder: Int
+    val capabilities: LlmCapabilities
+        get() = LlmCapabilities(
+            maxContextTokens = 8192,
+            supportsJsonMode = true,
+            estimatedRamMb = 0,
+            isOnDevice = route == LlmRoute.LOCAL_LLM
+        )
+
     suspend fun complete(request: LlmRequest): Result<LlmResponse>
+
+    fun streamComplete(request: LlmRequest): Flow<String> = flow {
+        emit(complete(request).getOrThrow().text)
+    }
+
+    suspend fun warmUp(): Result<Unit> = Result.success(Unit)
+
+    suspend fun releaseMemory() {}
 }
 
 /** Runtime LLM routing & endpoint preferences supplied by the host application. */

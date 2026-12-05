@@ -1,7 +1,6 @@
 package com.madhumangal.di
 
 import android.content.Context
-import com.madhumangal.MadhumangalApplication
 import com.madhumangal.ai.GeminiApiService
 import com.madhumangal.core.pluginapi.automation.PersonalizationPreferencesStore
 import com.madhumangal.core.pluginapi.automation.PersonalizationSettingsSnapshot
@@ -34,10 +33,7 @@ object RuntimeConfigModule {
     fun providePreferencesRepository(
         @ApplicationContext context: Context,
         credentialVault: CredentialVault
-    ): PreferencesRepository {
-        val app = context.applicationContext as? MadhumangalApplication
-        return app?.preferencesRepository ?: PreferencesRepository(context, credentialVault)
-    }
+    ): PreferencesRepository = PreferencesRepository(context.applicationContext, credentialVault)
 
     @Provides
     @Singleton

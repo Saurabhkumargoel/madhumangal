@@ -10,10 +10,16 @@ import com.madhumangal.core.pluginapi.llm.LlmResponse
 import com.madhumangal.core.pluginapi.llm.LlmRoute
 import com.madhumangal.core.pluginapi.llm.LlmRuntimeConfigProvider
 import com.madhumangal.core.pluginapi.llm.PrivacyTier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -26,15 +32,33 @@ import javax.inject.Singleton
  * and spooling offline/LAN-only requests into PendingLlmJobDao.
  */
 @Singleton
-class HybridLlmRouter @Inject constructor(
+class HybridLlmRouter internal constructor(
     private val pluginRegistry: PluginRegistry,
     private val runtimeConfigProvider: LlmRuntimeConfigProvider,
-    private val pendingLlmJobDao: PendingLlmJobDao
+    private val pendingLlmJobDao: PendingLlmJobDao,
+    private val idleReleaseTimeoutMs: Long,
+    private val idleScope: CoroutineScope
 ) {
+    @Inject
+    constructor(
+        pluginRegistry: PluginRegistry,
+        runtimeConfigProvider: LlmRuntimeConfigProvider,
+        pendingLlmJobDao: PendingLlmJobDao
+    ) : this(
+        pluginRegistry = pluginRegistry,
+        runtimeConfigProvider = runtimeConfigProvider,
+        pendingLlmJobDao = pendingLlmJobDao,
+        idleReleaseTimeoutMs = DEFAULT_IDLE_RELEASE_MS,
+        idleScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    )
+
     private val _activeRoute = MutableStateFlow<LlmRoute?>(null)
     val activeRoute: StateFlow<LlmRoute?> = _activeRoute.asStateFlow()
 
     val pendingSpoolCountFlow: Flow<Int> = pendingLlmJobDao.getPendingCountFlow()
+
+    @Volatile
+    private var idleReleaseJob: Job? = null
 
     suspend fun routeAndComplete(
         request: LlmRequest,
@@ -51,7 +75,13 @@ class HybridLlmRouter @Inject constructor(
                 .getOrElse { err -> Result.failure(err) }
             if (outcome.isSuccess) {
                 _activeRoute.value = provider.route
+                if (isOnDeviceProvider(provider)) {
+                    scheduleIdleRelease()
+                }
                 return outcome
+            }
+            if (isOnDeviceProvider(provider)) {
+                runCatching { provider.releaseMemory() }
             }
             lastError = outcome.exceptionOrNull()?.message
         }
@@ -90,6 +120,33 @@ class HybridLlmRouter @Inject constructor(
                     )
                 )
             }
+        }
+    }
+
+    /** Releases on-device LLM runtime memory immediately on OS memory pressure or teardown. */
+    suspend fun onMemoryPressure() {
+        idleReleaseJob?.cancel()
+        idleReleaseJob = null
+        releaseOnDeviceMemory()
+    }
+
+    /** Invokes [LlmProviderPlugin.releaseMemory] on all discovered on-device LLM plugins. */
+    suspend fun releaseOnDeviceMemory() {
+        val onDeviceProviders = pluginRegistry.llmProviders().filter(::isOnDeviceProvider)
+        for (provider in onDeviceProviders) {
+            runCatching { provider.releaseMemory() }
+        }
+    }
+
+    private fun isOnDeviceProvider(provider: LlmProviderPlugin): Boolean =
+        provider.capabilities.isOnDevice || provider.route == LlmRoute.LOCAL_LLM
+
+    private fun scheduleIdleRelease() {
+        idleReleaseJob?.cancel()
+        if (idleReleaseTimeoutMs <= 0L) return
+        idleReleaseJob = idleScope.launch {
+            delay(idleReleaseTimeoutMs)
+            releaseOnDeviceMemory()
         }
     }
 
@@ -175,6 +232,7 @@ class HybridLlmRouter @Inject constructor(
     companion object {
         const val DEFAULT_JOB_TYPE = "LLM_COMPLETION"
         const val STATUS_QUEUED = "QUEUED"
+        const val DEFAULT_IDLE_RELEASE_MS = 60_000L
         val DEFAULT_ROUTE_ORDER = listOf(
             LlmRoute.LAN_PC,
             LlmRoute.LOCAL_LLM,

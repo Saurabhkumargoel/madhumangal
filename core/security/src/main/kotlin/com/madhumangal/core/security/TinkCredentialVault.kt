@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
 import com.google.crypto.tink.Aead
+import com.google.crypto.tink.KeysetHandle
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.aead.AeadKeyTemplates
@@ -114,13 +115,35 @@ class TinkCredentialVault private constructor(
 
         private fun buildAndroidKeystoreAead(context: Context): Aead {
             AeadConfig.register()
-            val keysetHandle = AndroidKeysetManager.Builder()
-                .withSharedPref(context.applicationContext, KEYSET_NAME, KEYSET_PREF_FILE)
+            val appCtx = context.applicationContext
+            val keysetHandle = runCatching {
+                buildKeystoreKeyset(appCtx)
+            }.recoverCatching {
+                // OEM Keystore invalidation or restored backup keyset mismatch: reset corrupted keyset and retry.
+                appCtx.getSharedPreferences(KEYSET_PREF_FILE, Context.MODE_PRIVATE)
+                    .edit()
+                    .clear()
+                    .commit()
+                buildKeystoreKeyset(appCtx)
+            }.recoverCatching {
+                // Fallback to app-private Tink keyset without Android Keystore if OEM Keystore is unavailable.
+                AndroidKeysetManager.Builder()
+                    .withSharedPref(appCtx, KEYSET_NAME, KEYSET_PREF_FILE)
+                    .withKeyTemplate(AeadKeyTemplates.AES256_GCM)
+                    .build()
+                    .keysetHandle
+            }.getOrElse {
+                KeysetHandle.generateNew(AeadKeyTemplates.AES256_GCM)
+            }
+            return keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+        }
+
+        private fun buildKeystoreKeyset(appCtx: Context): KeysetHandle =
+            AndroidKeysetManager.Builder()
+                .withSharedPref(appCtx, KEYSET_NAME, KEYSET_PREF_FILE)
                 .withKeyTemplate(AeadKeyTemplates.AES256_GCM)
                 .withMasterKeyUri(MASTER_KEY_URI)
                 .build()
                 .keysetHandle
-            return keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
-        }
     }
 }
