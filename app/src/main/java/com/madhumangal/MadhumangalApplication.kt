@@ -5,33 +5,46 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import com.madhumangal.core.kernel.PluginRegistry
+import com.madhumangal.core.pluginapi.events.EventBus
+import com.madhumangal.core.pluginapi.security.CredentialVault
 import com.madhumangal.data.AppDatabase
 import com.madhumangal.data.PreferencesRepository
 import com.madhumangal.stt.TranscriptionManager
+import com.madhumangal.util.AppLogger
+import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
+@HiltAndroidApp
 class MadhumangalApplication : Application() {
 
+    @Inject lateinit var pluginRegistry: PluginRegistry
+    @Inject lateinit var eventBus: EventBus
+    @Inject lateinit var credentialVault: CredentialVault
+    @Inject lateinit var preferencesRepository: PreferencesRepository
+
     val database: AppDatabase by lazy { AppDatabase.getDatabase(this) }
-    val preferencesRepository: PreferencesRepository by lazy { PreferencesRepository(this) }
     val transcriptionManager: TranscriptionManager by lazy {
         TranscriptionManager(
-            this,
-            database.audioSegmentDao(),
-            database.transcriptionDao(),
-            database.noteTaskDao()
+            context = this,
+            audioSegmentDao = database.audioSegmentDao(),
+            transcriptionDao = database.transcriptionDao(),
+            noteTaskDao = database.noteTaskDao(),
+            pluginRegistryProvider = { pluginRegistry },
+            transcriptUtteranceDao = database.transcriptUtteranceDao(),
+            speakerProfileDao = database.speakerProfileDao()
         )
     }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
-        com.madhumangal.util.AppLogger.init(this)
+        AppLogger.init(this)
 
-        // Global crash handler: logs any unhandled crash with stack trace to persistent session log
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                com.madhumangal.util.AppLogger.e("CRASH", "FATAL UNCAUGHT CRASH on thread '${thread.name}': ${throwable.message}", throwable)
+                AppLogger.e("CRASH", "FATAL UNCAUGHT CRASH on thread '${thread.name}': ${throwable.message}", throwable)
             } catch (_: Exception) {}
             defaultHandler?.uncaughtException(thread, throwable)
         }

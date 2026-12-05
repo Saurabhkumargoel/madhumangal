@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.ksp)
+    alias(libs.plugins.hilt.android)
 }
 
 import java.text.SimpleDateFormat
@@ -10,17 +11,29 @@ import java.util.Date
 import java.util.Locale
 
 val buildTimestamp = SimpleDateFormat("yyyy.MM.dd.HHmm", Locale.US).format(Date())
+val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
+val versionNameOverride = project.findProperty("versionNameOverride")?.toString()?.takeIf { it.isNotBlank() }
+
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = releaseKeystorePath != null &&
+    file(releaseKeystorePath).exists() &&
+    !releaseKeystorePassword.isNullOrEmpty() &&
+    releaseKeyAlias != null &&
+    !releaseKeyPassword.isNullOrEmpty()
 
 android {
     namespace = "com.madhumangal"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.madhumangal"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = (System.currentTimeMillis() / 1000).toInt()
-        versionName = "0.0.$buildTimestamp"
+        versionName = versionNameOverride ?: "0.0.$buildTimestamp"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -28,9 +41,36 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    if (enableAbiSplits) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+                isUniversalApk = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -59,6 +99,24 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:plugin-api"))
+    implementation(project(":core:kernel"))
+    implementation(project(":core:audio"))
+    implementation(project(":core:database"))
+    implementation(project(":core:security"))
+    implementation(project(":plugins:stt-vosk"))
+    implementation(project(":plugins:stt-android"))
+    implementation(project(":plugins:diarization-sherpa"))
+    implementation(project(":plugins:voice-interrupter"))
+    implementation(project(":plugins:action-calendar"))
+    implementation(project(":plugins:action-alarm"))
+    implementation(project(":plugins:trigger-geofence"))
+    implementation(project(":plugins:llm-gemini"))
+    implementation(project(":plugins:llm-lan-spooler"))
+    implementation(project(":plugins:llm-router"))
+    implementation(project(":plugins:mode-policies"))
+    implementation(project(":plugins:personalization"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -71,19 +129,21 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
 
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.vosk.android) { artifact { type = "aar" } }
     implementation(libs.jna) { artifact { type = "aar" } }
 
     debugImplementation(libs.androidx.ui.tooling)
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
 }
 
 tasks.register("exportApkToShared") {
@@ -105,7 +165,8 @@ tasks.register("exportApkToShared") {
     }
 }
 
-tasks.matching { it.name == "assembleDebug" }.configureEach {
-    finalizedBy("exportApkToShared")
+if (!enableAbiSplits) {
+    tasks.matching { it.name == "assembleDebug" }.configureEach {
+        finalizedBy("exportApkToShared")
+    }
 }
-

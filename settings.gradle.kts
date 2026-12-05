@@ -16,5 +16,24 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GoodEcho"
-include(":app")
+rootProject.name = "Madhumangal"
+include(
+    ":app",
+    ":core:plugin-api",
+    ":core:kernel",
+    ":core:audio",
+    ":core:database",
+    ":core:security",
+    ":plugins:stt-vosk",
+    ":plugins:stt-android",
+    ":plugins:diarization-sherpa",
+    ":plugins:voice-interrupter",
+    ":plugins:action-calendar",
+    ":plugins:action-alarm",
+    ":plugins:trigger-geofence",
+    ":plugins:llm-gemini",
+    ":plugins:llm-lan-spooler",
+    ":plugins:llm-router",
+    ":plugins:mode-policies",
+    ":plugins:personalization"
+)

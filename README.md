@@ -1,109 +1,108 @@
-# 🌸 Madhumangal (मधुमंगल)
+# 🌸 Madhumangal (मधुमंगल) v2.0
 
-> **Autonomous On-Device Voice Assistant & Real-Time Speech Transcription for Android**
-> *Privacy-First, 100% Offline Capable, Supporting Hindi, Hinglish & English.*
+> **Modular, Plug-and-Play Always-Listening Android Personal Memory & Proactive Autopilot**
+> *Privacy-First • Offline Vosk STT & Speaker Diarization • Hybrid LAN PC / Gemini 3.5–3.8 Router*
 
-[![Platform](https://img.shields.io/badge/Platform-Android_10+-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7F52FF.svg?style=flat&logo=kotlin)](https://kotlinlang.org/)
-[![UI](https://img.shields.io/badge/UI-Jetpack_Compose-4285F4.svg?style=flat&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![STT](https://img.shields.io/badge/STT-Vosk_Offline_(45MB)-orange.svg?style=flat)](https://alphacephei.com/vosk/)
-[![AI](https://img.shields.io/badge/AI-Google_Gemini_1.5-blue.svg?style=flat&logo=google)](https://ai.google.dev/)
+[![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF.svg?style=flat&logo=kotlin)](https://kotlinlang.org/)
+[![UI](https://img.shields.io/badge/UI-Jetpack_Compose_+_Material_You-4285F4.svg?style=flat&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
+[![STT](https://img.shields.io/badge/STT-Vosk_Offline_+_Sherpa_Diarization-orange.svg?style=flat)](https://alphacephei.com/vosk/)
+[![AI](https://img.shields.io/badge/AI-LAN_PC_/_Gemini_3.5--3.8-blue.svg?style=flat&logo=google)](https://ai.google.dev/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
 
 ---
 
 ## 📖 Overview
 
-**Madhumangal** is a privacy-first personal assistant and audio transcription engine engineered natively for Android. Designed specifically to excel with mixed Hindi and Indian English (Hinglish), it pairs a lightning-fast on-device speech recognizer with **Madhu (मधु)**, an intelligent conversational companion that organizes your schedule, creates reminders, transcribes long meetings, and answers questions without sending your raw audio to third-party cloud servers.
+**Madhumangal v2.0** is an autonomous, plug-and-play personal memory engine and conversational assistant for Android (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`). Engineered around a pure-JVM plugin kernel with Hilt multibindings, it captures continuous dual-bus audio (16 kHz live analysis + configurable disk ring buffer), transcribes Hindi/Hinglish/English offline, clusters speakers via on-device diarization embeddings, and routes intelligence across your local LAN PC server and Google Gemini 3.5–3.8.
 
 ---
 
-## ✨ Key Features
+## ✨ Core Capabilities
 
-### 🎙️ 1. Madhu (मधु) — The Conversational Voice Assistant
-- **Natural Wake-Word Detection:** Say *"मधु"* (*"Madhu"*), *"हे मधु"*, *"Hey Madhu"*, or *"मधुमंगल"* to activate the listening orb instantly.
-- **12–15s Conversational Follow-Up Window:** Once activated, Madhu maintains an active listening window after responding, allowing you to ask follow-up questions (*"और मौसम?"*, *"तारीख?"*) naturally without repeating the wake-word.
-- **Acoustic Noise-Gate Interruption:** Talk while Madhu is speaking to interrupt smoothly. Configurable dB threshold (-35 dB to -15 dB) and grace period prevent speaker feedback from cutting off speech prematurely.
+### 🎛️ 1. Three Operating Modes (`INTERRUPT` • `REPLY` • `RECORD`)
+- **`INTERRUPT`:** Proactive autopilot for live conflict/contradiction checks and high-priority reminders, gated by speaker confidence floor (`0.75–0.95`), topic cooldown, and quiet hours.
+- **`REPLY`:** Hands-free wake-word assistant (`customBotName` + user-trained acoustic wake aliases, zero hardcoded identity) with a 12–15s follow-up window and acoustic noise-gate interruption.
+- **`RECORD`:** Passive continuous capture with deferred batch processing (`Process Now` or scheduled queue flush).
 
-### ⚡ 2. 100% Offline Speech-to-Text (Vosk Hindi)
-- Powered by the lightweight **Vosk Hindi Small acoustic model (45 MB)**.
-- Transcribes spoken Hindi and Hinglish in real time directly on your phone's CPU.
-- Works in airplanes, subways, or remote locations with zero mobile data or Wi-Fi.
+### 🧠 2. Single-Toggle Personalised Mode (`AdaptationLog`)
+- One master **Personalised Mode** checkbox observes local behavioral signals (`BehaviorSignal`) and performs bounded daily parameter tuning (`noise_gate_db`, `conflict_confidence_floor`, `tts_speed`, quiet hours).
+- Every delta is audited in Room `AdaptationLog` with a **1-tap baseline rollback** in Settings.
 
-### 🔔 3. Natural Language Reminders & Calendar Bridge
-- Speak naturally: *"मुझे याद दिलाना कल 10 बजे मीटिंग है"* or *"Remind me tomorrow at 4 PM to call doctor"*.
-- Madhu parses the event title and scheduled time, automatically populating the system calendar via Android's `CalendarContract.ACTION_INSERT` intent.
-- Configurable target calendar app (Google Calendar, Samsung Calendar, or system default).
+### 🎙️ 3. Offline Vosk STT & Speaker ID Diarization
+- **100% Offline STT:** Alpha Cephei Vosk Hindi Small (45 MB), Vosk Hindi Large, and Indian English models alongside native Android SpeechRecognizer.
+- **Speaker Diarization (`:plugins:diarization-sherpa`):** Embedding clustering (`SpeakerProfile`), voice-driven speaker naming (*"this is Priya"*), non-destructive cluster merges, and retroactive utterance reassignment in Room (schema v7).
 
-### 🎚️ 4. Adaptive Tier System (Smart, Advanced, Developer)
-- **Smart Mode:** Distraction-free, OLED dark minimalist dashboard with essential voice controls.
-- **Advanced Mode:** Carefully curated power options for audio quality, language preferences, and cloud reasoning.
-- **Developer Mode:** Complete engineering control with granular visibility toggles, allowing developers to configure which settings appear in Advanced Mode while safeguarding active configurations.
+### 🔀 4. Hybrid LLM Router (`LAN_PC` → `LOCAL_LLM` → `GEMINI_CLOUD`)
+- **Priority #1 — LAN PC (`:plugins:llm-lan-spooler`):** OpenAI-compatible LAN inference server (`/health` & `/v1/models` probes, Tink-encrypted bearer token, durable Room `PendingLlmJob` outbox with WorkManager `UNMETERED` background flushing).
+- **Priority #2 — Local LLM Slot:** Clean plugin contract ready for on-device GGUF/MediaPipe weights (`Unavailable` until installed).
+- **Priority #3 — Cloud Gemini (`:plugins:llm-gemini`):** `gemini-3.5-flash-lite` (fast extraction/chat) and `gemini-3.8-flash` (deep synthesis) using header-based `x-goog-api-key` auth backed by Google Tink + Android Keystore.
 
-### 📁 5. Scoped Storage SAF JSON Export
-- Export settings, transcript logs, and audio backups safely using Android's **Storage Access Framework (SAF)** `ActivityResultContracts.CreateDocument`.
-- Choose the exact destination directory every time without granting invasive storage permissions.
+### 🔒 5. Security, SAF Storage & Adaptive UI
+- **Tink Keystore Vault (`:core:security`):** Encrypts Gemini API keys, Hugging Face tokens, and LAN bearer tokens; redacted automatically in SAF JSON exports.
+- **UI Themes & Tiers:** Curated OLED dark gradients (`#0F141C` → `#07090E`), Material You dynamic color, crisp Light mode, and `Smart` / `Advanced` / `Developer` setting tiers.
 
 ---
 
-## 🏛️ Architecture & Tech Stack
+## 🏛️ Modular Plugin Architecture
 
 ```text
-com.madhumangal
-├── ai/                     # Gemini API client & on-device TinyAi reasoning
-├── audio/                  # AudioRecordingService, PCM resampler, WAV writer
-├── data/                   # Room database, Entities, DAOs, UserPreferences
-├── stt/                    # Vosk offline engine, Android SpeechRecognizer
-├── ui/
-│   ├── components/         # Waveform visualizer, dialogs, soundwave bars
-│   ├── screens/            # DumbHomeTab (Madhu), RecorderTab, SettingsTab
-│   ├── theme/              # OLED black gradient palette, Typography
-│   └── viewmodel/          # MainViewModel (StateFlow, Coroutine lifecycle)
-└── util/                   # ReminderHelper, StorageManager, AppLogger
+Madhumangal
+├── app/                          # Jetpack Compose UI, MainViewModel, Hilt composition root
+├── core/
+│   ├── plugin-api/               # Pure Kotlin contracts (SttPlugin, LlmProviderPlugin, ModePolicy, PersonalizerPlugin)
+│   ├── kernel/                   # PluginRegistry & SharedFlow EventBus (depends only on :core:plugin-api)
+│   ├── audio/                    # AudioRecord capture, DualAudioBus, DiskRingBufferWriter, EnergyVad
+│   ├── database/                 # Room v7 (entities, DAOs, explicit migrations 1->7)
+│   └── security/                 # Google Tink AEAD Keystore CredentialVault
+└── plugins/
+    ├── stt-vosk/                 # Offline Vosk STT plugin
+    ├── stt-android/              # Android SpeechRecognizer plugin
+    ├── diarization-sherpa/       # Speaker embedding clustering, merge & retroactive naming
+    ├── voice-interrupter/        # Dynamic wake-word detector & voice speaker-naming parser
+    ├── llm-lan-spooler/          # OpenAI-compatible LAN server + Room/WorkManager outbox
+    ├── llm-gemini/               # Gemini 3.5-flash-lite / 3.8-flash provider
+    ├── llm-router/               # Priority HybridLlmRouter
+    ├── action-calendar/          # CalendarContract action executor
+    ├── action-alarm/             # AlarmClock action executor
+    ├── trigger-geofence/         # Contextual geofence/schedule triggers
+    ├── mode-policies/            # INTERRUPT / REPLY / RECORD ModeEngine & LiveConflictInterrupter
+    └── personalization/          # Personalised Mode BehaviorAdapter & AdaptationLog rollback
 ```
-
-- **Language & Runtime:** Kotlin 2.0 with Coroutines and StateFlow.
-- **UI Toolkit:** Jetpack Compose with Material 3 design tokens.
-- **Audio Pipeline:** Low-latency 16 kHz Mono PCM audio recording buffer.
-- **Local Persistence:** Room Database with full SQLite indexing.
-- **Cloud Reasoning:** Google Gemini 1.5 Flash via REST endpoints.
 
 ---
 
-## 🚀 Getting Started & Building from Source
+## 🚀 Building, Testing & Releases
 
 ### Prerequisites
-- **Android Studio:** Ladybug (2024.2) or newer.
-- **JDK:** Version 17 or higher.
-- **Android SDK:** Compile SDK 35, Min SDK 26 (Android 8.0+).
+- **JDK:** 17 (required for Gradle test workers / Robolectric)
+- **Android SDK:** `compileSdk 36`, `targetSdk 36`, `minSdk 26`
 
-### Quick Build
+### Local Commands
 ```bash
-# Clone the repository
-git clone https://github.com/Saurabhkumargoel/madhumangal.git
-cd madhumangal
+# Run all Android & pure-JVM kernel unit tests
+./gradlew testDebugUnitTest :core:kernel:test --no-daemon
 
-# Run unit tests
-./gradlew testDebugUnitTest
+# Build Debug APK (auto-copied to .shared/Madhumangal_v*.apk)
+./gradlew assembleDebug --no-daemon
 
-# Assemble Debug APK (automatically exported to .shared/ directory)
-./gradlew assembleDebug
+# Build Multi-ABI Release APKs (arm64-v8a, armeabi-v7a, x86_64, x86, universal)
+./gradlew :app:assembleRelease -PenableAbiSplits=true --no-daemon
+
+# Run Python release/notification tooling tests
+python -m unittest discover -s tools -p "test_*.py"
 ```
 
----
-
-## 👥 Team & Contributing
-
-We welcome contributions! Please review [`TODO.md`](TODO.md) for our upcoming modularization roadmap and zero-cost GitHub collaboration workflow.
-
-### Branching Convention
-When creating new branches, please use the standard format:
-- `feature/<short-description>` for new capabilities
-- `bug/<short-description>` for bug fixes
-- `hotfix/<short-description>` for urgent patches
+### Multi-ABI GitHub Releases
+Tagging `vX.Y.Z` (or running `.github/workflows/release_apk.yml`) builds and attaches all **5 ABI-split APKs** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `universal`), per-APK `.sha256` files, `SHA256SUMS.txt`, and auto-generated `RELEASE_NOTES.md`.
 
 ---
+
+## 👥 Contributing & Conventions
+
+- Branches: `feature/<desc>`, `bug/<desc>`, `hotfix/<desc>`, `chore/<desc>` (never commit directly to `main`).
+- Quality Gates: 100% of `.kt` files `<= 400` lines, zero `runBlocking` in `src/main`, zero `fallbackToDestructiveMigration`, zero `?key=` query params, and dynamic bot identity everywhere.
 
 ## 📄 License
 
-This project is licensed under the Apache License 2.0. See the `LICENSE` file for details.
+Licensed under the Apache License 2.0. See [`LICENSE`](LICENSE).

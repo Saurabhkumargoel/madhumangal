@@ -1,0 +1,208 @@
+package com.madhumangal.data
+
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.madhumangal.ai.GeminiApiService
+import org.json.JSONObject
+
+internal object PreferencesKeys {
+    val BUFFER_LENGTH_SECONDS = intPreferencesKey("buffer_length_seconds")
+    val OVERLAP_SECONDS = intPreferencesKey("overlap_seconds")
+    val SAMPLE_RATE = intPreferencesKey("sample_rate")
+    val LIVE_TRANSCRIBE = booleanPreferencesKey("live_transcribe")
+    val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+    val AUTO_DELETE_AUDIO = booleanPreferencesKey("auto_delete_audio")
+    val SELECTED_LANGUAGE = stringPreferencesKey("selected_language")
+    val SELECTED_STT_MODEL = stringPreferencesKey("selected_stt_model")
+    val SELECTED_AI_MODEL = stringPreferencesKey("selected_ai_model")
+    val CLOUD_API_KEY = stringPreferencesKey("cloud_api_key")
+    val CLOUD_MODEL_NAME = stringPreferencesKey("cloud_model_name")
+    val AUDIO_FOLDER_PATH = stringPreferencesKey("audio_folder_path")
+    val TRANSCRIPTION_FOLDER_PATH = stringPreferencesKey("transcription_folder_path")
+    val NOTES_FOLDER_PATH = stringPreferencesKey("notes_folder_path")
+    val LOGS_FOLDER_PATH = stringPreferencesKey("logs_folder_path")
+    val BASE_FOLDER_PATH = stringPreferencesKey("base_folder_path")
+    val LAST_EXPORT_SOURCE_PATH = stringPreferencesKey("last_export_source_path")
+    val ACTIVE_THEME = stringPreferencesKey("active_theme")
+    val PINNED_CATEGORIES = stringSetPreferencesKey("pinned_categories")
+    val CUSTOM_CATEGORIES = stringSetPreferencesKey("custom_categories")
+    val DOWNLOADED_MODELS = stringSetPreferencesKey("downloaded_models")
+    val SETTINGS_MODE = stringPreferencesKey("settings_mode")
+    val APP_LANGUAGE = stringPreferencesKey("app_language")
+    val IS_WEB_SEARCH_ENABLED = booleanPreferencesKey("is_web_search_enabled")
+    val CUSTOM_SYSTEM_PROMPT = stringPreferencesKey("custom_system_prompt")
+    val AI_LANGUAGE = stringPreferencesKey("ai_language")
+    val LOG_FILE_EXTENSION = stringPreferencesKey("log_file_extension")
+    val HUGGING_FACE_TOKEN = stringPreferencesKey("hugging_face_token")
+    val RECORDER_LAYOUT_MODE = stringPreferencesKey("recorder_layout_mode")
+    val DEFAULT_ABORT_SELECTION = stringPreferencesKey("default_abort_selection")
+    val SHOW_LOGS_TAB = booleanPreferencesKey("show_logs_tab")
+    val SHOW_AI_TAB = booleanPreferencesKey("show_ai_tab")
+    val HOME_TAB = stringPreferencesKey("home_tab")
+    val SHOW_DASHBOARD_TAB = booleanPreferencesKey("show_dashboard_tab")
+    val SHOW_RECORDER_TAB = booleanPreferencesKey("show_recorder_tab")
+    val SHOW_MEDIA_TAB = booleanPreferencesKey("show_media_tab")
+    val SHOW_ASSISTANT_TAB = booleanPreferencesKey("show_assistant_tab")
+    val TAB_ORDER = stringPreferencesKey("tab_order")
+    val FONT_SCALE = floatPreferencesKey("font_scale")
+    val FONT_MODE = stringPreferencesKey("font_mode")
+    val CUSTOM_THEME_JSON = stringPreferencesKey("custom_theme_json")
+    val CUSTOM_AI_MODELS = stringPreferencesKey("custom_ai_models")
+    val TTS_SPEED = floatPreferencesKey("tts_speed")
+    val BOT_CUSTOM_ACTIONS = stringPreferencesKey("bot_custom_actions")
+    val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
+    val BOT_INTERRUPTION_NOISE_GATE_DB = intPreferencesKey("bot_interruption_noise_gate_db")
+    val LOG_GROUPING_GAP_MINUTES = intPreferencesKey("log_grouping_gap_minutes")
+    val LOG_FILES_PER_PAGE = intPreferencesKey("log_files_per_page")
+    val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+    val SELECTED_CALENDAR_APP = stringPreferencesKey("selected_calendar_app")
+    val DEV_ADVANCED_VISIBLE_SETTINGS = stringSetPreferencesKey("dev_advanced_visible_settings")
+    val HOME_THEME = stringPreferencesKey("home_theme")
+    val DEV_SETTING_TIER_OVERRIDES = stringPreferencesKey("dev_setting_tier_overrides")
+    val INVERSE_RECORDINGS_SORT = booleanPreferencesKey("inverse_recordings_sort")
+    val MEDIA_VIEW_MODE = stringPreferencesKey("media_view_mode")
+    val CUSTOM_BOT_NAME = stringPreferencesKey("custom_bot_name")
+    val CUSTOM_WAKE_ALIASES = stringSetPreferencesKey("custom_wake_aliases")
+    val GOOGLE_ACCOUNT_EMAIL = stringPreferencesKey("google_account_email")
+    val IS_GOOGLE_SIGNED_IN = booleanPreferencesKey("is_google_signed_in")
+    val ORB_SCALE_MULTIPLIER = floatPreferencesKey("orb_scale_multiplier")
+    val ORB_OFFSET_X = floatPreferencesKey("orb_offset_x")
+    val ORB_OFFSET_Y = floatPreferencesKey("orb_offset_y")
+    val HOME_CARD_SCALE = floatPreferencesKey("home_card_scale")
+    val HOME_CARD_UNIT = stringPreferencesKey("home_card_unit")
+    val HOME_CARD_OFFSET_X = floatPreferencesKey("home_card_offset_x")
+    val HOME_CARD_OFFSET_Y = floatPreferencesKey("home_card_offset_y")
+    val APP_LOGO_STYLE = stringPreferencesKey("app_logo_style")
+    val CUSTOM_APP_LOGO_URI = stringPreferencesKey("custom_app_logo_uri")
+    val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
+    val LAN_ENDPOINT_URL = stringPreferencesKey("lan_endpoint_url")
+    val LAN_MODEL_NAME = stringPreferencesKey("lan_model_name")
+    val LLM_ROUTE_ORDER = stringPreferencesKey("llm_route_order")
+    val OPERATING_MODE = stringPreferencesKey("operating_mode")
+    val IS_PERSONALIZED_MODE_ENABLED = booleanPreferencesKey("is_personalized_mode_enabled")
+    val REGISTERED_REMINDER_TRIGGERS_JSON = stringPreferencesKey("registered_reminder_triggers_json")
+    val CONFLICT_CONFIDENCE_FLOOR = floatPreferencesKey("conflict_confidence_floor")
+    val QUIET_HOURS_START_HOUR = intPreferencesKey("quiet_hours_start_hour")
+    val QUIET_HOURS_END_HOUR = intPreferencesKey("quiet_hours_end_hour")
+    val HAS_PERSONALIZATION_BASELINE = booleanPreferencesKey("has_personalization_baseline")
+    val BASELINE_NOISE_GATE_DB = intPreferencesKey("baseline_noise_gate_db")
+    val BASELINE_CONFLICT_CONFIDENCE_FLOOR = floatPreferencesKey("baseline_conflict_confidence_floor")
+    val BASELINE_TTS_SPEED = floatPreferencesKey("baseline_tts_speed")
+    val BASELINE_PREFERRED_LANGUAGE = stringPreferencesKey("baseline_preferred_language")
+    val BASELINE_QUIET_HOURS_START_HOUR = intPreferencesKey("baseline_quiet_hours_start_hour")
+    val BASELINE_QUIET_HOURS_END_HOUR = intPreferencesKey("baseline_quiet_hours_end_hour")
+    val DISABLED_PLUGIN_IDS = stringSetPreferencesKey("disabled_plugin_ids")
+}
+
+internal fun mapPreferencesToUserPreferences(
+    preferences: Preferences,
+    cloudApiKey: String,
+    huggingFaceToken: String
+): UserPreferences {
+    val overridesJson = preferences[PreferencesKeys.DEV_SETTING_TIER_OVERRIDES] ?: "{}"
+    val overridesMap = runCatching {
+        val json = JSONObject(overridesJson)
+        val map = mutableMapOf<String, String>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            map[k] = json.getString(k)
+        }
+        map.toMap()
+    }.getOrDefault(emptyMap())
+
+    val resolvedCloudModel = GeminiApiService.normalizeModelName(
+        preferences[PreferencesKeys.CLOUD_MODEL_NAME]
+    )
+
+    return UserPreferences(
+        settingsMode = preferences[PreferencesKeys.SETTINGS_MODE]?.let {
+            runCatching { SettingsMode.valueOf(it) }.getOrNull()
+        } ?: SettingsMode.SMART,
+        bufferLengthSeconds = preferences[PreferencesKeys.BUFFER_LENGTH_SECONDS] ?: 1800,
+        overlapSeconds = preferences[PreferencesKeys.OVERLAP_SECONDS] ?: 10,
+        sampleRate = preferences[PreferencesKeys.SAMPLE_RATE] ?: UserPreferences.QUALITY_TINIEST,
+        liveTranscribe = preferences[PreferencesKeys.LIVE_TRANSCRIBE] ?: true,
+        skipSilence = preferences[PreferencesKeys.SKIP_SILENCE] ?: true,
+        autoDeleteAudio = preferences[PreferencesKeys.AUTO_DELETE_AUDIO] ?: false,
+        selectedLanguage = preferences[PreferencesKeys.SELECTED_LANGUAGE] ?: "hi-IN",
+        selectedSttModel = preferences[PreferencesKeys.SELECTED_STT_MODEL] ?: UserPreferences.STT_MODEL_VOSK_HINDI,
+        selectedAiModel = preferences[PreferencesKeys.SELECTED_AI_MODEL] ?: UserPreferences.AI_MODEL_LOCAL_TINY,
+        cloudApiKey = cloudApiKey,
+        cloudModelName = resolvedCloudModel,
+        audioFolderPath = preferences[PreferencesKeys.AUDIO_FOLDER_PATH] ?: "",
+        transcriptionFolderPath = preferences[PreferencesKeys.TRANSCRIPTION_FOLDER_PATH] ?: "",
+        notesFolderPath = preferences[PreferencesKeys.NOTES_FOLDER_PATH] ?: "",
+        logsFolderPath = preferences[PreferencesKeys.LOGS_FOLDER_PATH] ?: "",
+        baseFolderPath = preferences[PreferencesKeys.BASE_FOLDER_PATH] ?: "",
+        lastExportSourcePath = preferences[PreferencesKeys.LAST_EXPORT_SOURCE_PATH] ?: "",
+        activeTheme = preferences[PreferencesKeys.ACTIVE_THEME] ?: "MIDNIGHT_BLUE",
+        appLanguage = preferences[PreferencesKeys.APP_LANGUAGE] ?: "en",
+        isWebSearchEnabled = preferences[PreferencesKeys.IS_WEB_SEARCH_ENABLED] ?: true,
+        customSystemPrompt = preferences[PreferencesKeys.CUSTOM_SYSTEM_PROMPT] ?: "",
+        aiLanguage = preferences[PreferencesKeys.AI_LANGUAGE] ?: "auto",
+        fontScale = preferences[PreferencesKeys.FONT_SCALE] ?: 1.0f,
+        fontMode = preferences[PreferencesKeys.FONT_MODE] ?: "DEFAULT",
+        customThemeJson = preferences[PreferencesKeys.CUSTOM_THEME_JSON] ?: "",
+        customAiModels = preferences[PreferencesKeys.CUSTOM_AI_MODELS] ?: "",
+        ttsSpeed = preferences[PreferencesKeys.TTS_SPEED] ?: 1.0f,
+        pinnedCategories = preferences[PreferencesKeys.PINNED_CATEGORIES] ?: setOf("Urgent", "Shopping"),
+        customCategories = preferences[PreferencesKeys.CUSTOM_CATEGORIES] ?: emptySet(),
+        downloadedModels = preferences[PreferencesKeys.DOWNLOADED_MODELS] ?: emptySet(),
+        logFileExtension = preferences[PreferencesKeys.LOG_FILE_EXTENSION] ?: "txt",
+        huggingFaceToken = huggingFaceToken,
+        recorderLayoutMode = preferences[PreferencesKeys.RECORDER_LAYOUT_MODE] ?: "BOTH_TABS",
+        defaultAbortSelection = preferences[PreferencesKeys.DEFAULT_ABORT_SELECTION] ?: "ALL_FILES",
+        showLogsTab = preferences[PreferencesKeys.SHOW_LOGS_TAB] ?: false,
+        showAiTab = preferences[PreferencesKeys.SHOW_AI_TAB] ?: true,
+        homeTab = preferences[PreferencesKeys.HOME_TAB] ?: "DUMB_ASSISTANT",
+        showDashboardTab = preferences[PreferencesKeys.SHOW_DASHBOARD_TAB] ?: true,
+        showRecorderTab = preferences[PreferencesKeys.SHOW_RECORDER_TAB] ?: true,
+        showMediaTab = preferences[PreferencesKeys.SHOW_MEDIA_TAB] ?: true,
+        showAssistantTab = preferences[PreferencesKeys.SHOW_ASSISTANT_TAB] ?: true,
+        tabOrder = preferences[PreferencesKeys.TAB_ORDER] ?: "DUMB_ASSISTANT,DASHBOARD,RECORDER,AI,MEDIA,LOGS,SETTINGS",
+        botCustomActions = preferences[PreferencesKeys.BOT_CUSTOM_ACTIONS] ?: "[]",
+        lastSeenVersionCode = preferences[PreferencesKeys.LAST_SEEN_VERSION_CODE] ?: 0,
+        botInterruptionNoiseGateDb = preferences[PreferencesKeys.BOT_INTERRUPTION_NOISE_GATE_DB] ?: -20,
+        logGroupingGapMinutes = preferences[PreferencesKeys.LOG_GROUPING_GAP_MINUTES] ?: 5,
+        logFilesPerPage = preferences[PreferencesKeys.LOG_FILES_PER_PAGE] ?: 10,
+        hasCompletedOnboarding = preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] ?: false,
+        selectedCalendarApp = preferences[PreferencesKeys.SELECTED_CALENDAR_APP] ?: UserPreferences.CALENDAR_APP_GOOGLE,
+        devAdvancedVisibleSettings = preferences[PreferencesKeys.DEV_ADVANCED_VISIBLE_SETTINGS] ?: UserPreferences.DEFAULT_ADVANCED_VISIBLE_SETTINGS,
+        homeTheme = preferences[PreferencesKeys.HOME_THEME] ?: UserPreferences.HOME_THEME_CHARCOAL,
+        devSettingTierOverrides = overridesMap,
+        inverseRecordingsSort = preferences[PreferencesKeys.INVERSE_RECORDINGS_SORT] ?: true,
+        mediaViewMode = preferences[PreferencesKeys.MEDIA_VIEW_MODE] ?: "DETAILED",
+        customBotName = preferences[PreferencesKeys.CUSTOM_BOT_NAME] ?: "Assistant",
+        customWakeAliases = preferences[PreferencesKeys.CUSTOM_WAKE_ALIASES] ?: emptySet(),
+        googleAccountEmail = preferences[PreferencesKeys.GOOGLE_ACCOUNT_EMAIL] ?: "",
+        isGoogleSignedIn = preferences[PreferencesKeys.IS_GOOGLE_SIGNED_IN] ?: false,
+        orbScaleMultiplier = preferences[PreferencesKeys.ORB_SCALE_MULTIPLIER] ?: 2.5f,
+        orbOffsetX = preferences[PreferencesKeys.ORB_OFFSET_X] ?: 0f,
+        orbOffsetY = preferences[PreferencesKeys.ORB_OFFSET_Y] ?: 0f,
+        homeCardScale = preferences[PreferencesKeys.HOME_CARD_SCALE] ?: 1.0f,
+        homeCardUnit = preferences[PreferencesKeys.HOME_CARD_UNIT] ?: "PERCENT",
+        homeCardOffsetX = preferences[PreferencesKeys.HOME_CARD_OFFSET_X] ?: 0f,
+        homeCardOffsetY = preferences[PreferencesKeys.HOME_CARD_OFFSET_Y] ?: 0f,
+        appLogoStyle = preferences[PreferencesKeys.APP_LOGO_STYLE] ?: "DEFAULT",
+        customAppLogoUri = preferences[PreferencesKeys.CUSTOM_APP_LOGO_URI] ?: "",
+        autoStartOnBoot = preferences[PreferencesKeys.AUTO_START_ON_BOOT] ?: false,
+        lanEndpointUrl = preferences[PreferencesKeys.LAN_ENDPOINT_URL] ?: "",
+        lanModelName = preferences[PreferencesKeys.LAN_MODEL_NAME]?.takeIf { it.isNotBlank() } ?: "qwen2.5:7b",
+        llmRouteOrder = preferences[PreferencesKeys.LLM_ROUTE_ORDER]?.takeIf { it.isNotBlank() }
+            ?: "LAN_PC,LOCAL_LLM,GEMINI_CLOUD",
+        operatingMode = preferences[PreferencesKeys.OPERATING_MODE]?.takeIf { it.isNotBlank() } ?: "REPLY",
+        isPersonalizedModeEnabled = preferences[PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED] ?: false,
+        registeredReminderTriggersJson = preferences[PreferencesKeys.REGISTERED_REMINDER_TRIGGERS_JSON]
+            ?.takeIf { it.isNotBlank() } ?: "[]",
+        conflictConfidenceFloor = (preferences[PreferencesKeys.CONFLICT_CONFIDENCE_FLOOR] ?: 0.80f)
+            .coerceIn(0.75f, 0.95f),
+        quietHoursStartHour = (preferences[PreferencesKeys.QUIET_HOURS_START_HOUR] ?: 23).coerceIn(20, 23),
+        quietHoursEndHour = (preferences[PreferencesKeys.QUIET_HOURS_END_HOUR] ?: 7).coerceIn(5, 9),
+        disabledPluginIds = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: emptySet()
+    )
+}

@@ -1,67 +1,74 @@
 package com.madhumangal.audio
 
+import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Notification
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.media.AudioFormat
+import android.content.pm.PackageManager
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.madhumangal.MadhumangalApplication
-import com.madhumangal.MainActivity
-import com.madhumangal.R
-import com.madhumangal.data.AudioSegment
+import com.madhumangal.core.audio.AudioRecordingState
+import com.madhumangal.core.audio.DualBusAudioSplitter
+import com.madhumangal.core.audio.VadFrameTracker
+import com.madhumangal.core.pluginapi.mode.OperatingMode
+import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.stt.LiveSpeechRecognizer
+import com.madhumangal.stt.VoskLiveTranscriber
+import com.madhumangal.util.AppLogger
+import com.madhumangal.util.AppStorageManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
-import kotlin.math.abs
-import kotlin.math.log10
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class AudioRecordingService : Service() {
 
     private val binder = LocalBinder()
-    private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val lifecycleLock = Any()
 
     private var audioRecord: AudioRecord? = null
-    private var isRecording = false
+    @Volatile private var isRecording = false
     private var recordingThread: Thread? = null
     private var timerJob: Job? = null
+    private var startPipelineJob: Job? = null
 
     private lateinit var bufferManager: AudioBufferManager
-    private var hardwareSampleRate = 16000
-    private var targetSampleRate = UserPreferences.QUALITY_SPEECH // 16000 Hz standard for STT
-    private var pcmResampler = PcmResampler(16000, 16000)
+    @Volatile private var hardwareSampleRate = 16000
+    @Volatile private var targetSampleRate = UserPreferences.QUALITY_SPEECH
+    @Volatile private var dualBusSplitter = DualBusAudioSplitter(16000, UserPreferences.QUALITY_SPEECH)
+    private val vadFrameTracker = VadFrameTracker()
+    private val speechAccumulator = SpeechCycleAccumulator()
 
-    private var voskLiveTranscriber: com.madhumangal.stt.VoskLiveTranscriber? = null
+    private var voskLiveTranscriber: VoskLiveTranscriber? = null
     private var liveSpeechRecognizer: LiveSpeechRecognizer? = null
-    private val currentCycleSpeech = StringBuilder()
-    private var lastPartialSpeech = ""
-    private val speechLock = Any()
+    private var liveSttPluginSession: LiveSttPluginSession? = null
 
     private var sessionTimestamp: String = ""
-    private var sessionStartMillis: Long = 0L
     private var subtitleSequence: Int = 0
-    private var customTranscriptionDir: String? = null
-    private var currentLanguage: String = "hi-IN"
-    private var currentLogExtension: String = "txt"
-    private val prefsRepo: com.madhumangal.data.PreferencesRepository by lazy {
+    @Volatile private var customTranscriptionDir: String? = null
+    @Volatile private var currentLogExtension: String = "txt"
+    @Volatile private var latestPrefs: UserPreferences? = null
+
+    private val prefsRepo by lazy {
         (applicationContext as MadhumangalApplication).preferencesRepository
     }
 
@@ -72,10 +79,9 @@ class AudioRecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onCreate() {
+        super.onCreate()
         instance = this
-        val app = applicationContext as MadhumangalApplication
-        val prefsRepo = app.preferencesRepository
-        val audioDir = com.madhumangal.util.AppStorageManager.getAudioDirectory(applicationContext)
+        val audioDir = AppStorageManager.getAudioDirectory(applicationContext)
 
         bufferManager = AudioBufferManager(
             outputDirectory = audioDir,
@@ -85,249 +91,186 @@ class AudioRecordingService : Service() {
             skipSilence = true,
             onSegmentCreated = { file, startTime, endTime, duration, overlap ->
                 voskLiveTranscriber?.flushRemaining()
-                val speechCaptured = synchronized(speechLock) {
-                    val s = currentCycleSpeech.toString().trim()
-                    currentCycleSpeech.clear()
-                    if (s.isNotBlank()) {
-                        lastPartialSpeech = ""
-                        s
-                    } else if (lastPartialSpeech.isNotBlank()) {
-                        val p = lastPartialSpeech.trim()
-                        lastPartialSpeech = ""
-                        p
-                    } else {
-                        ""
-                    }
-                }
+                val speechCaptured = speechAccumulator.consumeCycleSpeech()
                 onAudioSegmentSaved(file, startTime, endTime, duration, overlap, speechCaptured)
             }
         )
 
-        // Sync preferences
+        AudioLivePipelineHelper.startModeEngineObserver(applicationContext, serviceScope)
+
         serviceScope.launch {
+            var previousMode = OperatingMode.REPLY
             prefsRepo.userPreferencesFlow.collectLatest { prefs ->
-                bufferManager.outputDirectory = com.madhumangal.util.AppStorageManager.getAudioDirectory(applicationContext, prefs.audioFolderPath)
-                customTranscriptionDir = prefs.transcriptionFolderPath
-                bufferManager.bufferLengthSeconds = prefs.bufferLengthSeconds
-                bufferManager.overlapSeconds = prefs.overlapSeconds
-                if (targetSampleRate != prefs.sampleRate) {
-                    targetSampleRate = prefs.sampleRate
-                    pcmResampler = PcmResampler(hardwareSampleRate, targetSampleRate)
-                    bufferManager.sampleRate = targetSampleRate
-                    AudioRecordingState.actualSampleRate.value = targetSampleRate
-                }
-                bufferManager.skipSilence = prefs.skipSilence
-                currentLanguage = prefs.selectedLanguage
-                currentLogExtension = prefs.logFileExtension
-                liveSpeechRecognizer?.setLanguage(prefs.selectedLanguage)
+                latestPrefs = prefs
+                applyPreferences(prefs)
+                previousMode = AudioLivePipelineHelper.syncOperatingModeChange(
+                    applicationContext, serviceScope, previousMode, prefs.operatingMode
+                )
             }
         }
+    }
+
+    private fun applyPreferences(prefs: UserPreferences) {
+        bufferManager.outputDirectory = AppStorageManager.getAudioDirectory(applicationContext, prefs.audioFolderPath)
+        customTranscriptionDir = prefs.transcriptionFolderPath
+        bufferManager.bufferLengthSeconds = prefs.bufferLengthSeconds
+        bufferManager.overlapSeconds = prefs.overlapSeconds
+        if (targetSampleRate != prefs.sampleRate) {
+            targetSampleRate = prefs.sampleRate
+            dualBusSplitter = DualBusAudioSplitter(hardwareSampleRate, targetSampleRate)
+            bufferManager.sampleRate = targetSampleRate
+            AudioRecordingState.actualSampleRate.value = targetSampleRate
+        }
+        bufferManager.skipSilence = prefs.skipSilence
+        currentLogExtension = prefs.logFileExtension
+        liveSpeechRecognizer?.setLanguage(prefs.selectedLanguage)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startRecording()
+            ACTION_START, null -> startRecording()
             ACTION_STOP -> stopRecording()
-            else -> {
-                if (!isRecording) {
-                    try {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.cancel(NOTIFICATION_ID)
-                    } catch (_: Exception) {}
-                    stopSelf()
-                }
+            else -> if (!isRecording) {
+                AudioServiceNotificationHelper.stopForegroundAndCancel(this, NOTIFICATION_ID)
+                stopSelf()
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     @SuppressLint("MissingPermission")
     fun startRecording() {
-        if (isRecording) return
+        synchronized(lifecycleLock) {
+            if (isRecording) return
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                AudioRecordingState.statusMessage.value = "Microphone permission required"; stopSelf(); return
+            }
 
-        val recordPair = createAudioRecord(targetSampleRate)
-        if (recordPair == null) {
-            AudioRecordingState.statusMessage.value = "ERROR: Microphone Incompatible"
+            val recordPair = AudioLivePipelineHelper.createAudioRecord(targetSampleRate)
+            if (recordPair == null) {
+                AudioRecordingState.statusMessage.value = "ERROR: Microphone Incompatible"; stopSelf(); return
+            }
+
+            audioRecord = recordPair.first
+            hardwareSampleRate = recordPair.second
+            dualBusSplitter = DualBusAudioSplitter(hardwareSampleRate, targetSampleRate)
+            bufferManager.sampleRate = targetSampleRate
+            AudioRecordingState.actualSampleRate.value = targetSampleRate
+
+            val notification = AudioServiceNotificationHelper.buildRecordingNotification(
+                context = this, bufferLengthSeconds = bufferManager.bufferLengthSeconds, sampleRate = bufferManager.sampleRate
+            )
+            if (!AudioServiceNotificationHelper.tryStartForegroundCompat(this, NOTIFICATION_ID, notification)) {
+                AudioLivePipelineHelper.releaseSilently { audioRecord?.release() }
+                audioRecord = null; AudioRecordingState.statusMessage.value = "Foreground recording blocked"; stopSelf(); return
+            }
+
+            isRecording = true
+            sessionTimestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            subtitleSequence = 0
+            vadFrameTracker.reset()
+
+            AudioRecordingState.isRunning.value = true
+            AudioRecordingState.currentSessionId.value = "session_$sessionTimestamp"
+            AudioRecordingState.statusMessage.value = "RECORDING LIVE"
+            AudioRecordingState.elapsedSeconds.value = 0L
+            AudioRecordingState.liveTranscript.value = ""
+
+            timerJob?.cancel()
+            timerJob = serviceScope.launch {
+                while (isActive && isRecording) {
+                    delay(1000)
+                    AudioRecordingState.elapsedSeconds.value = AudioRecordingState.elapsedSeconds.value + 1
+                }
+            }
+
+            startPipelineJob?.cancel()
+            startPipelineJob = serviceScope.launch {
+                val currentPrefs = latestPrefs ?: prefsRepo.userPreferencesFlow.first()
+                applyPreferences(currentPrefs)
+                if (!isActive || !isRecording) return@launch
+
+                AppLogger.startNewSession(applicationContext, extension = currentLogExtension)
+                AppLogger.i("AUDIO", "Recording started ($sessionTimestamp): Archival=${targetSampleRate}Hz, Hardware=${hardwareSampleRate}Hz, Analysis=16000Hz")
+                initializeLiveStt(currentPrefs)
+
+                synchronized(lifecycleLock) {
+                    if (!isRecording) return@synchronized
+                    val record = audioRecord ?: return@synchronized
+                    record.startRecording()
+                    launchCaptureThread()
+                }
+            }
+        }
+    }
+
+    private suspend fun initializeLiveStt(prefs: UserPreferences) {
+        val plugin = AudioLivePipelineHelper.resolveLiveSttPlugin(applicationContext, prefs.selectedSttModel)
+        if (plugin != null) {
+            AppLogger.i("STT", "Starting live STT via PluginRegistry: ${plugin.pluginId} (${prefs.selectedLanguage})")
+            liveSttPluginSession = LiveSttPluginSession(
+                plugin = plugin,
+                scope = serviceScope,
+                config = AudioStreamConfig(
+                    sampleRateHz = DualBusAudioSplitter.ANALYSIS_SAMPLE_RATE_HZ,
+                    channels = 1,
+                    bitsPerSample = 16,
+                    languageTag = prefs.selectedLanguage
+                ),
+                onPartial = { speechAccumulator.onPartial(it) },
+                onFinal = { handleFinalUtterance(it) }
+            )
             return
         }
 
-        audioRecord = recordPair.first
-        hardwareSampleRate = recordPair.second
-        pcmResampler = PcmResampler(hardwareSampleRate, targetSampleRate)
-        bufferManager.sampleRate = targetSampleRate
-        AudioRecordingState.actualSampleRate.value = targetSampleRate
+        voskLiveTranscriber = AudioLivePipelineHelper.startFallbackLiveStt(
+            context = applicationContext,
+            prefs = prefs,
+            mainHandler = mainHandler,
+            isStillRecording = { isRecording },
+            onPartial = { speechAccumulator.onPartial(it) },
+            onFinal = { handleFinalUtterance(it) },
+            onGoogleReady = { liveSpeechRecognizer = it }
+        )
+    }
 
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                createNotification(),
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, createNotification())
-        }
-        isRecording = true
+    private fun handleFinalUtterance(text: String) {
+        val (utteranceStartMs, utteranceEndMs) = vadFrameTracker.resolveUtteranceWindow()
+        subtitleSequence++
 
-        sessionTimestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
-        sessionStartMillis = System.currentTimeMillis()
-        subtitleSequence = 0
+        AppStorageManager.appendLiveSessionSrt(
+            context = applicationContext, sessionTimestamp = sessionTimestamp, entryIndex = subtitleSequence,
+            startMs = utteranceStartMs, endMs = utteranceEndMs, text = text, customDir = customTranscriptionDir
+        )
+        speechAccumulator.onFinal(text)
+        AudioLivePipelineHelper.publishFinalTranscriptEvent(
+            appContext = applicationContext, scope = serviceScope, segmentId = 0L,
+            text = text, timestampMs = System.currentTimeMillis()
+        )
+    }
 
-        com.madhumangal.util.AppLogger.startNewSession(applicationContext, extension = currentLogExtension)
-        com.madhumangal.util.AppLogger.i("AUDIO", "Recording session started ($sessionTimestamp): TargetRate=${targetSampleRate}Hz, HardwareRate=${hardwareSampleRate}Hz, Resampling=${hardwareSampleRate != targetSampleRate}")
-
-        // Update centralized state immediately
-        AudioRecordingState.isRunning.value = true
-        AudioRecordingState.currentSessionId.value = "session_$sessionTimestamp"
-        AudioRecordingState.statusMessage.value = "RECORDING LIVE"
-        AudioRecordingState.elapsedSeconds.value = 0L
-        AudioRecordingState.liveTranscript.value = ""
-
-        // Start ticking timer
-        timerJob = serviceScope.launch {
-            while (isActive && isRecording) {
-                delay(1000)
-                AudioRecordingState.elapsedSeconds.value = AudioRecordingState.elapsedSeconds.value + 1
-            }
-        }
-
-        // Determine STT engine preference (Google Speech hybrid vs Vosk 100% offline)
-        val currentPrefs = kotlinx.coroutines.runBlocking { prefsRepo.userPreferencesFlow.first() }
-        val isGoogleSpeech = currentPrefs.selectedSttModel == com.madhumangal.data.UserPreferences.STT_MODEL_GOOGLE_SPEECH
-
-        if (isGoogleSpeech) {
-            com.madhumangal.util.AppLogger.i("STT", "Starting LiveSpeechRecognizer (Google Speech Recognizer) with language: ${currentPrefs.selectedLanguage}")
-            mainHandler.post {
-                try {
-                    liveSpeechRecognizer = com.madhumangal.stt.LiveSpeechRecognizer(
-                        context = applicationContext,
-                        initialLanguage = currentPrefs.selectedLanguage,
-                        onPartialResult = { partial ->
-                            synchronized(speechLock) {
-                                lastPartialSpeech = partial
-                            }
-                            AudioRecordingState.liveTranscript.value = partial
-                        },
-                        onFinalResult = { text ->
-                            val now = System.currentTimeMillis()
-                            val utteranceEndMs = (now - sessionStartMillis).coerceAtLeast(1000L)
-                            val utteranceStartMs = (utteranceEndMs - 3500L).coerceAtLeast(0L)
-                            subtitleSequence++
-
-                            // Save live speech to timestamped subtitle SRT file
-                            com.madhumangal.util.AppStorageManager.appendLiveSessionSrt(
-                                context = applicationContext,
-                                sessionTimestamp = sessionTimestamp,
-                                entryIndex = subtitleSequence,
-                                startMs = utteranceStartMs,
-                                endMs = utteranceEndMs,
-                                text = text,
-                                customDir = customTranscriptionDir
-                            )
-
-                            synchronized(speechLock) {
-                                if (currentCycleSpeech.isNotEmpty()) currentCycleSpeech.append(" ")
-                                currentCycleSpeech.append(text)
-                                lastPartialSpeech = ""
-                            }
-                            AudioRecordingState.liveTranscript.value = text
-                        }
-                    ).apply {
-                        startListening()
-                    }
-                } catch (e: Exception) {
-                    com.madhumangal.util.AppLogger.e("STT", "Failed to start LiveSpeechRecognizer", e)
-                }
-            }
-        } else {
-            // Initialize Vosk live streaming transcriber (100% offline, zero mic conflict)
-            val voskModelDir = when {
-                com.madhumangal.stt.VoskSTTEngine.ModelStatus.isInstalled(applicationContext, com.madhumangal.stt.VoskSTTEngine.MODEL_DIR_NAME) ->
-                    com.madhumangal.stt.VoskSTTEngine.ModelStatus.getModelDir(applicationContext, com.madhumangal.stt.VoskSTTEngine.MODEL_DIR_NAME)
-                com.madhumangal.stt.VoskSTTEngine.ModelStatus.isInstalled(applicationContext, com.madhumangal.stt.VoskSTTEngine.MODEL_DIR_EN_IN) ->
-                    com.madhumangal.stt.VoskSTTEngine.ModelStatus.getModelDir(applicationContext, com.madhumangal.stt.VoskSTTEngine.MODEL_DIR_EN_IN)
-                com.madhumangal.stt.VoskSTTEngine.ModelStatus.isInstalled(applicationContext, com.madhumangal.stt.VoskSTTEngine.MODEL_DIR_HINDI_LARGE) ->
-                    com.madhumangal.stt.VoskSTTEngine.ModelStatus.getModelDir(applicationContext, com.madhumangal.stt.VoskSTTEngine.MODEL_DIR_HINDI_LARGE)
-                else -> null
-            }
-
-            if (voskModelDir != null) {
-                com.madhumangal.util.AppLogger.i("STT", "Starting VoskLiveTranscriber with model: ${voskModelDir.name} at 16000Hz (Zero mic conflict)")
-                voskLiveTranscriber = com.madhumangal.stt.VoskLiveTranscriber(
-                    modelDir = voskModelDir,
-                    sampleRate = 16000f,
-                    onPartial = { partial ->
-                        synchronized(speechLock) {
-                            lastPartialSpeech = partial
-                        }
-                        AudioRecordingState.liveTranscript.value = partial
-                    },
-                    onFinal = { text ->
-                        val now = System.currentTimeMillis()
-                        val utteranceEndMs = (now - sessionStartMillis).coerceAtLeast(1000L)
-                        val utteranceStartMs = (utteranceEndMs - 3500L).coerceAtLeast(0L)
-                        subtitleSequence++
-
-                        // Save live speech to timestamped subtitle SRT file
-                        com.madhumangal.util.AppStorageManager.appendLiveSessionSrt(
-                            context = applicationContext,
-                            sessionTimestamp = sessionTimestamp,
-                            entryIndex = subtitleSequence,
-                            startMs = utteranceStartMs,
-                            endMs = utteranceEndMs,
-                            text = text,
-                            customDir = customTranscriptionDir
-                        )
-
-                        synchronized(speechLock) {
-                            if (currentCycleSpeech.isNotEmpty()) currentCycleSpeech.append(" ")
-                            currentCycleSpeech.append(text)
-                            lastPartialSpeech = ""
-                        }
-                        AudioRecordingState.liveTranscript.value = text
-                    }
-                )
-            } else {
-                com.madhumangal.util.AppLogger.w("STT", "No Vosk offline speech model installed. Live speech transcription inactive until model is downloaded.")
-                AudioRecordingState.liveTranscript.value = "(Offline speech model not installed - download in Settings or Recorder screen)"
-            }
-        }
-
-        audioRecord?.startRecording()
-
+    private fun launchCaptureThread() {
         recordingThread = Thread {
             val audioBuffer = ByteArray(2048)
             try {
                 while (isRecording && !Thread.currentThread().isInterrupted) {
                     val record = audioRecord ?: break
-                    val read = try {
-                        record.read(audioBuffer, 0, audioBuffer.size)
-                    } catch (_: Throwable) { -1 }
+                    val read = try { record.read(audioBuffer, 0, audioBuffer.size) } catch (_: Throwable) { -1 }
 
                     if (read > 0 && isRecording) {
-                        val pcmToSend = pcmResampler.resample(audioBuffer, read)
-                        bufferManager.appendPcmData(pcmToSend, pcmToSend.size)
+                        val dualFrame = dualBusSplitter.split(audioBuffer, read)
+                        val analysisPcm = dualFrame.analysisPcm16kHz
+                        val isSpeech16k = vadFrameTracker.isSpeechFrame(analysisPcm, analysisPcm.size)
+                        vadFrameTracker.markSpeechFrame(analysisPcm.size, isSpeech16k)
 
-                        // Feed 16kHz PCM data directly to Vosk live streaming transcriber
-                        voskLiveTranscriber?.feedAudio(pcmToSend, pcmToSend.size)
-
-                        // Calculate amplitude & decibels from raw microphone input
-                        var maxAmp = 0
-                        for (i in 0 until read - 1 step 2) {
-                            val sample = (audioBuffer[i].toInt() and 0xFF) or (audioBuffer[i + 1].toInt() shl 8)
-                            val absSample = abs(sample.toShort().toInt())
-                            if (absSample > maxAmp) maxAmp = absSample
-                        }
-                        val normalizedAmp = (maxAmp / 32768f).coerceIn(0f, 1f)
-                        AudioRecordingState.currentAmplitude.value = normalizedAmp
-
-                        val db = if (maxAmp > 0) (20 * log10(maxAmp.toDouble() / 32768.0)).toInt().coerceIn(-60, 0) else -60
-                        AudioRecordingState.currentDb.value = db
-                        AudioRecordingState.isSpeechDetected.value = db > -40
+                        liveSttPluginSession?.feedAudio(analysisPcm, analysisPcm.size)
+                        voskLiveTranscriber?.feedAudio(analysisPcm, analysisPcm.size)
+                        bufferManager.appendPcmData(dualFrame.archivalPcm, dualFrame.archivalPcm.size)
+                        AudioLivePipelineHelper.updateLevelMeters(audioBuffer, read)
                     }
                 }
             } catch (e: Throwable) {
-                com.madhumangal.util.AppLogger.w("AUDIO", "Recording thread terminated cleanly: ${e.message}")
+                AppLogger.w("AUDIO", "Recording thread terminated cleanly: ${e.message}")
             }
         }.apply {
             name = "Madhumangal-AudioRecord"
@@ -335,101 +278,51 @@ class AudioRecordingService : Service() {
         }
     }
 
-    /**
-     * Tries VOICE_RECOGNITION first (for concurrent speech recognition support),
-     * falling back to standard MIC across candidate sample rates.
-     */
-    @SuppressLint("MissingPermission")
-    private fun createAudioRecord(preferredRate: Int): Pair<AudioRecord, Int>? {
-        val sources = listOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC,
-            MediaRecorder.AudioSource.DEFAULT
-        )
-        val rates = listOf(16000, preferredRate, 44100, 48000, 8000).distinct()
-
-        for (source in sources) {
-            for (rate in rates) {
-                val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                if (minBuf > 0) {
-                    try {
-                        val record = AudioRecord(
-                            source,
-                            rate,
-                            AudioFormat.CHANNEL_IN_MONO,
-                            AudioFormat.ENCODING_PCM_16BIT,
-                            (minBuf * 2).coerceAtLeast(4096)
-                        )
-                        if (record.state == AudioRecord.STATE_INITIALIZED) {
-                            return Pair(record, rate)
-                        } else {
-                            record.release()
-                        }
-                    } catch (e: Exception) {
-                        // Try next candidate configuration
-                    }
-                }
-            }
-        }
-        return null
-    }
-
     fun stopRecording() {
-        val wasRecording = isRecording
-        isRecording = false
-        AudioRecordingState.reset()
+        val wasRecording: Boolean
+        val threadToJoin: Thread?
+        synchronized(lifecycleLock) {
+            wasRecording = isRecording
+            isRecording = false
+            AudioRecordingState.reset()
+            startPipelineJob?.cancel()
+            startPipelineJob = null
+            timerJob?.cancel()
+            timerJob = null
+            threadToJoin = recordingThread
+            recordingThread = null
+        }
 
-        timerJob?.cancel()
-        timerJob = null
-
-        // 1. Interrupt & join recordingThread first so it finishes any read/feedAudio
-        try {
-            recordingThread?.interrupt()
-            recordingThread?.join(500)
-        } catch (_: Exception) {}
-        recordingThread = null
-
-        // 2. Stop live speech recognizer
+        AudioLivePipelineHelper.releaseSilently {
+            threadToJoin?.interrupt()
+            threadToJoin?.join(500)
+        }
         mainHandler.post {
-            try {
+            AudioLivePipelineHelper.releaseSilently {
                 liveSpeechRecognizer?.stopListening()
                 liveSpeechRecognizer = null
-            } catch (_: Exception) {}
+            }
         }
-
-        // 3. Flush & close Vosk transcriber
-        try {
+        AudioLivePipelineHelper.releaseSilently {
+            liveSttPluginSession?.close()
             voskLiveTranscriber?.flushRemaining()
             voskLiveTranscriber?.close()
-        } catch (e: Exception) {
-            com.madhumangal.util.AppLogger.w("AUDIO", "Error closing Vosk transcriber: ${e.message}")
-        } finally {
-            voskLiveTranscriber = null
         }
+        liveSttPluginSession = null
+        voskLiveTranscriber = null
 
-        // 4. Safely stop and release AudioRecord
-        try {
+        AudioLivePipelineHelper.releaseSilently {
             audioRecord?.stop()
             audioRecord?.release()
-        } catch (e: Exception) {
-            com.madhumangal.util.AppLogger.w("AUDIO", "Error releasing AudioRecord: ${e.message}")
-        } finally {
-            audioRecord = null
         }
+        audioRecord = null
 
         if (wasRecording) {
-            try {
-                bufferManager.flushSegment()
-            } catch (_: Exception) {}
-            com.madhumangal.util.AppLogger.i("AUDIO", "Recording stopped and buffer flushed")
+            AudioLivePipelineHelper.releaseSilently { bufferManager.flushSegment() }
+            AppLogger.i("AUDIO", "Recording stopped and buffer flushed")
         }
 
-        // 5. Unconditionally remove notification and stop service
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(NOTIFICATION_ID)
-        } catch (_: Exception) {}
+        AudioServiceNotificationHelper.stopForegroundAndCancel(this, NOTIFICATION_ID)
         stopSelf()
     }
 
@@ -442,67 +335,19 @@ class AudioRecordingService : Service() {
         speechCaptured: String
     ) {
         serviceScope.launch {
-            val app = applicationContext as MadhumangalApplication
-            val segment = AudioSegment(
-                filePath = file.absolutePath,
-                startTimeMillis = startTimeMillis,
-                endTimeMillis = endTimeMillis,
-                durationSeconds = durationSeconds,
-                overlapSeconds = overlapSeconds,
-                status = AudioSegment.STATUS_PENDING,
-                sessionId = "session_$sessionTimestamp"
+            AudioLivePipelineHelper.persistSegmentAndEnqueue(
+                appContext = applicationContext, sessionTimestamp = sessionTimestamp, file = file,
+                startTimeMillis = startTimeMillis, endTimeMillis = endTimeMillis,
+                durationSeconds = durationSeconds, overlapSeconds = overlapSeconds,
+                speechCaptured = speechCaptured, customTranscriptionDir = customTranscriptionDir
             )
-            val segmentId = app.database.audioSegmentDao().insertSegment(segment)
-            AudioRecordingState.createdSegmentsCount.value = AudioRecordingState.createdSegmentsCount.value + 1
-
-            com.madhumangal.util.AppLogger.i("AUDIO", "Created segment #$segmentId: ${file.name} (${durationSeconds}s, capturedSpeech=\"$speechCaptured\")")
-
-            if (speechCaptured.isNotBlank()) {
-                com.madhumangal.util.AppStorageManager.saveChunkSrt(
-                    context = applicationContext,
-                    audioFileName = file.name,
-                    text = speechCaptured,
-                    durationSeconds = durationSeconds,
-                    customDir = customTranscriptionDir
-                )
-            }
-
-            // Trigger transcription and pass live captured speech if available
-            app.transcriptionManager.enqueueTranscription(segmentId, speechCaptured.ifBlank { null })
         }
-    }
-
-    private fun createNotification(): Notification {
-        val notificationIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this, 0, notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val stopIntent = Intent(this, NotificationActionReceiver::class.java).apply {
-            action = ACTION_NOTIFICATION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getBroadcast(
-            this, 1, stopIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        return NotificationCompat.Builder(this, MadhumangalApplication.NOTIFICATION_CHANNEL_ID)
-            .setContentTitle("🔴 Madhumangal: Recording Live")
-            .setContentText("Listening continuously (${bufferManager.bufferLengthSeconds}s chunks, ${bufferManager.sampleRate}Hz)")
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentIntent(pendingIntent)
-            .addAction(android.R.drawable.ic_media_pause, "Stop Recording", stopPendingIntent)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
     }
 
     override fun onDestroy() {
-        if (instance === this) {
-            instance = null
-        }
+        if (instance === this) instance = null
         stopRecording()
+        serviceScope.cancel()
         super.onDestroy()
     }
 
@@ -516,10 +361,6 @@ class AudioRecordingService : Service() {
         var instance: AudioRecordingService? = null
             private set
 
-        /**
-         * Thread-safe stop helper that coordinates across running service instance
-         * and cancels any orphaned/remnant notifications unconditionally.
-         */
         fun stop(context: Context) {
             try {
                 val activeService = instance
@@ -528,23 +369,19 @@ class AudioRecordingService : Service() {
                 } else {
                     cancelRemnantNotification(context)
                     AudioRecordingState.reset()
-                    val stopIntent = Intent(context, AudioRecordingService::class.java).apply {
+                    context.stopService(Intent(context, AudioRecordingService::class.java).apply {
                         action = ACTION_STOP
-                    }
-                    context.stopService(stopIntent)
+                    })
                 }
             } catch (e: Exception) {
-                com.madhumangal.util.AppLogger.w("AUDIO", "Error stopping service via companion stop(): ${e.message}")
+                AppLogger.w("AUDIO", "Error stopping service via companion stop(): ${e.message}")
             } finally {
                 cancelRemnantNotification(context)
             }
         }
 
         fun cancelRemnantNotification(context: Context) {
-            try {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.cancel(NOTIFICATION_ID)
-            } catch (_: Exception) {}
+            AudioServiceNotificationHelper.cancelRemnantNotification(context, NOTIFICATION_ID)
         }
     }
 }

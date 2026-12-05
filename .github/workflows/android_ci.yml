@@ -1,0 +1,143 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - v2/autopilot
+  pull_request:
+    branches:
+      - main
+      - v2/autopilot
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, Test & Static Gates
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses and ensure SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDKMANAGER" ]; then
+            (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+              "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+            fi
+          fi
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Run Gradle unit tests
+        run: ./gradlew testDebugUnitTest :core:kernel:test --no-daemon
+
+      - name: Run Python tooling tests
+        run: python -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Run static quality gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          FAIL=0
+
+          echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines on 100% of .kt files)..."
+          ALL_KT=$(find . -path "*/src/*" -name "*.kt" -not -path "*/build/*" 2>/dev/null || true)
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            lines=$(wc -l < "$file")
+            if [ "$lines" -gt 400 ]; then
+              echo "FAIL (>400 lines): $file ($lines lines)"
+              FAIL=1
+            fi
+          done <<< "$ALL_KT"
+
+          echo "[2/7] Checking zero runBlocking in src/main..."
+          MAIN_KT=$(find . -path "*/src/main/*" -name "*.kt" -not -path "*/build/*" 2>/dev/null || true)
+          if [ -n "$MAIN_KT" ] && echo "$MAIN_KT" | xargs -r grep -Hn "runBlocking" 2>/dev/null; then
+            echo "FAIL: runBlocking found in src/main"
+            FAIL=1
+          fi
+
+          echo "[3/7] Checking zero fallbackToDestructiveMigration..."
+          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs -r grep -Hn "fallbackToDestructiveMigration" 2>/dev/null; then
+            echo "FAIL: fallbackToDestructiveMigration found"
+            FAIL=1
+          fi
+
+          echo "[4/7] Checking zero retired gemini-1.5-flash..."
+          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs -r grep -Hn "gemini-1\.5-flash" 2>/dev/null; then
+            echo "FAIL: gemini-1.5-flash found"
+            FAIL=1
+          fi
+
+          echo "[5/7] Checking zero '?key=' API key query params..."
+          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs -r grep -Hn "?key=" 2>/dev/null; then
+            echo "FAIL: '?key=' query parameter found"
+            FAIL=1
+          fi
+
+          echo "[6/7] Checking zero legacy GoodEcho / com.echo identifiers..."
+          BUILD_AND_MANIFEST=$(find . \( -path "*/src/*" -o -name "*.gradle.kts" \) -not -path "*/build/*" 2>/dev/null || true)
+          if [ -n "$BUILD_AND_MANIFEST" ] && echo "$BUILD_AND_MANIFEST" | xargs -r grep -HnE "GoodEcho|com\.echo" 2>/dev/null; then
+            echo "FAIL: Legacy GoodEcho or com.echo reference found"
+            FAIL=1
+          fi
+
+          echo "[7/7] Checking zero hardcoded 'Madhu' / 'मधु' wake literals in plugins/voice-interrupter/src/main..."
+          if [ -d "plugins/voice-interrupter/src/main" ] && grep -rniE "(^|[^a-zA-Z])madhu([^a-zA-Z]|$)|मधु" plugins/voice-interrupter/src/main; then
+            echo "FAIL: Hardcoded 'Madhu' or 'मधु' wake literal found"
+            FAIL=1
+          fi
+
+          if [ "$FAIL" -ne 0 ]; then
+            exit 1
+          fi
+          echo "ALL STATIC GATES PASSED"
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Verify exported debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          LATEST_APK="$(ls -1t .shared/Madhumangal_v*.apk 2>/dev/null | head -n 1 || true)"
+          test -n "$LATEST_APK"
+          test -s "$LATEST_APK"
+          ls -lh "$LATEST_APK"
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: madhumangal-debug-apk
+          path: .shared/Madhumangal_v*.apk
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error

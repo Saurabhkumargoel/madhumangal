@@ -1,7 +1,18 @@
 package com.madhumangal.stt
 
 import android.content.Context
+import com.madhumangal.MadhumangalApplication
 import com.madhumangal.ai.TinyAiProcessor
+import com.madhumangal.core.database.SpeakerProfile
+import com.madhumangal.core.database.SpeakerProfileDao
+import com.madhumangal.core.database.TranscriptUtterance
+import com.madhumangal.core.database.TranscriptUtteranceDao
+import com.madhumangal.core.kernel.PluginRegistry
+import com.madhumangal.core.pluginapi.PluginHealth
+import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
+import com.madhumangal.core.pluginapi.stt.SpeakerSegment
+import com.madhumangal.core.pluginapi.stt.SttCapability as PluginSttCapability
+import com.madhumangal.core.pluginapi.stt.SttPlugin
 import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.AudioSegmentDao
 import com.madhumangal.data.NoteTaskDao
@@ -22,7 +33,10 @@ class TranscriptionManager(
     private val context: Context,
     private val audioSegmentDao: AudioSegmentDao,
     private val transcriptionDao: TranscriptionDao,
-    private val noteTaskDao: NoteTaskDao
+    private val noteTaskDao: NoteTaskDao,
+    private val pluginRegistryProvider: (() -> PluginRegistry?)? = null,
+    private val transcriptUtteranceDao: TranscriptUtteranceDao? = null,
+    private val speakerProfileDao: SpeakerProfileDao? = null
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val transcriptionQueue = Channel<Pair<Long, String?>>(Channel.UNLIMITED)
@@ -57,19 +71,24 @@ class TranscriptionManager(
         val textToUse = if (!liveTranscript.isNullOrBlank()) {
             liveTranscript
         } else if (audioFile.exists() && audioFile.length() > 44) {
-            // Live speech was empty or disconnected; automatically decode the recorded audio chunk
-            val targetModel = if (UserPreferences.getModelCapability(prefs.selectedSttModel) == SttCapability.LIVE_ONLY) {
-                UserPreferences.STT_MODEL_VOSK_HINDI
+            val pluginDecoded = decodeViaPluginRegistry(audioFile, prefs)
+            if (pluginDecoded != null) {
+                pluginDecoded
             } else {
-                prefs.selectedSttModel
-            }
-            com.madhumangal.util.AppLogger.i("TRANSCRIPTION", "Live speech stream was blank; decoding ${audioFile.name} with offline model ($targetModel)...")
-            val res = sttEngine.transcribeAudioFile(audioFile, targetModel)
-            val decoded = res.getOrNull()
-            if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
-                decoded
-            } else {
-                "[Audio Recorded: ${audioFile.name}]"
+                // Live speech was empty or disconnected; automatically decode the recorded audio chunk
+                val targetModel = if (UserPreferences.getModelCapability(prefs.selectedSttModel) == SttCapability.LIVE_ONLY) {
+                    UserPreferences.STT_MODEL_VOSK_HINDI
+                } else {
+                    prefs.selectedSttModel
+                }
+                com.madhumangal.util.AppLogger.i("TRANSCRIPTION", "Live speech stream was blank; decoding ${audioFile.name} with offline model ($targetModel)...")
+                val res = sttEngine.transcribeAudioFile(audioFile, targetModel)
+                val decoded = res.getOrNull()
+                if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
+                    decoded
+                } else {
+                    "[Audio Recorded: ${audioFile.name}]"
+                }
             }
         } else {
             "[Ambient Audio: ${audioFile.name}]"
@@ -85,9 +104,48 @@ class TranscriptionManager(
         )
         val transcriptionId = transcriptionDao.insertTranscription(transcription)
 
-        // Update live transcript display on screen ONLY if it's real speech (not ambient tag)
-        if (!textToUse.startsWith("[Ambient") && !textToUse.startsWith("[Silence") && !textToUse.startsWith("[Audio Recorded")) {
+        // Update live transcript display, diarize, save TranscriptUtterance & publish to EventBus ONLY if real speech
+        val isRealSpeech = !textToUse.startsWith("[Ambient") &&
+            !textToUse.startsWith("[Silence") &&
+            !textToUse.startsWith("[Audio Recorded")
+        if (isRealSpeech) {
+            val diarizedSegment = if (audioFile.exists() && audioFile.length() > 44L) {
+                diarizeSegmentIfHealthy(audioFile, prefs.sampleRate.coerceAtLeast(16_000))
+            } else {
+                null
+            }
+            val (resolvedSpeakerId, resolvedSpeakerLabel) = resolveSpeakerIdentity(diarizedSegment?.speakerLabel)
+            runCatching {
+                resolveTranscriptUtteranceDao()?.insert(
+                    TranscriptUtterance(
+                        segmentId = segment.id,
+                        speakerId = resolvedSpeakerId,
+                        speakerLabel = resolvedSpeakerLabel,
+                        text = textToUse,
+                        languageTag = prefs.selectedLanguage,
+                        startOffsetMs = diarizedSegment?.startMs ?: 0L,
+                        endOffsetMs = diarizedSegment?.endMs ?: (segment.durationSeconds * 1000L),
+                        absoluteTimestampMs = segment.startTimeMillis + (diarizedSegment?.startMs ?: 0L),
+                        confidence = diarizedSegment?.confidence ?: 0.95f
+                    )
+                )
+            }
+
             com.madhumangal.audio.AudioRecordingState.liveTranscript.value = textToUse
+            if (liveTranscript.isNullOrBlank()) {
+                runCatching {
+                    val app = context.applicationContext as? MadhumangalApplication ?: return@runCatching
+                    app.eventBus.publish(
+                        com.madhumangal.core.pluginapi.events.MadhuEvent.TranscriptCaptured(
+                            segmentId = segment.id,
+                            text = textToUse,
+                            speakerLabel = resolvedSpeakerLabel.takeIf { it != "Unknown" } ?: "SPEAKER_000",
+                            isFinal = true,
+                            timestampMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
         }
 
         // Process with Tiny AI to extract NoteTasks ONLY if real speech is present!
@@ -137,5 +195,96 @@ class TranscriptionManager(
                 e.printStackTrace()
             }
         }
+    }
+
+    private fun resolvePluginRegistry(): PluginRegistry? {
+        pluginRegistryProvider?.invoke()?.let { return it }
+        val app = context.applicationContext as? MadhumangalApplication ?: return null
+        return runCatching { app.pluginRegistry }.getOrNull()
+    }
+
+    private fun resolveTranscriptUtteranceDao(): TranscriptUtteranceDao? {
+        transcriptUtteranceDao?.let { return it }
+        val app = context.applicationContext as? MadhumangalApplication ?: return null
+        return runCatching { app.database.transcriptUtteranceDao() }.getOrNull()
+    }
+
+    private fun resolveSpeakerProfileDao(): SpeakerProfileDao? {
+        speakerProfileDao?.let { return it }
+        val app = context.applicationContext as? MadhumangalApplication ?: return null
+        return runCatching { app.database.speakerProfileDao() }.getOrNull()
+    }
+
+    internal suspend fun processSegmentForTest(segmentId: Long, liveTranscript: String? = null) {
+        processSegment(segmentId, liveTranscript)
+    }
+
+    private suspend fun diarizeSegmentIfHealthy(audioFile: File, sampleRateHz: Int): SpeakerSegment? {
+        val registry = resolvePluginRegistry() ?: return null
+        for (plugin in registry.diarizationPlugins()) {
+            val isHealthy = runCatching { plugin.healthCheck() == PluginHealth.Healthy }.getOrDefault(false)
+            if (!isHealthy) continue
+            val result = runCatching { plugin.diarize(audioFile.absolutePath, sampleRateHz) }.getOrNull() ?: continue
+            val segments = result.getOrNull().orEmpty()
+            if (segments.isEmpty()) continue
+            return segments.maxWithOrNull(
+                compareBy<SpeakerSegment> { (it.endMs - it.startMs).coerceAtLeast(0L) }
+                    .thenBy { it.confidence }
+            )
+        }
+        return null
+    }
+
+    private suspend fun resolveSpeakerIdentity(rawLabel: String?): Pair<Long?, String> {
+        val cleanLabel = rawLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return null to "Unknown"
+        val dao = resolveSpeakerProfileDao() ?: return null to cleanLabel
+        var profile: SpeakerProfile? = dao.getByLabel(cleanLabel) ?: dao.getByDisplayName(cleanLabel)
+        var hops = 0
+        while (profile?.mergedIntoId != null && hops < 4) {
+            profile = dao.getById(profile.mergedIntoId!!) ?: break
+            hops++
+        }
+        if (profile == null) return null to cleanLabel
+        val effectiveLabel = profile.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: profile.label
+        return profile.id to effectiveLabel
+    }
+
+    private suspend fun decodeViaPluginRegistry(audioFile: File, prefs: UserPreferences): String? {
+        val registry = resolvePluginRegistry() ?: return null
+        val preferredId = when {
+            prefs.selectedSttModel.startsWith("vosk") -> "vosk_stt"
+            prefs.selectedSttModel == UserPreferences.STT_MODEL_GOOGLE_SPEECH -> "vosk_stt"
+            else -> prefs.selectedSttModel
+        }
+        val allowFallback = preferredId == "vosk_stt" || prefs.cloudApiKey.isBlank()
+        val candidates = buildList {
+            (registry.findById(preferredId) as? SttPlugin)?.let { add(it) }
+            if (allowFallback) {
+                registry.sttPlugins()
+                    .filter { it.pluginId != preferredId && it.capability != PluginSttCapability.LIVE_ONLY }
+                    .forEach { add(it) }
+            }
+        }
+        for (plugin in candidates) {
+            if (plugin.capability == PluginSttCapability.LIVE_ONLY) continue
+            val healthy = runCatching { plugin.healthCheck() == PluginHealth.Healthy }.getOrDefault(false)
+            if (!healthy) continue
+
+            val config = AudioStreamConfig(
+                sampleRateHz = prefs.sampleRate.coerceAtLeast(16_000),
+                channels = 1,
+                bitsPerSample = 16,
+                languageTag = prefs.selectedLanguage
+            )
+            val result = plugin.transcribeFile(audioFile.absolutePath, config)
+            if (result.isSuccess) {
+                val combined = result.getOrThrow()
+                    .mapNotNull { it.text.trim().takeIf(String::isNotBlank) }
+                    .joinToString(" ")
+                    .trim()
+                return if (combined.isNotBlank()) combined else "[Silence: ${audioFile.name}]"
+            }
+        }
+        return null
     }
 }

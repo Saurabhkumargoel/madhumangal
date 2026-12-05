@@ -40,11 +40,11 @@ venv/
 __pycache__/
 *.pyc
 
-# Local agent management rules & internal tooling (not part of Android codebase)
-.agrules
-agrules/
+# Local tooling & scratch files (keep AGENTS.md and .agents/ tracked)
 autoloop.py
 requirements.txt
+scratch/
+start_ag_bridge.bat
 
 # Artifacts & Local Releases
 .shared/

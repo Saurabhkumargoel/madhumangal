@@ -218,165 +218,28 @@ fun MadhuStudioDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 if (isAddingNew) {
-                    // Form View
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (editingId != null) "Edit Custom Action" else "Create New Bot Action",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PrimaryBlue
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Label
-                        OutlinedTextField(
-                            value = actionLabel,
-                            onValueChange = { actionLabel = it },
-                            label = { Text("Button Title", fontSize = 12.sp) },
-                            placeholder = { Text("e.g. Current Time, Battery...", fontSize = 12.sp) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = PrimaryBlue,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Action Type
-                        Text("Action Behavior:", fontSize = 12.sp, color = TextSecondary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            BotActionType.values().forEach { type ->
-                                FilterChip(
-                                    selected = selectedType == type,
-                                    onClick = {
-                                        selectedType = type
-                                        if (actionLabel.isBlank()) {
-                                            actionLabel = type.title
-                                        }
-                                    },
-                                    label = { Text(type.title, fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PrimaryBlue.copy(alpha = 0.25f),
-                                        selectedLabelColor = PrimaryBlue
-                                    )
-                                )
-                            }
-                        }
-
-                        if (selectedType == BotActionType.ASK_AI_PROMPT) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = customPrompt,
-                                onValueChange = { customPrompt = it },
-                                label = { Text("AI Prompt Query", fontSize = 12.sp) },
-                                placeholder = { Text("e.g. Give me a 1-sentence motivation", fontSize = 12.sp) },
-                                modifier = Modifier.fillMaxWidth(),
-                                minLines = 2,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = PrimaryBlue,
-                                    unfocusedBorderColor = Color.White.copy(alpha = 0.15f)
-                                )
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Screen Placement
-                        Text("Screen Position:", fontSize = 12.sp, color = TextSecondary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ActionPosition.values().forEach { pos ->
-                                FilterChip(
-                                    selected = selectedPosition == pos,
-                                    onClick = { selectedPosition = pos },
-                                    label = { Text(pos.title.substringBefore(" "), fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PrimaryBlue.copy(alpha = 0.25f),
-                                        selectedLabelColor = PrimaryBlue
-                                    )
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Button Size
-                        Text("Button Size:", fontSize = 12.sp, color = TextSecondary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ActionSize.values().forEach { size ->
-                                FilterChip(
-                                    selected = selectedSize == size,
-                                    onClick = { selectedSize = size },
-                                    label = { Text(size.name, fontSize = 11.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = PrimaryBlue.copy(alpha = 0.25f),
-                                        selectedLabelColor = PrimaryBlue
-                                    )
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Accent Color
-                        Text("Accent Color:", fontSize = 12.sp, color = TextSecondary)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            colorPalette.forEach { hex ->
-                                val color = Color(android.graphics.Color.parseColor(hex))
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .clickable { selectedColor = hex }
-                                        .border(
-                                            width = if (selectedColor == hex) 2.dp else 0.dp,
-                                            color = if (selectedColor == hex) Color.White else Color.Transparent,
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (selectedColor == hex) {
-                                        Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Actions
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { isAddingNew = false }) {
-                                Text("Cancel", color = TextMuted)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = { saveCurrentForm() },
-                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
-                            ) {
-                                Text("Save Action", color = Color.White)
-                            }
-                        }
-                    }
+                    MadhuStudioActionForm(
+                        isEditing = editingId != null,
+                        actionLabel = actionLabel,
+                        onActionLabelChange = { actionLabel = it },
+                        selectedType = selectedType,
+                        onSelectType = { type ->
+                            selectedType = type
+                            if (actionLabel.isBlank()) actionLabel = type.title
+                        },
+                        customPrompt = customPrompt,
+                        onCustomPromptChange = { customPrompt = it },
+                        selectedPosition = selectedPosition,
+                        onSelectPosition = { selectedPosition = it },
+                        selectedSize = selectedSize,
+                        onSelectSize = { selectedSize = it },
+                        selectedColor = selectedColor,
+                        onSelectColor = { selectedColor = it },
+                        colorPalette = colorPalette,
+                        onCancel = { isAddingNew = false },
+                        onSave = { saveCurrentForm() },
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                 } else {
                     // Actions List View
                     if (actionsList.isEmpty()) {
