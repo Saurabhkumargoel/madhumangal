@@ -1,0 +1,5 @@
+Madhumangal v0.1.0-alpha.3 (Pre-launch)
+* Dual-licensed under AGPL-3.0-or-later + Commercial License with mandatory attribution.
+* Fixed Android 14 Google Voice live STT mic contention via exclusive LiveMicArbiter.
+* Eliminated spurious Vosk download errors when Google Voice is selected.
+* Added auto-scrolling Live Transcript Card with engine badge on Home screen.

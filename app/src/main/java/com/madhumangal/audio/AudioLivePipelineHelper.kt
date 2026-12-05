@@ -9,6 +9,8 @@ import android.os.Handler
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DualBusAudioSplitter
+import com.madhumangal.core.audio.LiveTranscriptBus
+import com.madhumangal.core.audio.SttFallbackPolicy
 import com.madhumangal.core.kernel.PluginRegistry
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.core.pluginapi.events.MadhuEvent
@@ -140,8 +142,8 @@ internal object AudioLivePipelineHelper {
         }
 
         AppLogger.e("STT", "No Vosk offline speech model installed; live transcription inactive.")
-        val missingMsg = "Offline Vosk model not installed — tap to download in Settings or Recorder"
-        AudioRecordingState.liveSttError.value = missingMsg
+        val missingMsg = SttFallbackPolicy.DEFAULT_VOSK_MISSING_MESSAGE
+        LiveTranscriptBus.onError(missingMsg)
         AudioRecordingState.liveTranscript.value = "[ERROR] $missingMsg"
         return null
     }
@@ -303,78 +305,5 @@ internal object AudioLivePipelineHelper {
             publishModeChanged(appContext, scope, previousMode, next)
         }
         return next
-    }
-}
-
-internal class LiveSttPluginSession(
-    val plugin: SttPlugin,
-    scope: CoroutineScope,
-    config: AudioStreamConfig,
-    onPartial: (String) -> Unit,
-    onFinal: (String) -> Unit
-) {
-    private val frameChannel = Channel<ByteArray>(
-        capacity = 64,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    private val collectorJob: Job = scope.launch {
-        try {
-            plugin.streamLive(frameChannel.receiveAsFlow(), config).collect { chunk ->
-                if (chunk.text.isBlank()) return@collect
-                if (chunk.isFinal) onFinal(chunk.text) else onPartial(chunk.text)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            AppLogger.e("STT", "Live STT plugin stream closed with error (${plugin.pluginId}): ${e.message}", e)
-            AudioRecordingState.liveSttError.value = e.message ?: "Live STT (${plugin.pluginId}) failed"
-        }
-    }
-
-    fun feedAudio(pcm16k: ByteArray, length: Int) {
-        val safeLen = length.coerceAtMost(pcm16k.size)
-        if (safeLen <= 0) return
-        val copy = if (safeLen == pcm16k.size) pcm16k.copyOf() else pcm16k.copyOf(safeLen)
-        frameChannel.trySend(copy)
-    }
-
-    fun close() {
-        frameChannel.close()
-        collectorJob.cancel()
-    }
-}
-
-internal class SpeechCycleAccumulator {
-    private val currentCycleSpeech = StringBuilder()
-    private var lastPartialSpeech = ""
-    private val lock = Any()
-
-    fun onPartial(partial: String) {
-        synchronized(lock) { lastPartialSpeech = partial }
-        AudioRecordingState.liveTranscript.value = partial
-    }
-
-    fun onFinal(text: String) {
-        synchronized(lock) {
-            if (currentCycleSpeech.isNotEmpty()) currentCycleSpeech.append(" ")
-            currentCycleSpeech.append(text)
-            lastPartialSpeech = ""
-        }
-        AudioRecordingState.liveTranscript.value = text
-    }
-
-    fun consumeCycleSpeech(): String = synchronized(lock) {
-        val finalized = currentCycleSpeech.toString().trim()
-        currentCycleSpeech.clear()
-        if (finalized.isNotBlank()) {
-            lastPartialSpeech = ""
-            finalized
-        } else if (lastPartialSpeech.isNotBlank()) {
-            val partial = lastPartialSpeech.trim()
-            lastPartialSpeech = ""
-            partial
-        } else {
-            ""
-        }
     }
 }

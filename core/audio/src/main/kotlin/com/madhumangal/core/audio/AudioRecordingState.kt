@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 object AudioRecordingState {
     val isRunning = MutableStateFlow(false)
+    val isAudioRecordCapturing = MutableStateFlow(false)
     val currentAmplitude = MutableStateFlow(0f)
     val currentDb = MutableStateFlow(-60)
     val elapsedSeconds = MutableStateFlow(0L)
@@ -21,6 +22,7 @@ object AudioRecordingState {
 
     fun reset() {
         isRunning.value = false
+        isAudioRecordCapturing.value = false
         currentAmplitude.value = 0f
         currentDb.value = -60
         elapsedSeconds.value = 0L

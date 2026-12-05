@@ -19,6 +19,18 @@ object ReleaseNotesRegistry {
 
     val releases: List<ReleaseEntry> = listOf(
         ReleaseEntry(
+            versionCode = 103,
+            versionName = "0.1.0-alpha.3",
+            releaseDate = "December 5, 2026",
+            summary = "Dual licensing (AGPL-3.0-or-later + Commercial License) and Android 14 Google Voice live streaming STT fix with real-time Home transcript card.",
+            highlights = listOf(
+                ReleaseHighlight("FIX", "🎙️ Android 14 Google Voice Live Mic Arbitration: Yields the hardware mic exclusively to Android SpeechRecognizer in Google Voice live mode, eliminating silent ERROR_NO_MATCH loops."),
+                ReleaseHighlight("FIX", "🚫 Zero Spurious Vosk Errors: When Google Voice is selected without offline Vosk installed, real Google diagnostics are shown instead of false 'Vosk not downloaded' errors."),
+                ReleaseHighlight("NEW", "💬 Auto-Scrolling Home Live Transcript Card: Streams committed sentences and live partials in real time with an active engine badge (Google Voice • Live / Vosk Offline • Live)."),
+                ReleaseHighlight("IMPROVEMENT", "⚖️ Dual License (AGPL-3.0-or-later + Commercial): F-Droid / FOSS friendly with attribution and commercial licensing terms.")
+            )
+        ),
+        ReleaseEntry(
             versionCode = 102,
             versionName = "0.1.0-alpha.2",
             releaseDate = "December 5, 2026",

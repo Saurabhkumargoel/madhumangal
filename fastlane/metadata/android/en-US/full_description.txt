@@ -10,4 +10,4 @@ Key capabilities:
 * Local Memory Storage: Encrypted credentials via Android Keystore / Google Tink and local Room database storage with JSON settings export/import.
 * Flexible AI Routing: Works offline with your own local LAN OpenAI-compatible server, or optionally connects to Google Gemini using your own API key (BYOK).
 
-Free software (GPL-3.0-or-later): zero ads, zero analytics, and zero proprietary tracking SDKs.
+Free software (AGPL-3.0-or-later): zero ads, zero analytics, and zero proprietary tracking SDKs.

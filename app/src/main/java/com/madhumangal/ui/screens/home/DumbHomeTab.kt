@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.madhumangal.core.audio.LiveTranscriptState
 import com.madhumangal.data.ActionPosition
 import com.madhumangal.data.BotCustomAction
 import com.madhumangal.data.UserPreferences
@@ -49,7 +50,8 @@ fun DumbHomeTab(
     userPreferences: UserPreferences,
     onToggleRecording: () -> Unit,
     modifier: Modifier = Modifier,
-    liveSttError: String? = null
+    liveSttError: String? = null,
+    liveTranscriptState: LiveTranscriptState = LiveTranscriptState()
 ) {
     val isHindi = userPreferences.appLanguage == "hi"
     val botDisplayName = remember(userPreferences.customBotName) {
@@ -147,6 +149,7 @@ fun DumbHomeTab(
             HomeMessageCards(
                 isRecording = isRecording,
                 liveTranscript = liveTranscript,
+                liveTranscriptState = liveTranscriptState,
                 liveSttError = liveSttError,
                 isSpeechDetected = isSpeechDetected,
                 lastAiResponse = voiceController.lastAiResponse,

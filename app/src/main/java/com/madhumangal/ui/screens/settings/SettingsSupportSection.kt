@@ -54,7 +54,7 @@ fun SettingsSupportSection(isHindi: Boolean) {
 
     CollapsibleSettingsSection(
         title = if (isHindi) "सहायता एवं ओपन सोर्स" else "Support & Open Source",
-        summaryBadge = "GPL-3.0",
+        summaryBadge = "AGPL-3.0",
         badgeColor = emeraldAccent,
         icon = Icons.Default.FavoriteBorder,
         isExpanded = isExpanded,

@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.madhumangal.core.audio.LiveTranscriptState
 import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
@@ -103,6 +104,7 @@ fun MainScreen(
     val speakerProfiles by viewModel.speakerProfiles.collectAsState(initial = emptyList())
     val modelDownloadStates by viewModel.modelDownloadStates.collectAsState(initial = emptyMap())
     val liveSttError by viewModel.liveSttError.collectAsState(initial = null)
+    val liveTranscriptState by viewModel.liveTranscriptState.collectAsState(initial = LiveTranscriptState())
 
     var showAiAskSheet by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
@@ -283,8 +285,8 @@ fun MainScreen(
             else -> DumbHomeTab(
                 viewModel = viewModel, isRecording = isServiceRunning, currentAmplitude = currentAmplitude,
                 currentDb = currentDb, elapsedSeconds = elapsedSeconds, liveTranscript = liveTranscript,
-                liveSttError = liveSttError, isSpeechDetected = isSpeechDetected, userPreferences = userPreferences,
-                onToggleRecording = toggleRecording, modifier = contentMod
+                liveSttError = liveSttError, liveTranscriptState = liveTranscriptState, isSpeechDetected = isSpeechDetected,
+                userPreferences = userPreferences, onToggleRecording = toggleRecording, modifier = contentMod
             )
         }
 

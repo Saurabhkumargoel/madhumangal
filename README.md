@@ -77,7 +77,9 @@ Found a crash, UX friction, or have a feature idea? Open a structured report via
 
 ## License & Attribution
 
-See [`LICENSE`](LICENSE) for licensing terms and [`NOTICE`](NOTICE) for required copyright and repository attribution notices.
+Madhumangal is dual-licensed under [`AGPL-3.0-or-later`](LICENSE) (free for personal, academic, community, F-Droid, Neo Store, and ShizuStore use) and an optional [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md) for proprietary, closed-source, or non-AGPL commercial/SaaS deployments.
+
+See [`LICENSE`](LICENSE), [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`NOTICE`](NOTICE) for required copyright and repository attribution notices (`https://github.com/Saurabhkumargoel/madhumangal`).
 
 ## Voluntary Support
 

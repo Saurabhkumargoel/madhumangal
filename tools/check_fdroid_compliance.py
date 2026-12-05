@@ -66,6 +66,24 @@ def check_fdroid_compliance(repo_root: Path) -> list[str]:
     license_file = repo_root / "LICENSE"
     if not license_file.is_file() or not license_file.read_text(encoding="utf-8", errors="replace").strip():
         failures.append("[1/5] FAIL: Root LICENSE file is missing or empty")
+    else:
+        license_text = license_file.read_text(encoding="utf-8", errors="replace")
+        if "GNU AFFERO GENERAL PUBLIC LICENSE" not in license_text or "Version 3" not in license_text:
+            failures.append("[1/5] FAIL: Root LICENSE must be canonical FSF GNU AGPL v3 (AGPL-3.0-or-later)")
+
+    commercial_file = repo_root / "COMMERCIAL_LICENSE.md"
+    if not commercial_file.is_file() or not commercial_file.read_text(encoding="utf-8", errors="replace").strip():
+        failures.append("[1/5] FAIL: Root COMMERCIAL_LICENSE.md is missing or empty")
+    else:
+        commercial_text = commercial_file.read_text(encoding="utf-8", errors="replace")
+        if "AGPL-3.0" not in commercial_text:
+            failures.append("[1/5] FAIL: COMMERCIAL_LICENSE.md must reference AGPL-3.0")
+
+    fdroid_yml = repo_root / "fdroid" / "com.madhumangal.yml"
+    if fdroid_yml.is_file():
+        yml_text = fdroid_yml.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r"^License:\s*AGPL-3\.0-or-later\b", yml_text, re.MULTILINE):
+            failures.append("[1/5] FAIL: fdroid/com.madhumangal.yml must specify 'License: AGPL-3.0-or-later'")
 
     app_gradle = repo_root / "app" / "build.gradle.kts"
     if not app_gradle.is_file():
