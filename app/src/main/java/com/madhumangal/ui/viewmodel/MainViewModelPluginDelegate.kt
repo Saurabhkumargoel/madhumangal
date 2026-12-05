@@ -7,9 +7,12 @@ import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.database.PendingLlmJob
 import com.madhumangal.core.database.PendingLlmJobDao
 import com.madhumangal.core.kernel.PluginHealthEntry
+import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.data.PreferencesRepository
 import com.madhumangal.di.AppPluginEntryPoint
+import com.madhumangal.plugins.llm.lan.LanEndpointValidator
 import com.madhumangal.plugins.llm.lan.LanSpoolerFlushWorker
+import com.madhumangal.plugins.llm.lan.LanSpoolerLlmPlugin
 import com.madhumangal.plugins.mode.ModeEngineEntryPoint
 import com.madhumangal.util.AppLogger
 import dagger.hilt.android.EntryPointAccessors
@@ -141,6 +144,48 @@ internal class MainViewModelPluginDelegate(
                 ops.mergeSpeakers(sourceId, targetId)
             }.onFailure { err ->
                 AppLogger.w("SPEAKER", "Merge speaker $sourceId -> $targetId failed: ${err.message}")
+            }
+        }
+    }
+
+    fun resetPersonalizedAdaptations(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val plugins = app.pluginRegistry.personalizerPlugins()
+                if (plugins.isEmpty()) error("Personalizer plugin not registered")
+                plugins.forEach { it.revertAll().getOrThrow() }
+            }
+            refreshPluginHealth()
+            withContext(Dispatchers.Main) {
+                if (result.isSuccess) {
+                    onComplete(true, "Personalised Mode adaptations reverted to baseline")
+                } else {
+                    onComplete(false, result.exceptionOrNull()?.message ?: "Reset failed")
+                }
+            }
+        }
+    }
+
+    fun testLanHealth(url: String, token: String, onResult: (Boolean, String) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val validated = LanEndpointValidator.validate(url)
+            if (validated.isFailure) {
+                val err = validated.exceptionOrNull()?.message ?: "Invalid LAN endpoint URL"
+                withContext(Dispatchers.Main) { onResult(false, err) }
+                return@launch
+            }
+            prefsRepo.updateLanEndpointUrl(validated.getOrThrow())
+            prefsRepo.updateLanAuthToken(token)
+            val plugin = app.pluginRegistry.findById(LanSpoolerLlmPlugin.PLUGIN_ID) as? LanSpoolerLlmPlugin
+            val health = runCatching { plugin?.healthCheck() }.getOrNull()
+            refreshPluginHealth()
+            withContext(Dispatchers.Main) {
+                when (health) {
+                    PluginHealth.Healthy -> onResult(true, "LAN PC reachable (/health OK)")
+                    is PluginHealth.Degraded -> onResult(false, health.reason)
+                    is PluginHealth.Unavailable -> onResult(false, health.reason)
+                    null -> onResult(false, "LAN plugin unavailable")
+                }
             }
         }
     }

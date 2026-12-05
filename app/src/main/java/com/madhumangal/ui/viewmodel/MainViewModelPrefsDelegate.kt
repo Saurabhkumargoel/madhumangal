@@ -124,6 +124,27 @@ internal class MainViewModelPrefsDelegate(
     fun updatePersonalizedModeEnabled(enabled: Boolean) = launchPref {
         prefsRepo.updatePersonalizedModeEnabled(enabled)
     }
+    fun updateAutoStartOnBoot(enabled: Boolean) = launchPref {
+        prefsRepo.updateAutoStartOnBoot(enabled)
+    }
+    fun updateLanEndpointUrl(url: String) = launchPref {
+        prefsRepo.updateLanEndpointUrl(url)
+    }
+    fun updateLanModelName(model: String) = launchPref {
+        prefsRepo.updateLanModelName(model)
+    }
+    fun updateLlmRouteOrder(order: String) = launchPref {
+        prefsRepo.updateLlmRouteOrder(order)
+    }
+    fun updateLanAuthToken(token: String) = launchPref {
+        prefsRepo.updateLanAuthToken(token)
+    }
+    fun loadLanAuthToken(onLoaded: (String) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val token = prefsRepo.getLanAuthToken()
+            withContext(Dispatchers.Main) { onLoaded(token) }
+        }
+    }
     fun triggerRecordBatchProcessNow() {
         scope.launch(Dispatchers.IO) {
             runCatching {

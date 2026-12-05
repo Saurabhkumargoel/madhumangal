@@ -183,6 +183,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateMediaViewMode(mode: String) = prefsDelegate.updateMediaViewMode(mode)
     fun updateOperatingMode(modeName: String) = prefsDelegate.updateOperatingMode(modeName)
     fun updatePersonalizedModeEnabled(enabled: Boolean) = prefsDelegate.updatePersonalizedModeEnabled(enabled)
+    fun updateAutoStartOnBoot(enabled: Boolean) = prefsDelegate.updateAutoStartOnBoot(enabled)
+    fun updateLanEndpointUrl(url: String) = prefsDelegate.updateLanEndpointUrl(url)
+    fun updateLanModelName(model: String) = prefsDelegate.updateLanModelName(model)
+    fun updateLlmRouteOrder(order: String) = prefsDelegate.updateLlmRouteOrder(order)
+    fun updateLanAuthToken(token: String) = prefsDelegate.updateLanAuthToken(token)
+    fun loadLanAuthToken(onLoaded: (String) -> Unit) = prefsDelegate.loadLanAuthToken(onLoaded)
+    fun resetPersonalizedAdaptations(onComplete: (Boolean, String) -> Unit = { _, _ -> }) =
+        pluginDelegate.resetPersonalizedAdaptations(onComplete)
+    fun testLanHealth(url: String, token: String, onResult: (Boolean, String) -> Unit) =
+        pluginDelegate.testLanHealth(url, token, onResult)
     fun triggerRecordBatchProcessNow() = prefsDelegate.triggerRecordBatchProcessNow()
     fun refreshPluginHealth() = pluginDelegate.refreshPluginHealth()
     fun togglePluginEnabled(pluginId: String, enabled: Boolean) = pluginDelegate.togglePluginEnabled(pluginId, enabled)

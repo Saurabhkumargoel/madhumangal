@@ -26,44 +26,22 @@ $apk | Format-Table Name, Length, LastWriteTime -AutoSize
 ```
 
 ## 3. Static Gate Ratchet Script (Git Bash / WSL / Linux / macOS)
-Enforces `<= 400 lines` strictly on ALL new and modified `.kt` files plus all `:core:*` and `:plugins:*` modules immediately. Only untouched legacy `:app` UI monoliths in `LEGACY_UI_ALLOWLIST` (`SettingsTab.kt`) are temporarily grandfathered until Phase 5 removes the allowlist.
+Enforces `<= 400 lines` strictly on **100% of `.kt` files** across `:app`, `:core:*`, and `:plugins:*` with zero allowlist and zero warnings.
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
 FAIL=0
-BASE_REF="v2/autopilot"
-git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 || BASE_REF="HEAD~1"
 
-LEGACY_UI_ALLOWLIST="SettingsTab.kt"
-
-echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines on all new/modified & core/plugin files)..."
-CHANGED_KT=$( { git diff --name-only "$BASE_REF" -- '*.kt' 2>/dev/null || true; git ls-files --others --exclude-standard -- '*.kt' 2>/dev/null || true; } | sort -u )
-while IFS= read -r file; do
-  [ -z "$file" ] || [ ! -f "$file" ] && continue
-  lines=$(wc -l < "$file")
-  if [ "$lines" -gt 400 ]; then
-    echo "FAIL (new/modified >400 lines): $file ($lines lines)"
-    FAIL=1
-  fi
-done <<< "$CHANGED_KT"
-
+echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines on 100% of .kt files)..."
 ALL_KT=$(find . -path "*/src/*" -name "*.kt" -not -path "*/build/*" 2>/dev/null || true)
 while IFS= read -r file; do
   [ -z "$file" ] && continue
-  base=$(basename "$file")
-  if [[ "$file" == *"/core/"* || "$file" == *"/plugins/"* ]]; then
-    lines=$(wc -l < "$file")
-    if [ "$lines" -gt 400 ]; then
-      echo "FAIL (module >400 lines): $file ($lines lines)"
-      FAIL=1
-    fi
-  elif echo " $LEGACY_UI_ALLOWLIST " | grep -q " $base "; then
-    lines=$(wc -l < "$file")
-    if [ "$lines" -gt 400 ]; then
-      echo "WARN (grandfathered until Phase 5, untouched): $file ($lines lines)"
-    fi
+  lines=$(wc -l < "$file")
+  if [ "$lines" -gt 400 ]; then
+    echo "FAIL (>400 lines): $file ($lines lines)"
+    FAIL=1
   fi
 done <<< "$ALL_KT"
 
@@ -116,30 +94,12 @@ echo "ALL STATIC GATES PASSED"
 ```powershell
 $ErrorActionPreference = "Stop"
 $fail = 0
-$ErrorActionPreference = "Continue"
-$baseRef = if (git rev-parse --verify v2/autopilot 2>$null) { "v2/autopilot" } else { "HEAD~1" }
-$ErrorActionPreference = "Stop"
-$allowlist = @("SettingsTab.kt")
-
-Write-Host "[1/7] Checking Kotlin file size ratchet (<= 400 lines)..."
-$ErrorActionPreference = "Continue"
-$changedKt = @(git diff --name-only $baseRef -- '*.kt' 2>$null) + @(git ls-files --others --exclude-standard -- '*.kt' 2>$null) | Sort-Object -Unique
-$ErrorActionPreference = "Stop"
-foreach ($f in $changedKt) {
-    if ($f -and (Test-Path $f)) {
-        $lines = (Get-Content $f | Measure-Object -Line).Lines
-        if ($lines -gt 400) { Write-Host "FAIL (new/modified >400 lines): $f ($lines lines)"; $fail = 1 }
-    }
-}
-
+Write-Host "[1/7] Checking Kotlin file size ratchet (<= 400 lines on 100% of .kt files)..."
 $allKt = Get-ChildItem -Recurse -Filter *.kt | Where-Object { $_.FullName -match '\\src\\' -and $_.FullName -notmatch '\\build\\' }
 foreach ($f in $allKt) {
     $lines = (Get-Content $f.FullName | Measure-Object -Line).Lines
-    $isModule = ($f.FullName -match '\\(core|plugins)\\')
-    if ($isModule -and $lines -gt 400) {
-        Write-Host "FAIL (module >400 lines): $($f.FullName) ($lines lines)"; $fail = 1
-    } elseif ($allowlist -contains $f.Name -and $lines -gt 400) {
-        Write-Host "WARN (grandfathered until Phase 5): $($f.Name) ($lines lines)"
+    if ($lines -gt 400) {
+        Write-Host "FAIL (>400 lines): $($f.FullName) ($lines lines)"; $fail = 1
     }
 }
 
