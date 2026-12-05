@@ -143,6 +143,7 @@ dependencies {
     implementation(project(":plugins:voice-interrupter"))
     implementation(project(":plugins:action-calendar"))
     implementation(project(":plugins:action-alarm"))
+    implementation(project(":plugins:action-bot-bridge"))
     implementation(project(":plugins:trigger-geofence"))
     implementation(project(":plugins:llm-gemini"))
     implementation(project(":plugins:llm-lan-spooler"))

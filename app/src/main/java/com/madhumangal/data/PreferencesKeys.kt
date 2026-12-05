@@ -1,12 +1,16 @@
 package com.madhumangal.data
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.madhumangal.ai.GeminiApiService
+import com.madhumangal.core.pluginapi.security.CredentialVault
+import com.madhumangal.core.pluginapi.security.SecretAliases
 import org.json.JSONObject
 
 internal object PreferencesKeys {
@@ -97,6 +101,11 @@ internal object PreferencesKeys {
     val BASELINE_QUIET_HOURS_START_HOUR = intPreferencesKey("baseline_quiet_hours_start_hour")
     val BASELINE_QUIET_HOURS_END_HOUR = intPreferencesKey("baseline_quiet_hours_end_hour")
     val DISABLED_PLUGIN_IDS = stringSetPreferencesKey("disabled_plugin_ids")
+    val IDEA_CAPTURE_MODE = stringPreferencesKey("idea_capture_mode")
+    val IDEA_STARTING_ENGINE = stringPreferencesKey("idea_starting_engine")
+    val IDEA_TARGET_FOLDER = stringPreferencesKey("idea_target_folder")
+    val IDEA_CREATION_GATE = stringPreferencesKey("idea_creation_gate")
+    val IDEA_GIT_PRIVACY = stringPreferencesKey("idea_git_privacy")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -205,8 +214,67 @@ internal fun mapPreferencesToUserPreferences(
             .coerceIn(0.75f, 0.95f),
         quietHoursStartHour = (preferences[PreferencesKeys.QUIET_HOURS_START_HOUR] ?: 23).coerceIn(20, 23),
         quietHoursEndHour = (preferences[PreferencesKeys.QUIET_HOURS_END_HOUR] ?: 7).coerceIn(5, 9),
-        disabledPluginIds = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: emptySet()
+        disabledPluginIds = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: defaultDisabledPlugins(),
+        ideaCaptureMode = preferences[PreferencesKeys.IDEA_CAPTURE_MODE]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_CAPTURE_EXPLICIT,
+        ideaStartingEngine = preferences[PreferencesKeys.IDEA_STARTING_ENGINE]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_ENGINE_ANTIGRAVITY,
+        ideaTargetFolder = preferences[PreferencesKeys.IDEA_TARGET_FOLDER]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_FOLDER_IDEAS,
+        ideaCreationGate = preferences[PreferencesKeys.IDEA_CREATION_GATE]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_GATE_CONFIRM,
+        ideaGitPrivacy = preferences[PreferencesKeys.IDEA_GIT_PRIVACY]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_GIT_LOCAL_ONLY
     )
+}
+
+internal fun defaultDisabledPlugins(): Set<String> =
+    if (com.madhumangal.util.AppConstants.PRE_ENABLE_ALL_PLUGINS) {
+        emptySet()
+    } else {
+        setOf(com.madhumangal.plugins.action.botbridge.BotBridgeActionPlugin.PLUGIN_ID)
+    }
+
+internal suspend fun migrateLegacyPreferencesAndSecrets(
+    dataStore: DataStore<Preferences>,
+    preferences: Preferences,
+    vault: CredentialVault?,
+    currentSecrets: Pair<String, String>,
+    onSecretsUpdated: (Pair<String, String>) -> Unit
+) {
+    val legacyApiKey = preferences[PreferencesKeys.CLOUD_API_KEY]?.trim().orEmpty()
+    val legacyHfToken = preferences[PreferencesKeys.HUGGING_FACE_TOKEN]?.trim().orEmpty()
+    val storedCloudModel = preferences[PreferencesKeys.CLOUD_MODEL_NAME]
+    val normalizedCloudModel = storedCloudModel?.let { GeminiApiService.normalizeModelName(it) }
+    val needsModelMigration = storedCloudModel != null && storedCloudModel != normalizedCloudModel
+
+    if (vault != null && (legacyApiKey.isNotEmpty() || legacyHfToken.isNotEmpty())) {
+        var currentApi = currentSecrets.first
+        var currentHf = currentSecrets.second
+        if (legacyApiKey.isNotEmpty() && currentApi.isEmpty()) {
+            vault.putSecret(SecretAliases.CLOUD_GEMINI_API_KEY, legacyApiKey)
+            currentApi = legacyApiKey
+        }
+        if (legacyHfToken.isNotEmpty() && currentHf.isEmpty()) {
+            vault.putSecret(SecretAliases.HUGGING_FACE_TOKEN, legacyHfToken)
+            currentHf = legacyHfToken
+        }
+        onSecretsUpdated(currentApi to currentHf)
+    }
+
+    val removeSecrets = vault != null &&
+        (preferences.contains(PreferencesKeys.CLOUD_API_KEY) || preferences.contains(PreferencesKeys.HUGGING_FACE_TOKEN))
+    if (removeSecrets || needsModelMigration) {
+        dataStore.edit { editable ->
+            if (removeSecrets) {
+                editable.remove(PreferencesKeys.CLOUD_API_KEY)
+                editable.remove(PreferencesKeys.HUGGING_FACE_TOKEN)
+            }
+            if (needsModelMigration && normalizedCloudModel != null) {
+                editable[PreferencesKeys.CLOUD_MODEL_NAME] = normalizedCloudModel
+            }
+        }
+    }
 }
 
 internal fun writeUserPreferencesToMutablePrefs(

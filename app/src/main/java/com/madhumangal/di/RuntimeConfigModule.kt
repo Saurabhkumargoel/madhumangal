@@ -13,6 +13,8 @@ import com.madhumangal.core.pluginapi.security.CredentialVault
 import com.madhumangal.core.pluginapi.voice.VoiceRuntimeConfigProvider
 import com.madhumangal.data.PreferencesRepository
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.plugins.action.botbridge.BotBridgeActionPlugin
+import com.madhumangal.plugins.action.botbridge.BotBridgeConfigProvider
 import com.madhumangal.util.AppStorageManager
 import dagger.Module
 import dagger.Provides
@@ -153,5 +155,34 @@ object RuntimeConfigModule {
 
         override suspend fun resetToBaseline(): PersonalizationSettingsSnapshot =
             preferencesRepository.resetPersonalizationBaseline()
+    }
+
+    @Provides
+    @Singleton
+    fun provideBotBridgeConfigProvider(
+        preferencesRepository: PreferencesRepository
+    ): BotBridgeConfigProvider = object : BotBridgeConfigProvider {
+        private suspend fun currentPrefs(): UserPreferences =
+            preferencesRepository.userPreferencesFlow.first()
+
+        override suspend fun isPluginEnabled(): Boolean =
+            BotBridgeActionPlugin.PLUGIN_ID !in currentPrefs().disabledPluginIds
+
+        override suspend fun bridgeBaseUrl(): String {
+            val raw = currentPrefs().lanEndpointUrl.trim()
+            if (raw.isBlank()) return ""
+            val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return raw
+            return if (uri.port == 11434) {
+                raw.replace(":11434", ":${BotBridgeActionPlugin.DEFAULT_BRIDGE_PORT}")
+            } else {
+                raw
+            }
+        }
+
+        override suspend fun ideaTargetFolder(): String =
+            currentPrefs().ideaTargetFolder
+
+        override suspend fun ideaCreationGate(): String =
+            currentPrefs().ideaCreationGate
     }
 }

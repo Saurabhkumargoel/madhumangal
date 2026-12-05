@@ -99,7 +99,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Gradle unit test gate
-        run: ./gradlew testCoreDebugUnitTest :core:kernel:test --no-daemon
+        run: ./gradlew testCoreDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -129,8 +129,8 @@ jobs:
             echo "Release keystore secrets not set; using debug signing fallback."
           fi
 
-      - name: Build multi-ABI Core and Full release APKs
-        run: ./gradlew :app:assembleCoreRelease :app:assembleFullRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" --no-daemon
+      - name: Build multi-ABI Core, Full, and Shizuku Bridge release APKs
+        run: ./gradlew :app:assembleCoreRelease :app:assembleFullRelease :shizuku-addon:assembleRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" --no-daemon
 
       - name: Normalize Core (5 ABIs) and Full (arm64 + universal) APKs into dist/
         shell: bash
@@ -172,6 +172,15 @@ jobs:
             echo "Expected 2 Full APKs, found $FULL_COUNT"
             exit 1
           fi
+
+          SHIZUKU_OUT_DIR="shizuku-addon/build/outputs/apk/release"
+          SHIZUKU_SRC="$(find "$SHIZUKU_OUT_DIR" -maxdepth 2 -type f -name "*.apk" | head -n 1 || true)"
+          if [ -z "$SHIZUKU_SRC" ] || [ ! -s "$SHIZUKU_SRC" ]; then
+            echo "Missing or empty Shizuku Bridge APK in $SHIZUKU_OUT_DIR"
+            ls -la "$SHIZUKU_OUT_DIR" || true
+            exit 1
+          fi
+          cp "$SHIZUKU_SRC" "dist/Madhumangal-Shizuku-Bridge-${VERSION_NAME}.apk"
 
           ls -lh dist/
 
