@@ -39,8 +39,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Accept Android SDK licenses and ensure SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDKMANAGER" ]; then
+            (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+              "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+            fi
+          fi
+
       - name: Make gradlew executable
-        run: chmod +x gradlew
+        run: chmod +x ./gradlew
 
       - name: Run Gradle unit tests
         run: ./gradlew testDebugUnitTest :core:kernel:test --no-daemon
@@ -67,32 +80,32 @@ jobs:
 
           echo "[2/7] Checking zero runBlocking in src/main..."
           MAIN_KT=$(find . -path "*/src/main/*" -name "*.kt" -not -path "*/build/*" 2>/dev/null || true)
-          if [ -n "$MAIN_KT" ] && echo "$MAIN_KT" | xargs grep -Hn "runBlocking" 2>/dev/null; then
+          if [ -n "$MAIN_KT" ] && echo "$MAIN_KT" | xargs -r grep -Hn "runBlocking" 2>/dev/null; then
             echo "FAIL: runBlocking found in src/main"
             FAIL=1
           fi
 
           echo "[3/7] Checking zero fallbackToDestructiveMigration..."
-          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs grep -Hn "fallbackToDestructiveMigration" 2>/dev/null; then
+          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs -r grep -Hn "fallbackToDestructiveMigration" 2>/dev/null; then
             echo "FAIL: fallbackToDestructiveMigration found"
             FAIL=1
           fi
 
           echo "[4/7] Checking zero retired gemini-1.5-flash..."
-          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs grep -Hn "gemini-1\.5-flash" 2>/dev/null; then
+          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs -r grep -Hn "gemini-1\.5-flash" 2>/dev/null; then
             echo "FAIL: gemini-1.5-flash found"
             FAIL=1
           fi
 
           echo "[5/7] Checking zero '?key=' API key query params..."
-          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs grep -Hn "?key=" 2>/dev/null; then
+          if [ -n "$ALL_KT" ] && echo "$ALL_KT" | xargs -r grep -Hn "?key=" 2>/dev/null; then
             echo "FAIL: '?key=' query parameter found"
             FAIL=1
           fi
 
           echo "[6/7] Checking zero legacy GoodEcho / com.echo identifiers..."
           BUILD_AND_MANIFEST=$(find . \( -path "*/src/*" -o -name "*.gradle.kts" \) -not -path "*/build/*" 2>/dev/null || true)
-          if [ -n "$BUILD_AND_MANIFEST" ] && echo "$BUILD_AND_MANIFEST" | xargs grep -HnE "GoodEcho|com\.echo" 2>/dev/null; then
+          if [ -n "$BUILD_AND_MANIFEST" ] && echo "$BUILD_AND_MANIFEST" | xargs -r grep -HnE "GoodEcho|com\.echo" 2>/dev/null; then
             echo "FAIL: Legacy GoodEcho or com.echo reference found"
             FAIL=1
           fi
@@ -125,5 +138,6 @@ jobs:
         with:
           name: madhumangal-debug-apk
           path: .shared/Madhumangal_v*.apk
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: error

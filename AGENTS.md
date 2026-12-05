@@ -44,5 +44,6 @@ Cross-module contracts MUST be proposed in `plans/` and landed in `:core:plugin-
 ## Branching & Remote Sync Rule
 - Always work on `feature/<short-desc>`, `bug/<short-desc>`, `hotfix/<short-desc>`, or `chore/<short-desc>`.
 - Never commit directly to `main`.
+- Default integration policy: once a change passes code review, full tests, and static gates, merge cleanly into `main` and push `origin main`.
 - Commit only after all unit tests, build checks, and static gates pass.
 - Push to `origin` ONLY when `qa-verifier` signs off green across unit tests, debug APK verification, and static gates.
