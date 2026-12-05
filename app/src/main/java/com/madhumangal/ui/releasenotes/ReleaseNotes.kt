@@ -19,6 +19,17 @@ object ReleaseNotesRegistry {
 
     val releases: List<ReleaseEntry> = listOf(
         ReleaseEntry(
+            versionCode = 102,
+            versionName = "0.1.0-alpha.2",
+            releaseDate = "December 5, 2026",
+            summary = "Core vs Full Gradle distribution flavors, Smart Mode default, and 3-step first-launch onboarding wizard with optional offline Vosk download.",
+            highlights = listOf(
+                ReleaseHighlight("NEW", "📦 Core vs Full Distribution Flavors: Lightweight Core APK (~13 MB base, Smart Mode default) alongside all-in-one Full Bundle with matching com.madhumangal app ID."),
+                ReleaseHighlight("NEW", "🧭 3-Step First-Launch Wizard: Configure Hindi/English/Hinglish & wake name, optionally download ~40 MB offline Vosk weights (or skip to System STT), and pick Smart Mode (`Reply`/`Record`/`Interrupt`)."),
+                ReleaseHighlight("IMPROVEMENT", "⚡ Smart Mode Default: Clean 2-tab Home + Settings experience on fresh installs, with Advanced and Developer modes 1 tap away.")
+            )
+        ),
+        ReleaseEntry(
             versionCode = 202611131,
             versionName = "0.0.2026.11.13",
             releaseDate = "November 13, 2026",

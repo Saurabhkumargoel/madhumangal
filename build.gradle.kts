@@ -25,4 +25,12 @@ subprojects {
             )
         }
     }
+
+    pluginManager.withPlugin("com.android.library") {
+        tasks.register("testCoreDebugUnitTest") {
+            group = "verification"
+            description = "Runs debug unit tests for Android library modules when verifying the core flavor."
+            dependsOn("testDebugUnitTest")
+        }
+    }
 }

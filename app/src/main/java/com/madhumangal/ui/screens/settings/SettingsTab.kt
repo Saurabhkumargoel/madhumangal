@@ -340,7 +340,7 @@ private fun SettingsHeaderAndPersonalizationCard(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text(AppStrings.get("settings_title", isHindi), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = TextPrimary)
-                Text("$botName • ${userPreferences.operatingMode} Mode • v${AppConstants.APP_VERSION}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text("$botName • ${userPreferences.operatingMode} Mode • v${AppConstants.APP_VERSION} (${AppConstants.DISTRIBUTION_FLAVOR})", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
             Surface(shape = RoundedCornerShape(8.dp), color = PrimaryBlue.copy(alpha = 0.15f), border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.4f)), modifier = Modifier.clickable { onOpenWhatsNew() }) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {

@@ -30,6 +30,7 @@ class ApkArtifact:
     abi: str
     size_bytes: int
     sha256: str
+    flavor: str = "standard"
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,15 @@ def format_size(num_bytes: int) -> str:
     return f"{num_bytes / (1024 * 1024):.2f} MB"
 
 
+def detect_flavor(filename: str) -> str:
+    lowered = filename.lower()
+    if re.search(r"(?<![a-z0-9])core(?![a-z0-9])", lowered):
+        return "core"
+    if re.search(r"(?<![a-z0-9])full(?![a-z0-9])", lowered):
+        return "full"
+    return "standard"
+
+
 def detect_abi(filename: str) -> str:
     lowered = filename.lower()
     for abi, _desc, pattern in ABI_SPECS:
@@ -83,6 +93,7 @@ def scan_apks(apk_dir: Path) -> list[ApkArtifact]:
                 abi=detect_abi(apk_path.name),
                 size_bytes=apk_path.stat().st_size,
                 sha256=compute_sha256(apk_path),
+                flavor=detect_flavor(apk_path.name),
             )
         )
     return artifacts
@@ -177,6 +188,31 @@ def format_signing_badge(signed_mode: str) -> str:
     return signed_mode.strip() or "Debug Keystore Fallback (Installable)"
 
 
+def _append_abi_table(lines: list[str], artifacts: list[ApkArtifact]) -> None:
+    lines.extend([
+        "| Architecture (ABI) | APK File | Size | Best For | SHA-256 (prefix) |",
+        "|---|---|---|---|---|",
+    ])
+    by_abi: dict[str, list[ApkArtifact]] = {}
+    for art in artifacts:
+        by_abi.setdefault(art.abi, []).append(art)
+
+    seen_names: set[str] = set()
+    for abi, desc, _pattern in ABI_SPECS:
+        for art in by_abi.get(abi, []):
+            seen_names.add(art.name)
+            lines.append(
+                f"| `{abi}` | `{art.name}` | {format_size(art.size_bytes)} | {desc} | `{art.sha256[:12]}...` |"
+            )
+
+    for art in artifacts:
+        if art.name not in seen_names:
+            lines.append(
+                f"| `{art.abi}` | `{art.name}` | {format_size(art.size_bytes)} | Architecture-specific APK | `{art.sha256[:12]}...` |"
+            )
+    lines.append("")
+
+
 def build_release_notes(
     tag: str,
     artifacts: list[ApkArtifact],
@@ -208,29 +244,34 @@ def build_release_notes(
     lines.extend([
         "## Which APK Should I Download?",
         "",
-        "| Architecture (ABI) | APK File | Size | Best For | SHA-256 (prefix) |",
-        "|---|---|---|---|---|",
     ])
 
-    by_abi: dict[str, list[ApkArtifact]] = {}
-    for art in artifacts:
-        by_abi.setdefault(art.abi, []).append(art)
+    core_artifacts = [art for art in artifacts if art.flavor == "core"]
+    full_artifacts = [art for art in artifacts if art.flavor == "full"]
+    standard_artifacts = [art for art in artifacts if art.flavor not in ("core", "full")]
 
-    seen_names: set[str] = set()
-    for abi, desc, _pattern in ABI_SPECS:
-        for art in by_abi.get(abi, []):
-            seen_names.add(art.name)
-            lines.append(
-                f"| `{abi}` | `{art.name}` | {format_size(art.size_bytes)} | {desc} | `{art.sha256[:12]}...` |"
-            )
-
-    for art in artifacts:
-        if art.name not in seen_names:
-            lines.append(
-                f"| `{art.abi}` | `{art.name}` | {format_size(art.size_bytes)} | Architecture-specific APK | `{art.sha256[:12]}...` |"
-            )
-
-    lines.append("")
+    if core_artifacts or full_artifacts:
+        if core_artifacts:
+            lines.extend([
+                "### Core APKs (Lightweight — Recommended)",
+                "",
+                "Smallest APK with Smart Mode default and optional on-demand offline voice model download on first launch.",
+                "",
+            ])
+            _append_abi_table(lines, core_artifacts)
+        if full_artifacts:
+            lines.extend([
+                "### Full Bundle APKs (All Plugins Pre-Enabled)",
+                "",
+                "All-in-one bundle with all plugins pre-enabled (`PRE_ENABLE_ALL_PLUGINS=true`) using the same `com.madhumangal` app ID.",
+                "",
+            ])
+            _append_abi_table(lines, full_artifacts)
+        if standard_artifacts:
+            lines.extend(["### Other APKs", ""])
+            _append_abi_table(lines, standard_artifacts)
+    else:
+        _append_abi_table(lines, artifacts)
 
     if highlights_block and (highlights_block.summary or highlights_block.highlights):
         lines.extend(["## App Highlights", ""])

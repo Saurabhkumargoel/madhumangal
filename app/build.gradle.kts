@@ -55,6 +55,21 @@ android {
         }
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("core") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"core\"")
+            buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "false")
+        }
+        create("full") {
+            dimension = "distribution"
+            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"full\"")
+            buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "true")
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
@@ -164,26 +179,70 @@ dependencies {
     testImplementation(libs.robolectric)
 }
 
-tasks.register("exportApkToShared") {
-    description = "Exports the built APK to .shared directory in the project root"
+fun exportFlavorDebugApk(
+    projectRoot: File,
+    buildDir: File,
+    versionName: String,
+    timestamp: String,
+    flavor: String
+): Boolean {
+    val sharedDir = File(projectRoot, ".shared")
+    if (!sharedDir.exists()) {
+        sharedDir.mkdirs()
+    }
+    val apkDir = File(buildDir, "outputs/apk/$flavor/debug")
+    val apkSource = apkDir.listFiles { f -> f.isFile && f.extension.equals("apk", ignoreCase = true) }
+        ?.sortedByDescending { it.lastModified() }
+        ?.firstOrNull()
+    if (apkSource != null && apkSource.exists()) {
+        val destFile = File(sharedDir, "Madhumangal_v${versionName}-${flavor}_${timestamp}.apk")
+        apkSource.copyTo(destFile, overwrite = true)
+        println("✅ [EXPORT] Successfully exported $flavor APK to: ${destFile.absolutePath} (${destFile.length() / 1024} KB)")
+        return true
+    }
+    return false
+}
+
+tasks.register("exportCoreApkToShared") {
+    description = "Exports the built core debug APK to .shared directory in the project root"
     doLast {
-        val sharedDir = File(rootDir, ".shared")
-        if (!sharedDir.exists()) {
-            sharedDir.mkdirs()
-        }
         val versionName = android.defaultConfig.versionName ?: "unknown"
-        val apkSource = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
-        if (apkSource.exists()) {
-            val destFile = File(sharedDir, "Madhumangal_v${versionName}_${buildTimestamp}.apk")
-            apkSource.copyTo(destFile, overwrite = true)
-            println("✅ [EXPORT] Successfully exported APK to: ${destFile.absolutePath} (${destFile.length() / 1024} KB)")
-        } else {
-            println("⚠️ [EXPORT] APK source not found at: ${apkSource.absolutePath}")
+        if (!exportFlavorDebugApk(rootDir, layout.buildDirectory.get().asFile, versionName, buildTimestamp, "core")) {
+            println("⚠️ [EXPORT] Core APK source not found in outputs/apk/core/debug")
+        }
+    }
+}
+
+tasks.register("exportFullApkToShared") {
+    description = "Exports the built full debug APK to .shared directory in the project root"
+    doLast {
+        val versionName = android.defaultConfig.versionName ?: "unknown"
+        if (!exportFlavorDebugApk(rootDir, layout.buildDirectory.get().asFile, versionName, buildTimestamp, "full")) {
+            println("⚠️ [EXPORT] Full APK source not found in outputs/apk/full/debug")
+        }
+    }
+}
+
+tasks.register("exportApkToShared") {
+    description = "Exports the built core and/or full debug APKs to .shared directory in the project root"
+    doLast {
+        val versionName = android.defaultConfig.versionName ?: "unknown"
+        val buildDir = layout.buildDirectory.get().asFile
+        val coreExported = exportFlavorDebugApk(rootDir, buildDir, versionName, buildTimestamp, "core")
+        val fullExported = exportFlavorDebugApk(rootDir, buildDir, versionName, buildTimestamp, "full")
+        if (!coreExported && !fullExported) {
+            println("⚠️ [EXPORT] No debug APKs found in outputs/apk/{core,full}/debug")
         }
     }
 }
 
 if (!enableAbiSplits) {
+    tasks.matching { it.name == "assembleCoreDebug" }.configureEach {
+        finalizedBy("exportCoreApkToShared")
+    }
+    tasks.matching { it.name == "assembleFullDebug" }.configureEach {
+        finalizedBy("exportFullApkToShared")
+    }
     tasks.matching { it.name == "assembleDebug" }.configureEach {
         finalizedBy("exportApkToShared")
     }

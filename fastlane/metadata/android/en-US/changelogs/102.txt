@@ -1,0 +1,5 @@
+Madhumangal v0.1.0-alpha.2 (Pre-launch)
+* Added Core vs Full Gradle flavors with shared app ID for clean upgrades.
+* Defaulted fresh installs to Smart Mode (clean 2-tab UI, Advanced/Dev 1 tap away).
+* Upgraded onboarding to a 3-step first-launch wizard with optional ~40 MB offline Vosk download or Skip to System STT.
+* Categorized Core & Full APKs in multi-ABI release notes and SHA-256 checksums.

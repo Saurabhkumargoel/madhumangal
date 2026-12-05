@@ -107,7 +107,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pendingLanJobs: StateFlow<List<PendingLlmJob>> = pluginDelegate.pendingLanJobs
     val isFlushingLanJobs: StateFlow<Boolean> = pluginDelegate.isFlushingLanJobs
 
-    var isSettingsGeneralExpanded by mutableStateOf(false)
+    var isSettingsGeneralExpanded by mutableStateOf(true)
     var isSettingsStorageExpanded by mutableStateOf(true)
     var isSettingsThemesExpanded by mutableStateOf(true)
     var isSettingsAudioExpanded by mutableStateOf(false)

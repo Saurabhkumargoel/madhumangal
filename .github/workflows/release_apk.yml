@@ -99,7 +99,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Gradle unit test gate
-        run: ./gradlew testDebugUnitTest :core:kernel:test --no-daemon
+        run: ./gradlew testCoreDebugUnitTest :core:kernel:test --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -129,32 +129,50 @@ jobs:
             echo "Release keystore secrets not set; using debug signing fallback."
           fi
 
-      - name: Build multi-ABI release APKs
-        run: ./gradlew :app:assembleRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" --no-daemon
+      - name: Build multi-ABI Core and Full release APKs
+        run: ./gradlew :app:assembleCoreRelease :app:assembleFullRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" --no-daemon
 
-      - name: Normalize all 5 APKs into dist/
+      - name: Normalize Core (5 ABIs) and Full (arm64 + universal) APKs into dist/
         shell: bash
         run: |
           set -euo pipefail
           rm -rf dist
           mkdir -p dist
-          OUT_DIR="app/build/outputs/apk/release"
-          COUNT=0
+
+          CORE_OUT_DIR="app/build/outputs/apk/core/release"
+          CORE_COUNT=0
           for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
-            SRC="$(find "$OUT_DIR" -maxdepth 2 -type f -name "*-${ABI}-*.apk" | head -n 1 || true)"
+            SRC="$(find "$CORE_OUT_DIR" -maxdepth 2 -type f -name "*-${ABI}-*.apk" | head -n 1 || true)"
             if [ -z "$SRC" ] || [ ! -s "$SRC" ]; then
-              echo "Missing or empty APK for ABI: $ABI in $OUT_DIR"
-              ls -la "$OUT_DIR" || true
+              echo "Missing or empty Core APK for ABI: $ABI in $CORE_OUT_DIR"
+              ls -la "$CORE_OUT_DIR" || true
               exit 1
             fi
-            DEST="dist/Madhumangal-v${VERSION_NAME}-${ABI}.apk"
-            cp "$SRC" "$DEST"
-            COUNT=$((COUNT + 1))
+            cp "$SRC" "dist/Madhumangal-v${VERSION_NAME}-core-${ABI}.apk"
+            CORE_COUNT=$((CORE_COUNT + 1))
           done
-          if [ "$COUNT" -ne 5 ]; then
-            echo "Expected 5 APKs, found $COUNT"
+          if [ "$CORE_COUNT" -ne 5 ]; then
+            echo "Expected 5 Core APKs, found $CORE_COUNT"
             exit 1
           fi
+
+          FULL_OUT_DIR="app/build/outputs/apk/full/release"
+          FULL_COUNT=0
+          for ABI in arm64-v8a universal; do
+            SRC="$(find "$FULL_OUT_DIR" -maxdepth 2 -type f -name "*-${ABI}-*.apk" | head -n 1 || true)"
+            if [ -z "$SRC" ] || [ ! -s "$SRC" ]; then
+              echo "Missing or empty Full APK for ABI: $ABI in $FULL_OUT_DIR"
+              ls -la "$FULL_OUT_DIR" || true
+              exit 1
+            fi
+            cp "$SRC" "dist/Madhumangal-v${VERSION_NAME}-full-${ABI}.apk"
+            FULL_COUNT=$((FULL_COUNT + 1))
+          done
+          if [ "$FULL_COUNT" -ne 2 ]; then
+            echo "Expected 2 Full APKs, found $FULL_COUNT"
+            exit 1
+          fi
+
           ls -lh dist/
 
       - name: Generate SHA-256 checksums and release notes
