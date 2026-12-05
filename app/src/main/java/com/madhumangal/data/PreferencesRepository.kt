@@ -290,6 +290,15 @@ class PreferencesRepository(
     suspend fun updatePersonalizedModeEnabled(enabled: Boolean) =
         setKey(PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED, enabled)
 
+    suspend fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
+        val cleanId = pluginId.trim()
+        if (cleanId.isEmpty()) return
+        context.dataStore.edit { preferences ->
+            val current = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: emptySet()
+            preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] = if (enabled) current - cleanId else current + cleanId
+        }
+    }
+
     suspend fun updateRegisteredReminderTriggersJson(json: String) =
         setKey(PreferencesKeys.REGISTERED_REMINDER_TRIGGERS_JSON, json.ifBlank { "[]" })
 

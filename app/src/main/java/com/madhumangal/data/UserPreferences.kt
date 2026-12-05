@@ -81,7 +81,8 @@ data class UserPreferences(
     val registeredReminderTriggersJson: String = "[]",
     val conflictConfidenceFloor: Float = 0.80f,
     val quietHoursStartHour: Int = 23,
-    val quietHoursEndHour: Int = 7
+    val quietHoursEndHour: Int = 7,
+    val disabledPluginIds: Set<String> = emptySet()
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER

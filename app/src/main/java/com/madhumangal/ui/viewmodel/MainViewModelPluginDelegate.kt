@@ -1,0 +1,167 @@
+package com.madhumangal.ui.viewmodel
+
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.madhumangal.MadhumangalApplication
+import com.madhumangal.core.database.PendingLlmJob
+import com.madhumangal.core.database.PendingLlmJobDao
+import com.madhumangal.core.kernel.PluginHealthEntry
+import com.madhumangal.data.PreferencesRepository
+import com.madhumangal.di.AppPluginEntryPoint
+import com.madhumangal.plugins.llm.lan.LanSpoolerFlushWorker
+import com.madhumangal.plugins.mode.ModeEngineEntryPoint
+import com.madhumangal.util.AppLogger
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal class MainViewModelPluginDelegate(
+    private val app: MadhumangalApplication,
+    private val scope: CoroutineScope,
+    private val prefsRepo: PreferencesRepository,
+    private val pendingLlmJobDao: PendingLlmJobDao
+) {
+    private val _pluginHealthEntries = MutableStateFlow<List<PluginHealthEntry>>(emptyList())
+    val pluginHealthEntries: StateFlow<List<PluginHealthEntry>> = _pluginHealthEntries.asStateFlow()
+
+    private val _isCheckingPlugins = MutableStateFlow(false)
+    val isCheckingPlugins: StateFlow<Boolean> = _isCheckingPlugins.asStateFlow()
+
+    private val _pendingLanJobs = MutableStateFlow<List<PendingLlmJob>>(emptyList())
+    val pendingLanJobs: StateFlow<List<PendingLlmJob>> = _pendingLanJobs.asStateFlow()
+
+    private val _isFlushingLanJobs = MutableStateFlow(false)
+    val isFlushingLanJobs: StateFlow<Boolean> = _isFlushingLanJobs.asStateFlow()
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            pendingLlmJobDao.getPendingCountFlow().collect {
+                loadPendingLanJobsInternal()
+            }
+        }
+    }
+
+    fun refreshPluginHealth() {
+        scope.launch(Dispatchers.IO) {
+            _isCheckingPlugins.value = true
+            runCatching {
+                _pluginHealthEntries.value = app.pluginRegistry.healthReport()
+            }.onFailure { err ->
+                AppLogger.w("PLUGIN", "Plugin health report failed: ${err.message}")
+            }
+            _isCheckingPlugins.value = false
+        }
+    }
+
+    fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            prefsRepo.togglePluginEnabled(pluginId, enabled)
+        }
+    }
+
+    fun refreshPendingLanJobs() {
+        scope.launch(Dispatchers.IO) {
+            loadPendingLanJobsInternal()
+        }
+    }
+
+    fun flushPendingLanJobs(onComplete: (Int, String) -> Unit = { _, _ -> }) {
+        if (_isFlushingLanJobs.value) return
+        scope.launch(Dispatchers.IO) {
+            _isFlushingLanJobs.value = true
+            try {
+                val batchCompleted = runCatching {
+                    val entry = EntryPointAccessors.fromApplication(
+                        app.applicationContext,
+                        ModeEngineEntryPoint::class.java
+                    )
+                    entry.backgroundDispatcher().processRecordBatchNow()
+                }.getOrDefault(0)
+
+                val remainingQueued = (pendingLlmJobDao.getByStatus(PendingLlmJob.STATUS_PENDING) +
+                    pendingLlmJobDao.getByStatus(STATUS_QUEUED))
+                    .distinctBy { it.id }
+
+                if (remainingQueued.isNotEmpty()) {
+                    val req = OneTimeWorkRequestBuilder<LanSpoolerFlushWorker>().build()
+                    WorkManager.getInstance(app.applicationContext)
+                        .enqueueUniqueWork(UNIQUE_IMMEDIATE_LAN_FLUSH, ExistingWorkPolicy.REPLACE, req)
+                }
+
+                loadPendingLanJobsInternal()
+                val msg = when {
+                    batchCompleted > 0 -> "Flushed $batchCompleted job(s)"
+                    remainingQueued.isNotEmpty() -> "LAN flush triggered for ${remainingQueued.size} queued job(s)"
+                    else -> "No queued jobs to flush"
+                }
+                withContext(Dispatchers.Main) { onComplete(batchCompleted, msg) }
+            } catch (e: Exception) {
+                AppLogger.w("LAN_QUEUE", "Flush failed: ${e.message}")
+                withContext(Dispatchers.Main) { onComplete(0, e.message ?: "Flush failed") }
+            } finally {
+                _isFlushingLanJobs.value = false
+            }
+        }
+    }
+
+    fun deletePendingLanJob(jobId: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { pendingLlmJobDao.deleteById(jobId) }
+            loadPendingLanJobsInternal()
+        }
+    }
+
+    fun renameSpeaker(speakerId: Long, newLabel: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val ops = EntryPointAccessors.fromApplication(
+                    app.applicationContext,
+                    AppPluginEntryPoint::class.java
+                ).speakerIdentityOperations()
+                ops.renameSpeaker(speakerId, newLabel)
+            }.onFailure { err ->
+                AppLogger.w("SPEAKER", "Rename speaker $speakerId failed: ${err.message}")
+            }
+        }
+    }
+
+    fun mergeSpeakers(sourceId: Long, targetId: Long) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val ops = EntryPointAccessors.fromApplication(
+                    app.applicationContext,
+                    AppPluginEntryPoint::class.java
+                ).speakerIdentityOperations()
+                ops.mergeSpeakers(sourceId, targetId)
+            }.onFailure { err ->
+                AppLogger.w("SPEAKER", "Merge speaker $sourceId -> $targetId failed: ${err.message}")
+            }
+        }
+    }
+
+    private suspend fun loadPendingLanJobsInternal() {
+        val statuses = listOf(
+            PendingLlmJob.STATUS_PENDING,
+            STATUS_QUEUED,
+            PendingLlmJob.STATUS_IN_PROGRESS,
+            PendingLlmJob.STATUS_FAILED,
+            PendingLlmJob.STATUS_COMPLETED
+        )
+        val merged = statuses
+            .flatMap { status -> runCatching { pendingLlmJobDao.getByStatus(status) }.getOrDefault(emptyList()) }
+            .distinctBy { it.id }
+            .sortedByDescending { it.updatedAtMs }
+        _pendingLanJobs.value = merged
+    }
+
+    private companion object {
+        const val STATUS_QUEUED = "QUEUED"
+        const val UNIQUE_IMMEDIATE_LAN_FLUSH = "madhumangal_lan_flush_now"
+    }
+}

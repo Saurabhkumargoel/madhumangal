@@ -95,6 +95,7 @@ internal object PreferencesKeys {
     val BASELINE_PREFERRED_LANGUAGE = stringPreferencesKey("baseline_preferred_language")
     val BASELINE_QUIET_HOURS_START_HOUR = intPreferencesKey("baseline_quiet_hours_start_hour")
     val BASELINE_QUIET_HOURS_END_HOUR = intPreferencesKey("baseline_quiet_hours_end_hour")
+    val DISABLED_PLUGIN_IDS = stringSetPreferencesKey("disabled_plugin_ids")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -201,6 +202,7 @@ internal fun mapPreferencesToUserPreferences(
         conflictConfidenceFloor = (preferences[PreferencesKeys.CONFLICT_CONFIDENCE_FLOOR] ?: 0.80f)
             .coerceIn(0.75f, 0.95f),
         quietHoursStartHour = (preferences[PreferencesKeys.QUIET_HOURS_START_HOUR] ?: 23).coerceIn(20, 23),
-        quietHoursEndHour = (preferences[PreferencesKeys.QUIET_HOURS_END_HOUR] ?: 7).coerceIn(5, 9)
+        quietHoursEndHour = (preferences[PreferencesKeys.QUIET_HOURS_END_HOUR] ?: 7).coerceIn(5, 9),
+        disabledPluginIds = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: emptySet()
     )
 }
