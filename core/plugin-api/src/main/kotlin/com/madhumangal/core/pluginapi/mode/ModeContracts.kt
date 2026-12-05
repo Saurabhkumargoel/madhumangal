@@ -9,6 +9,22 @@ enum class OperatingMode {
     RECORD
 }
 
+/** Explicitly user-registered reminder or category trigger allowed to notify in REPLY mode. */
+data class RegisteredReminderTrigger(
+    val id: String,
+    val keywordOrCategory: String,
+    val isInterruptAllowed: Boolean = false
+)
+
+/** Live operating mode and personalization configuration read without restarting services. */
+interface ModeRuntimeConfigProvider {
+    suspend fun currentOperatingMode(): OperatingMode
+    suspend fun isPersonalizedModeEnabled(): Boolean
+    suspend fun registeredReminderTriggers(): List<RegisteredReminderTrigger>
+    suspend fun interruptionConfidenceThreshold(): Float = 0.80f
+    suspend fun interruptionCooldownMs(): Long = 600_000L
+}
+
 data class ModeEvaluationContext(
     val utteranceText: String,
     val speakerLabel: String,

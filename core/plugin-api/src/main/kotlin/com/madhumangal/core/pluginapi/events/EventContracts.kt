@@ -29,6 +29,13 @@ sealed interface MadhuEvent {
         override val timestampMs: Long
     ) : MadhuEvent
 
+    data class ModeSpeechDirective(
+        val text: String,
+        val topicKey: String,
+        val isConflictAlert: Boolean,
+        override val timestampMs: Long
+    ) : MadhuEvent
+
     data class LlmJobQueued(
         val jobId: Long,
         val preferredRoute: LlmRoute,

@@ -120,6 +120,21 @@ internal class MainViewModelPrefsDelegate(
     fun updateHomeCardLayout(scale: Float, unit: String, offsetX: Float, offsetY: Float) =
         launchPref { prefsRepo.updateHomeCardLayout(scale, unit, offsetX, offsetY) }
     fun updateMediaViewMode(mode: String) = launchPref { prefsRepo.updateMediaViewMode(mode) }
+    fun updateOperatingMode(modeName: String) = launchPref { prefsRepo.updateOperatingMode(modeName) }
+    fun updatePersonalizedModeEnabled(enabled: Boolean) = launchPref {
+        prefsRepo.updatePersonalizedModeEnabled(enabled)
+    }
+    fun triggerRecordBatchProcessNow() {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val entry = dagger.hilt.android.EntryPointAccessors.fromApplication(
+                    app.applicationContext,
+                    com.madhumangal.plugins.mode.ModeEngineEntryPoint::class.java
+                )
+                entry.backgroundDispatcher().processRecordBatchNow()
+            }
+        }
+    }
     fun updateFontScale(scale: Float) = launchPref { prefsRepo.updateFontScale(scale) }
     fun updateFontMode(mode: String) = launchPref { prefsRepo.updateFontMode(mode) }
     fun updateCustomThemeJson(json: String) = launchPref { prefsRepo.updateCustomThemeJson(json) }

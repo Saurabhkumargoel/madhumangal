@@ -82,6 +82,19 @@ internal object PreferencesKeys {
     val LAN_ENDPOINT_URL = stringPreferencesKey("lan_endpoint_url")
     val LAN_MODEL_NAME = stringPreferencesKey("lan_model_name")
     val LLM_ROUTE_ORDER = stringPreferencesKey("llm_route_order")
+    val OPERATING_MODE = stringPreferencesKey("operating_mode")
+    val IS_PERSONALIZED_MODE_ENABLED = booleanPreferencesKey("is_personalized_mode_enabled")
+    val REGISTERED_REMINDER_TRIGGERS_JSON = stringPreferencesKey("registered_reminder_triggers_json")
+    val CONFLICT_CONFIDENCE_FLOOR = floatPreferencesKey("conflict_confidence_floor")
+    val QUIET_HOURS_START_HOUR = intPreferencesKey("quiet_hours_start_hour")
+    val QUIET_HOURS_END_HOUR = intPreferencesKey("quiet_hours_end_hour")
+    val HAS_PERSONALIZATION_BASELINE = booleanPreferencesKey("has_personalization_baseline")
+    val BASELINE_NOISE_GATE_DB = intPreferencesKey("baseline_noise_gate_db")
+    val BASELINE_CONFLICT_CONFIDENCE_FLOOR = floatPreferencesKey("baseline_conflict_confidence_floor")
+    val BASELINE_TTS_SPEED = floatPreferencesKey("baseline_tts_speed")
+    val BASELINE_PREFERRED_LANGUAGE = stringPreferencesKey("baseline_preferred_language")
+    val BASELINE_QUIET_HOURS_START_HOUR = intPreferencesKey("baseline_quiet_hours_start_hour")
+    val BASELINE_QUIET_HOURS_END_HOUR = intPreferencesKey("baseline_quiet_hours_end_hour")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -180,6 +193,14 @@ internal fun mapPreferencesToUserPreferences(
         lanEndpointUrl = preferences[PreferencesKeys.LAN_ENDPOINT_URL] ?: "",
         lanModelName = preferences[PreferencesKeys.LAN_MODEL_NAME]?.takeIf { it.isNotBlank() } ?: "qwen2.5:7b",
         llmRouteOrder = preferences[PreferencesKeys.LLM_ROUTE_ORDER]?.takeIf { it.isNotBlank() }
-            ?: "LAN_PC,LOCAL_LLM,GEMINI_CLOUD"
+            ?: "LAN_PC,LOCAL_LLM,GEMINI_CLOUD",
+        operatingMode = preferences[PreferencesKeys.OPERATING_MODE]?.takeIf { it.isNotBlank() } ?: "REPLY",
+        isPersonalizedModeEnabled = preferences[PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED] ?: false,
+        registeredReminderTriggersJson = preferences[PreferencesKeys.REGISTERED_REMINDER_TRIGGERS_JSON]
+            ?.takeIf { it.isNotBlank() } ?: "[]",
+        conflictConfidenceFloor = (preferences[PreferencesKeys.CONFLICT_CONFIDENCE_FLOOR] ?: 0.80f)
+            .coerceIn(0.75f, 0.95f),
+        quietHoursStartHour = (preferences[PreferencesKeys.QUIET_HOURS_START_HOUR] ?: 23).coerceIn(20, 23),
+        quietHoursEndHour = (preferences[PreferencesKeys.QUIET_HOURS_END_HOUR] ?: 7).coerceIn(5, 9)
     )
 }

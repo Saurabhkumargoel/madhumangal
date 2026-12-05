@@ -1,10 +1,14 @@
 package com.madhumangal.di
 
 import android.content.Context
-import com.madhumangal.MadhumangalApplication
 import com.madhumangal.ai.GeminiApiService
+import com.madhumangal.core.pluginapi.automation.PersonalizationPreferencesStore
+import com.madhumangal.core.pluginapi.automation.PersonalizationSettingsSnapshot
 import com.madhumangal.core.pluginapi.llm.LlmRoute
 import com.madhumangal.core.pluginapi.llm.LlmRuntimeConfigProvider
+import com.madhumangal.core.pluginapi.mode.ModeRuntimeConfigProvider
+import com.madhumangal.core.pluginapi.mode.OperatingMode
+import com.madhumangal.core.pluginapi.mode.RegisteredReminderTrigger
 import com.madhumangal.core.pluginapi.security.CredentialVault
 import com.madhumangal.core.pluginapi.voice.VoiceRuntimeConfigProvider
 import com.madhumangal.data.PreferencesRepository
@@ -16,9 +20,10 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
+import org.json.JSONArray
 import javax.inject.Singleton
 
-/** Hilt bindings supplying VoiceRuntimeConfigProvider and LlmRuntimeConfigProvider from PreferencesRepository. */
+/** Hilt bindings supplying runtime voice, LLM, mode, and personalization config providers. */
 @Module
 @InstallIn(SingletonComponent::class)
 object RuntimeConfigModule {
@@ -28,10 +33,7 @@ object RuntimeConfigModule {
     fun providePreferencesRepository(
         @ApplicationContext context: Context,
         credentialVault: CredentialVault
-    ): PreferencesRepository {
-        val app = context.applicationContext as? MadhumangalApplication
-        return app?.preferencesRepository ?: PreferencesRepository(context, credentialVault)
-    }
+    ): PreferencesRepository = PreferencesRepository(context.applicationContext, credentialVault)
 
     @Provides
     @Singleton
@@ -98,5 +100,58 @@ object RuntimeConfigModule {
                 parsed
             }
         }
+    }
+
+    @Provides
+    @Singleton
+    fun provideModeRuntimeConfigProvider(
+        preferencesRepository: PreferencesRepository
+    ): ModeRuntimeConfigProvider = object : ModeRuntimeConfigProvider {
+
+        private suspend fun currentPrefs(): UserPreferences =
+            preferencesRepository.userPreferencesFlow.first()
+
+        override suspend fun currentOperatingMode(): OperatingMode =
+            runCatching { OperatingMode.valueOf(currentPrefs().operatingMode.uppercase()) }
+                .getOrDefault(OperatingMode.REPLY)
+
+        override suspend fun isPersonalizedModeEnabled(): Boolean =
+            currentPrefs().isPersonalizedModeEnabled
+
+        override suspend fun registeredReminderTriggers(): List<RegisteredReminderTrigger> {
+            val raw = currentPrefs().registeredReminderTriggersJson
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            val list = mutableListOf<RegisteredReminderTrigger>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val kw = obj.optString("keywordOrCategory", "").trim()
+                if (kw.isNotEmpty()) {
+                    list += RegisteredReminderTrigger(
+                        id = obj.optString("id", "trig_$i"),
+                        keywordOrCategory = kw,
+                        isInterruptAllowed = obj.optBoolean("isInterruptAllowed", false)
+                    )
+                }
+            }
+            return list
+        }
+
+        override suspend fun interruptionConfidenceThreshold(): Float =
+            currentPrefs().conflictConfidenceFloor.coerceIn(0.75f, 0.95f)
+    }
+
+    @Provides
+    @Singleton
+    fun providePersonalizationPreferencesStore(
+        preferencesRepository: PreferencesRepository
+    ): PersonalizationPreferencesStore = object : PersonalizationPreferencesStore {
+        override suspend fun readSnapshot(): PersonalizationSettingsSnapshot =
+            preferencesRepository.readPersonalizationSnapshot()
+
+        override suspend fun applyAdaptedSnapshot(snapshot: PersonalizationSettingsSnapshot) =
+            preferencesRepository.applyAdaptedSnapshot(snapshot)
+
+        override suspend fun resetToBaseline(): PersonalizationSettingsSnapshot =
+            preferencesRepository.resetPersonalizationBaseline()
     }
 }

@@ -1,18 +1,22 @@
 package com.madhumangal.audio
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioRecord
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DualBusAudioSplitter
 import com.madhumangal.core.audio.VadFrameTracker
+import com.madhumangal.core.pluginapi.mode.OperatingMode
 import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.stt.LiveSpeechRecognizer
@@ -92,10 +96,16 @@ class AudioRecordingService : Service() {
             }
         )
 
+        AudioLivePipelineHelper.startModeEngineObserver(applicationContext, serviceScope)
+
         serviceScope.launch {
+            var previousMode = OperatingMode.REPLY
             prefsRepo.userPreferencesFlow.collectLatest { prefs ->
                 latestPrefs = prefs
                 applyPreferences(prefs)
+                previousMode = AudioLivePipelineHelper.syncOperatingModeChange(
+                    applicationContext, serviceScope, previousMode, prefs.operatingMode
+                )
             }
         }
     }
@@ -132,11 +142,13 @@ class AudioRecordingService : Service() {
     fun startRecording() {
         synchronized(lifecycleLock) {
             if (isRecording) return
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                AudioRecordingState.statusMessage.value = "Microphone permission required"; stopSelf(); return
+            }
 
             val recordPair = AudioLivePipelineHelper.createAudioRecord(targetSampleRate)
             if (recordPair == null) {
-                AudioRecordingState.statusMessage.value = "ERROR: Microphone Incompatible"
-                return
+                AudioRecordingState.statusMessage.value = "ERROR: Microphone Incompatible"; stopSelf(); return
             }
 
             audioRecord = recordPair.first
@@ -146,11 +158,12 @@ class AudioRecordingService : Service() {
             AudioRecordingState.actualSampleRate.value = targetSampleRate
 
             val notification = AudioServiceNotificationHelper.buildRecordingNotification(
-                context = this,
-                bufferLengthSeconds = bufferManager.bufferLengthSeconds,
-                sampleRate = bufferManager.sampleRate
+                context = this, bufferLengthSeconds = bufferManager.bufferLengthSeconds, sampleRate = bufferManager.sampleRate
             )
-            AudioServiceNotificationHelper.startForegroundCompat(this, NOTIFICATION_ID, notification)
+            if (!AudioServiceNotificationHelper.tryStartForegroundCompat(this, NOTIFICATION_ID, notification)) {
+                AudioLivePipelineHelper.releaseSilently { audioRecord?.release() }
+                audioRecord = null; AudioRecordingState.statusMessage.value = "Foreground recording blocked"; stopSelf(); return
+            }
 
             isRecording = true
             sessionTimestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -178,10 +191,7 @@ class AudioRecordingService : Service() {
                 if (!isActive || !isRecording) return@launch
 
                 AppLogger.startNewSession(applicationContext, extension = currentLogExtension)
-                AppLogger.i(
-                    "AUDIO",
-                    "Recording started ($sessionTimestamp): Archival=${targetSampleRate}Hz, Hardware=${hardwareSampleRate}Hz, Analysis=16000Hz"
-                )
+                AppLogger.i("AUDIO", "Recording started ($sessionTimestamp): Archival=${targetSampleRate}Hz, Hardware=${hardwareSampleRate}Hz, Analysis=16000Hz")
                 initializeLiveStt(currentPrefs)
 
                 synchronized(lifecycleLock) {
@@ -229,15 +239,14 @@ class AudioRecordingService : Service() {
         subtitleSequence++
 
         AppStorageManager.appendLiveSessionSrt(
-            context = applicationContext,
-            sessionTimestamp = sessionTimestamp,
-            entryIndex = subtitleSequence,
-            startMs = utteranceStartMs,
-            endMs = utteranceEndMs,
-            text = text,
-            customDir = customTranscriptionDir
+            context = applicationContext, sessionTimestamp = sessionTimestamp, entryIndex = subtitleSequence,
+            startMs = utteranceStartMs, endMs = utteranceEndMs, text = text, customDir = customTranscriptionDir
         )
         speechAccumulator.onFinal(text)
+        AudioLivePipelineHelper.publishFinalTranscriptEvent(
+            appContext = applicationContext, scope = serviceScope, segmentId = 0L,
+            text = text, timestampMs = System.currentTimeMillis()
+        )
     }
 
     private fun launchCaptureThread() {
@@ -327,15 +336,10 @@ class AudioRecordingService : Service() {
     ) {
         serviceScope.launch {
             AudioLivePipelineHelper.persistSegmentAndEnqueue(
-                appContext = applicationContext,
-                sessionTimestamp = sessionTimestamp,
-                file = file,
-                startTimeMillis = startTimeMillis,
-                endTimeMillis = endTimeMillis,
-                durationSeconds = durationSeconds,
-                overlapSeconds = overlapSeconds,
-                speechCaptured = speechCaptured,
-                customTranscriptionDir = customTranscriptionDir
+                appContext = applicationContext, sessionTimestamp = sessionTimestamp, file = file,
+                startTimeMillis = startTimeMillis, endTimeMillis = endTimeMillis,
+                durationSeconds = durationSeconds, overlapSeconds = overlapSeconds,
+                speechCaptured = speechCaptured, customTranscriptionDir = customTranscriptionDir
             )
         }
     }

@@ -53,6 +53,15 @@ object AudioServiceNotificationHelper {
             .build()
     }
 
+    fun tryStartForegroundCompat(
+        service: Service,
+        notificationId: Int,
+        notification: Notification
+    ): Boolean = runCatching {
+        startForegroundCompat(service, notificationId, notification)
+        true
+    }.getOrDefault(false)
+
     fun startForegroundCompat(
         service: Service,
         notificationId: Int,

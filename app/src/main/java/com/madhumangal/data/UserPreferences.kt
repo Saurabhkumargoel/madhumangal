@@ -75,7 +75,13 @@ data class UserPreferences(
     val autoStartOnBoot: Boolean = false,
     val lanEndpointUrl: String = "",
     val lanModelName: String = "qwen2.5:7b",
-    val llmRouteOrder: String = "LAN_PC,LOCAL_LLM,GEMINI_CLOUD"
+    val llmRouteOrder: String = "LAN_PC,LOCAL_LLM,GEMINI_CLOUD",
+    val operatingMode: String = "REPLY",
+    val isPersonalizedModeEnabled: Boolean = false,
+    val registeredReminderTriggersJson: String = "[]",
+    val conflictConfidenceFloor: Float = 0.80f,
+    val quietHoursStartHour: Int = 23,
+    val quietHoursEndHour: Int = 7
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER

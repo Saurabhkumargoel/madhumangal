@@ -21,11 +21,9 @@ class MadhumangalApplication : Application() {
     @Inject lateinit var pluginRegistry: PluginRegistry
     @Inject lateinit var eventBus: EventBus
     @Inject lateinit var credentialVault: CredentialVault
+    @Inject lateinit var preferencesRepository: PreferencesRepository
 
     val database: AppDatabase by lazy { AppDatabase.getDatabase(this) }
-    val preferencesRepository: PreferencesRepository by lazy {
-        PreferencesRepository(this, credentialVault)
-    }
     val transcriptionManager: TranscriptionManager by lazy {
         TranscriptionManager(
             this,
