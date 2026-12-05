@@ -8,7 +8,7 @@
 [![UI](https://img.shields.io/badge/UI-Jetpack_Compose_+_Material_You-4285F4.svg?style=flat&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![STT](https://img.shields.io/badge/STT-Vosk_Offline_+_Sherpa_Diarization-orange.svg?style=flat)](https://alphacephei.com/vosk/)
 [![AI](https://img.shields.io/badge/AI-LAN_PC_/_Gemini_3.5--3.8-blue.svg?style=flat&logo=google)](https://ai.google.dev/)
-[![License](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0--or--later-green.svg)](LICENSE)
 
 ---
 
@@ -105,4 +105,4 @@ Tagging `vX.Y.Z` (or running `.github/workflows/release_apk.yml`) builds and att
 
 ## 📄 License
 
-Licensed under the Apache License 2.0. See [`LICENSE`](LICENSE).
+Licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [`LICENSE`](LICENSE) and [`SUPPORT.md`](SUPPORT.md).

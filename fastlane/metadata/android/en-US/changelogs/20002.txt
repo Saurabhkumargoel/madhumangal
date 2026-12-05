@@ -1,0 +1,5 @@
+* Deterministic versioning and F-Droid reproducible build support (AGP dependency metadata disabled).
+* App-private Vosk & Sherpa model storage with atomic Zip-Slip-safe imports.
+* Unified custom storage path & SAF mirroring for logs and backups.
+* Clear STT lifecycle diagnostics and red error severity styling.
+* Long-press Share options for audio, transcript, and combined exports.

@@ -120,7 +120,8 @@ jobs:
             exit 1
           fi
           python tools/check_static_gates.py
-          echo "ALL STATIC GATES PASSED"
+          python3 tools/check_fdroid_compliance.py
+          echo "ALL STATIC & F-DROID GATES PASSED"
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon

@@ -6,12 +6,26 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+import java.io.FileInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Properties
+
+val versionProps = Properties().apply {
+    val propsFile = rootProject.file("version.properties")
+    if (propsFile.exists()) {
+        FileInputStream(propsFile).use { load(it) }
+    }
+}
+val defaultVersionCode = versionProps.getProperty("VERSION_CODE")?.trim()?.toIntOrNull()
+    ?: error("Missing or invalid VERSION_CODE in version.properties")
+val defaultVersionName = versionProps.getProperty("VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: error("Missing or invalid VERSION_NAME in version.properties")
 
 val buildTimestamp = SimpleDateFormat("yyyy.MM.dd.HHmm", Locale.US).format(Date())
 val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
+val versionCodeOverride = project.findProperty("versionCodeOverride")?.toString()?.trim()?.toIntOrNull()
 val versionNameOverride = project.findProperty("versionNameOverride")?.toString()?.takeIf { it.isNotBlank() }
 
 val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
@@ -32,8 +46,8 @@ android {
         applicationId = "com.madhumangal"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.currentTimeMillis() / 1000).toInt()
-        versionName = versionNameOverride ?: "0.0.$buildTimestamp"
+        versionCode = versionCodeOverride ?: defaultVersionCode
+        versionName = versionNameOverride ?: defaultVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -96,6 +110,10 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 dependencies {
@@ -156,7 +174,7 @@ tasks.register("exportApkToShared") {
         val versionName = android.defaultConfig.versionName ?: "unknown"
         val apkSource = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
         if (apkSource.exists()) {
-            val destFile = File(sharedDir, "Madhumangal_v${versionName}.apk")
+            val destFile = File(sharedDir, "Madhumangal_v${versionName}_${buildTimestamp}.apk")
             apkSource.copyTo(destFile, overwrite = true)
             println("✅ [EXPORT] Successfully exported APK to: ${destFile.absolutePath} (${destFile.length() / 1024} KB)")
         } else {
