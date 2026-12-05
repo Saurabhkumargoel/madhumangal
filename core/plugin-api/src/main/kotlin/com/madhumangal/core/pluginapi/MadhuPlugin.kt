@@ -16,7 +16,8 @@ enum class PluginCategory {
     TRIGGER,
     MODE_POLICY,
     PERSONALIZER,
-    VOICE_INTERRUPTER
+    VOICE_INTERRUPTER,
+    TELEMETRY
 }
 
 /** Base contract implemented by every swappable Madhumangal v2.0 capability plugin. */

@@ -10,6 +10,7 @@ import com.madhumangal.core.pluginapi.events.EventBus
 import com.madhumangal.core.pluginapi.security.CredentialVault
 import com.madhumangal.data.AppDatabase
 import com.madhumangal.data.PreferencesRepository
+import com.madhumangal.plugins.telemetry.OptInTelemetryPlugin
 import com.madhumangal.stt.TranscriptionManager
 import com.madhumangal.util.AppLogger
 import dagger.hilt.android.HiltAndroidApp
@@ -45,6 +46,20 @@ class MadhumangalApplication : Application() {
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 AppLogger.e("CRASH", "FATAL UNCAUGHT CRASH on thread '${thread.name}': ${throwable.message}", throwable)
+                val telemetry = pluginRegistry.findById(OptInTelemetryPlugin.PLUGIN_ID) as? OptInTelemetryPlugin
+                if (telemetry != null) {
+                    val runtime = Runtime.getRuntime()
+                    val freeRamMb = (runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())) / (1024L * 1024L)
+                    val freeDiskMb = filesDir.usableSpace / (1024L * 1024L)
+                    telemetry.recordCrashDiagnostic(
+                        throwable = throwable,
+                        appVersion = BuildConfig.VERSION_NAME,
+                        apiLevel = Build.VERSION.SDK_INT,
+                        cpuAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
+                        freeRamMb = freeRamMb,
+                        freeDiskMb = freeDiskMb
+                    )
+                }
             } catch (_: Exception) {}
             defaultHandler?.uncaughtException(thread, throwable)
         }

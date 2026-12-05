@@ -149,6 +149,7 @@ dependencies {
     implementation(project(":plugins:llm-router"))
     implementation(project(":plugins:mode-policies"))
     implementation(project(":plugins:personalization"))
+    implementation(project(":plugins:telemetry-optin"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
