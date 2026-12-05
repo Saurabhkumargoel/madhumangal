@@ -80,6 +80,19 @@ class SafeNotifyBuildTests(unittest.TestCase):
             rc = notify_build.main(["--dry-run", "--phase", "Phase 3", "--env-file", str(env_path)])
             self.assertEqual(0, rc)
 
+    def test_optional_title_and_message_formatting(self) -> None:
+        summary = notify_build.build_summary_text(
+            "Phase 3", "v2/autopilot", "abc1234", "100% green", "app.apk", "GREEN",
+            title="Run 10 Complete", message="Merged Phase 3 cleanly",
+        )
+        self.assertIn("Run 10 Complete (GREEN)", summary)
+        self.assertIn("Message: Merged Phase 3 cleanly", summary)
+        with tempfile.TemporaryDirectory() as tmp:
+            rc = notify_build.main([
+                "--dry-run", "--title", "Run 10", "--message", "OK", "--env-file", str(Path(tmp) / "missing.env"),
+            ])
+            self.assertEqual(0, rc)
+
 
 if __name__ == "__main__":
     unittest.main()

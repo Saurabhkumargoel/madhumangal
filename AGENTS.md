@@ -16,8 +16,14 @@ Execute every change through `.agents/skills/dev-loop/SKILL.md` without prematur
 7. **Critique** (`.agents/skills/critique-loop/SKILL.md`: Tech Lead, Product Manager, End User)
 8. **Branch Commit** (commit on valid branch; push to `origin` only after `qa-verifier` green sign-off)
 
+## Execution & Communication Rules (LOCKED)
+- **Sequential Default:** Run **1 sequential agent** in a fresh thread per slice. Do NOT spawn parallel subagents unless explicitly instructed.
+- **Caveman-Terse Replies:** Final replies `<= 10` telegraphic bullets + 1-line Tech Lead / PM / User critiques, zero pasted code or diffs.
+- **Quiet Gradle & Windows Env:** Always set `ANDROID_HOME` (`C:\Users\saura\AppData\Local\Android\Sdk` on Windows) and pass `-q --no-daemon`. Use scoped `--tests` while iterating; run full suite once at end.
+- **Robolectric Compose Rule:** Never call `Robolectric.buildActivity(MainActivity).setup()` on Compose screens with infinite animations or live Flows; keep smoke tests deterministic with `@Test(timeout = 30_000)`.
+
 ## Parallel Subagent Ownership Lock (CRITICAL)
-**Maximum 3 concurrent coding agents.** Never edit outside your assigned module paths:
+**Maximum 3 concurrent coding agents when explicitly authorized (default: 1 sequential agent).** Never edit outside your assigned module paths:
 
 | Agent | Exclusive Owned Paths |
 |---|---|

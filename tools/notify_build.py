@@ -68,15 +68,28 @@ def save_state(state_path: Path, state: dict[str, Any]) -> None:
     state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
-def build_summary_text(phase: str, branch: str, commit: str, tests: str, apk: str, status: str) -> str:
-    return (
-        f"[Madhumangal Build] {status}\n"
-        f"Phase: {phase}\n"
-        f"Branch: {branch}\n"
-        f"Commit: {commit}\n"
-        f"Tests: {tests}\n"
-        f"APK: {apk}"
-    )
+def build_summary_text(
+    phase: str,
+    branch: str,
+    commit: str,
+    tests: str,
+    apk: str,
+    status: str,
+    title: str | None = None,
+    message: str | None = None,
+) -> str:
+    header = f"{title} ({status})" if title else f"[Madhumangal Build] {status}"
+    lines = [
+        header,
+        f"Phase: {phase}",
+        f"Branch: {branch}",
+        f"Commit: {commit}",
+        f"Tests: {tests}",
+        f"APK: {apk}",
+    ]
+    if message:
+        lines.append(f"Message: {message}")
+    return "\n".join(lines)
 
 
 def send_telegram_notification(
@@ -235,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tests", default="all passed")
     parser.add_argument("--apk", default="unknown")
     parser.add_argument("--status", default="GREEN")
+    parser.add_argument("--title", default=None)
+    parser.add_argument("--message", default=None)
     parser.add_argument("--env-file", default=".shared/notify.env")
     parser.add_argument("--state-file", default=".shared/last_notify_state.json")
     parser.add_argument("--dry-run", action="store_true")
@@ -243,7 +258,10 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(Path(args.env_file))
     state_path = Path(args.state_file)
     state = load_state(state_path)
-    summary_text = build_summary_text(args.phase, args.branch, args.commit, args.tests, args.apk, args.status)
+    summary_text = build_summary_text(
+        args.phase, args.branch, args.commit, args.tests, args.apk, args.status,
+        title=args.title, message=args.message,
+    )
 
     if args.dry_run:
         print(summary_text)
@@ -271,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
         notify_google_calendar(
             client=client,
             calendar_name_or_id=cfg.get("AG_GCAL_CALENDAR_ID", DEFAULT_CALENDAR_NAME),
-            summary=f"Madhumangal {args.phase}: {args.status}",
+            summary=args.title or f"Madhumangal {args.phase}: {args.status}",
             description=summary_text,
             state=state,
         )
@@ -288,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
             user=smtp_user,
             password=smtp_pass,
             recipient=smtp_to,
-            subject=f"Madhumangal {args.phase} ({args.status})",
+            subject=f"{args.title} ({args.status})" if args.title else f"Madhumangal {args.phase} ({args.status})",
             body=summary_text,
         )
         sent_channels.append("smtp")
