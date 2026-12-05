@@ -1,0 +1,27 @@
+name: Feature Request
+description: Propose a new capability, plugin, or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case
+      description: What problem are you trying to solve or what workflow would this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed_behaviour
+    attributes:
+      label: Proposed Behaviour
+      description: Describe how the feature should work from the user's perspective
+    validations:
+      required: true
+  - type: textarea
+    id: privacy_impact
+    attributes:
+      label: Privacy & Offline Impact
+      description: Should this work 100% offline, require new permissions, or use optional network/BYOK?
+      placeholder: "100% offline, no new permissions required."
+    validations:
+      required: true

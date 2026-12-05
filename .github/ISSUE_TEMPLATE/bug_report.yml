@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a crash, transcription/audio failure, or data issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: app_version
+    attributes:
+      label: App Version
+      description: Version shown in Settings (e.g., 0.1.0-alpha.1)
+      placeholder: "0.1.0-alpha.1"
+    validations:
+      required: true
+  - type: input
+    id: android_device
+    attributes:
+      label: Android Version & Device
+      description: Device model and Android OS version
+      placeholder: "Pixel 7 / Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: What happened, what you expected, and how to reproduce it
+      placeholder: |
+        1. Switch mode to ...
+        2. Tap ...
+        3. App crashed / failed to ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (Optional)
+      description: Paste exported log lines from the Logs tab (please redact any personal details)
+      render: text
+    validations:
+      required: false

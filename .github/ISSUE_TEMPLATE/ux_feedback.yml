@@ -1,0 +1,26 @@
+name: UX Feedback
+description: Share UI friction, confusing controls, or accessibility issues
+title: "[UX]: "
+labels: ["ux"]
+body:
+  - type: dropdown
+    id: screen_tab
+    attributes:
+      label: Screen / Tab
+      options:
+        - Home / Voice Orb
+        - Recordings
+        - Transcripts
+        - Logs
+        - Settings
+        - Onboarding / Setup
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: friction_point
+    attributes:
+      label: Friction Point
+      description: What felt confusing, slow, hard to tap, or visually cluttered—and what would feel natural?
+    validations:
+      required: true

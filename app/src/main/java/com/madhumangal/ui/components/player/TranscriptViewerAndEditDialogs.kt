@@ -67,11 +67,15 @@ internal fun TranscriptFileViewerDialog(
         AppStorageManager.getLatestSubtitleFile(context, fileName)
     }
 
-    val mdContent = remember(latestMdFile, transcription.text) {
+    val activeTranscriptionsDir = remember(context) {
+        runCatching { AppStorageManager.getTranscriptionsDirectory(context).absolutePath }
+            .getOrElse { "App Storage / transcriptions" }
+    }
+    val mdContent = remember(latestMdFile, transcription.text, activeTranscriptionsDir) {
         if (latestMdFile != null && latestMdFile.exists()) {
             latestMdFile.readText()
         } else {
-            "Transcription file (.md):\nDownload/App data/poc/yesboss/transcriptions/transcription_${fileName.substringBeforeLast(".")}.md\n\nTranscript Content:\n${transcription.text}"
+            "Transcription file (.md):\n$activeTranscriptionsDir/transcription_${fileName.substringBeforeLast(".")}.md\n\nTranscript Content:\n${transcription.text}"
         }
     }
 
@@ -148,7 +152,7 @@ internal fun TranscriptFileViewerDialog(
                 }
 
                 Text(
-                    text = "File Path: ${currentActiveFile?.absolutePath ?: "Download/App data/poc/yesboss/transcriptions/"}",
+                    text = "File Path: ${currentActiveFile?.absolutePath ?: activeTranscriptionsDir}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )

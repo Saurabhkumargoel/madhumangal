@@ -279,7 +279,7 @@ def build_release_notes(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Generate Madhumangal APK SHA-256 checksums and release notes.")
-    parser.add_argument("--tag", required=True, help="Release tag (e.g., v2.0.0)")
+    parser.add_argument("--tag", required=True, help="Release tag (e.g., v0.1.0-alpha.1)")
     parser.add_argument("--apk-dir", required=True, type=Path, help="Directory containing built .apk files")
     parser.add_argument("--out-notes", required=True, type=Path, help="Output Markdown path for RELEASE_NOTES.md")
     parser.add_argument("--out-checksums", required=True, type=Path, help="Output path for SHA256SUMS.txt")
