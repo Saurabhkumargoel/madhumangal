@@ -10,17 +10,17 @@ if str(TOOLS_DIR) not in sys.path:
 import check_fdroid_compliance as cfc  # noqa: E402
 
 
-def _create_valid_repo(root: Path, version_code: str = "20002") -> None:
+def _create_valid_repo(root: Path, version_code: str = "101") -> None:
     (root / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE Version 3\n", encoding="utf-8")
     (root / "version.properties").write_text(
-        f"VERSION_CODE={version_code}\nVERSION_NAME=2.0.0-alpha.2\n",
+        f"VERSION_CODE={version_code}\nVERSION_NAME=0.1.0-alpha.1\n",
         encoding="utf-8",
     )
     (root / "app").mkdir(parents=True, exist_ok=True)
     (root / "app" / "build.gradle.kts").write_text(
         "android {\n"
         "    defaultConfig {\n"
-        "        versionCode = 20002\n"
+        "        versionCode = 101\n"
         "    }\n"
         "    dependenciesInfo {\n"
         "        includeInApk = false\n"
@@ -82,6 +82,15 @@ class FdroidComplianceTests(unittest.TestCase):
             short_path.write_text("x" * 81 + "\n", encoding="utf-8")
             failures = cfc.check_fdroid_compliance(root)
             self.assertTrue(any("exceeds 80 chars" in f for f in failures))
+
+    def test_rejects_changelog_over_500_chars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_valid_repo(root)
+            changelog = root / "fastlane" / "metadata" / "android" / "en-US" / "changelogs" / "101.txt"
+            changelog.write_text("x" * 501 + "\n", encoding="utf-8")
+            failures = cfc.check_fdroid_compliance(root)
+            self.assertTrue(any("exceeds 500 chars" in f for f in failures))
 
     def test_repository_is_fdroid_compliant(self) -> None:
         repo_root = TOOLS_DIR.parent
