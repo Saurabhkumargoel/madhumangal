@@ -107,23 +107,15 @@ class InvertedPairingServer(
 
     fun approveQrPayload(payload: QrPairPayload, whitelist: Boolean): QrApprovalResult {
         val expectedHash = InvertedPairingProtocol.sha256Hex(payload.sec)
-        val existingApproved = synchronized(lock) {
-            knocksMap.values.firstOrNull {
-                it.pcId == payload.id &&
-                    it.secHash.equals(expectedHash, ignoreCase = true) &&
-                    (it.status == KnockStatus.APPROVED || it.status == KnockStatus.CLAIMED)
+        val matched: KnockEntry?
+        synchronized(lock) {
+            val matching = knocksMap.values.filter {
+                it.pcId == payload.id && it.secHash.equals(expectedHash, ignoreCase = true)
             }
-        }
-        if (existingApproved != null) {
-            return QrApprovalResult.Approved(existingApproved.pcId, existingApproved.pcName)
-        }
-        val matched = synchronized(lock) {
-            knocksMap.values.firstOrNull {
-                it.pcId == payload.id &&
-                    it.secHash.equals(expectedHash, ignoreCase = true) &&
-                    it.status == KnockStatus.PENDING &&
-                    !it.approvalInFlight
-            }?.also { it.approvalInFlight = true }
+            matching.firstOrNull { it.status == KnockStatus.APPROVED || it.status == KnockStatus.CLAIMED }
+                ?.let { return QrApprovalResult.Approved(it.pcId, it.pcName) }
+            matched = matching.firstOrNull { it.status == KnockStatus.PENDING && !it.approvalInFlight }
+                ?.also { it.approvalInFlight = true }
         }
         if (matched == null) {
             pendingQrScan = PendingQrScan(payload, whitelist, System.currentTimeMillis() + 30_000L)
@@ -255,12 +247,9 @@ class InvertedPairingServer(
         }
         if (isPcWhitelisted(entry.pcId)) {
             val shouldApprove = synchronized(lock) {
-                if (entry.status == KnockStatus.APPROVED || entry.status == KnockStatus.CLAIMED || entry.approvalInFlight) {
-                    false
-                } else {
-                    entry.approvalInFlight = true
-                    true
-                }
+                val busy = entry.status == KnockStatus.APPROVED || entry.status == KnockStatus.CLAIMED || entry.approvalInFlight
+                if (!busy) entry.approvalInFlight = true
+                !busy
             }
             if (shouldApprove) issueTokenAndApprove(entry, matchedKey, whitelist = true)
             return 200 to buildJsonObject { put("ok", true); put("status", "approved") }.toString()
@@ -326,7 +315,5 @@ class InvertedPairingServer(
         }
     }
 
-    companion object {
-        const val MAX_CODE_ATTEMPTS = 3
-    }
+    companion object { const val MAX_CODE_ATTEMPTS = 3 }
 }
