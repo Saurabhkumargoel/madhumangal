@@ -10,6 +10,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.audio.AudioRecordingState
+import com.madhumangal.core.audio.LiveTranscriptBus
+import com.madhumangal.core.audio.LiveTranscriptState
 import com.madhumangal.core.database.PendingLlmJob
 import com.madhumangal.core.database.SpeakerProfile
 import com.madhumangal.core.kernel.PluginHealthEntry
@@ -70,6 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isSpeechDetected: StateFlow<Boolean> = AudioRecordingState.isSpeechDetected
     val statusMessage: StateFlow<String> = AudioRecordingState.statusMessage
     val liveSttError: StateFlow<String?> = AudioRecordingState.liveSttError
+    val liveTranscriptState: StateFlow<LiveTranscriptState> = LiveTranscriptBus.state
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()

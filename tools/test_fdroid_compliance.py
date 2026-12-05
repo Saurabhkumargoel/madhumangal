@@ -11,7 +11,13 @@ import check_fdroid_compliance as cfc  # noqa: E402
 
 
 def _create_valid_repo(root: Path, version_code: str = "101") -> None:
-    (root / "LICENSE").write_text("GNU GENERAL PUBLIC LICENSE Version 3\n", encoding="utf-8")
+    (root / "LICENSE").write_text("GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007\n", encoding="utf-8")
+    (root / "COMMERCIAL_LICENSE.md").write_text(
+        "# Dual Licensing\nOpen source under AGPL-3.0-or-later; commercial license available.\n",
+        encoding="utf-8",
+    )
+    (root / "fdroid").mkdir(parents=True, exist_ok=True)
+    (root / "fdroid" / "com.madhumangal.yml").write_text("License: AGPL-3.0-or-later\n", encoding="utf-8")
     (root / "version.properties").write_text(
         f"VERSION_CODE={version_code}\nVERSION_NAME=0.1.0-alpha.1\n",
         encoding="utf-8",
@@ -91,6 +97,18 @@ class FdroidComplianceTests(unittest.TestCase):
             changelog.write_text("x" * 501 + "\n", encoding="utf-8")
             failures = cfc.check_fdroid_compliance(root)
             self.assertTrue(any("exceeds 500 chars" in f for f in failures))
+
+    def test_detects_missing_commercial_or_non_agpl_license(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _create_valid_repo(root)
+            (root / "LICENSE").write_text("Apache License 2.0\n", encoding="utf-8")
+            (root / "COMMERCIAL_LICENSE.md").unlink()
+            (root / "fdroid" / "com.madhumangal.yml").write_text("License: GPL-3.0-or-later\n", encoding="utf-8")
+            failures = cfc.check_fdroid_compliance(root)
+            self.assertTrue(any("AGPL" in f for f in failures))
+            self.assertTrue(any("COMMERCIAL_LICENSE.md" in f for f in failures))
+            self.assertTrue(any("com.madhumangal.yml" in f for f in failures))
 
     def test_repository_is_fdroid_compliant(self) -> None:
         repo_root = TOOLS_DIR.parent

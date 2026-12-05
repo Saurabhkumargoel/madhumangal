@@ -1,6 +1,6 @@
 # F-Droid Publishing & Reproducible Build Guide
 
-Madhumangal (`com.madhumangal`) is prepared for F-Droid reproducible builds under `GPL-3.0-or-later`.
+Madhumangal (`com.madhumangal`) is prepared for F-Droid reproducible builds under `AGPL-3.0-or-later` (with optional [`COMMERCIAL_LICENSE.md`](../COMMERCIAL_LICENSE.md) for proprietary/non-AGPL commercial deployments).
 
 ## Versioning Policy (Pre-Launch `0.x` Lock)
 - **Stay on `0.x` until F-Droid Launch:** All pre-launch builds MUST keep `VERSION_NAME` on `0.x.y` and `VERSION_CODE < 10000` (starting at `0.1.0-alpha.1` / `VERSION_CODE=101`) until the user explicitly requests publishing `1.0.0` to F-Droid. Do NOT bump to `1.0` or `2.0` automatically.

@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.madhumangal.audio.AudioRecordingState
+import com.madhumangal.core.audio.LiveTranscriptBus
 import com.madhumangal.plugins.stt.android.AndroidSpeechSttPlugin
 import com.madhumangal.util.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,7 +149,11 @@ class LiveSpeechRecognizer(
                     }
 
                     override fun onRmsChanged(rmsdB: Float) {
-                        if (rmsdB > 1.5f) {
+                        if (!AudioRecordingState.isAudioRecordCapturing.value) {
+                            AudioRecordingState.currentAmplitude.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                            AudioRecordingState.currentDb.value = (-45 + (rmsdB * 3f).toInt()).coerceIn(-60, 0)
+                            AudioRecordingState.isSpeechDetected.value = rmsdB > 1.5f
+                        } else if (rmsdB > 1.5f) {
                             AudioRecordingState.isSpeechDetected.value = true
                         }
                     }
@@ -169,14 +174,14 @@ class LiveSpeechRecognizer(
                         if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                             AppLogger.d("STT", "LiveSpeechRecognizer onError($error): $errorName")
                         } else if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                            val micHeld = AudioRecordingState.isRunning.value
+                            val micHeld = AudioRecordingState.isAudioRecordCapturing.value
                             val fullReason = if (micHeld) "$errorName — microphone held by AudioRecord on Android 14" else errorName
                             AppLogger.e("STT", "LiveSpeechRecognizer onError($error): $fullReason")
-                            AudioRecordingState.liveSttError.value = "Google Speech $codeName: $detail"
+                            LiveTranscriptBus.onError("Google Speech $codeName: $detail")
                             AudioRecordingState.statusMessage.value = "ERROR: Google Speech $codeName"
                         } else {
                             AppLogger.e("STT", "LiveSpeechRecognizer onError($error): $errorName")
-                            AudioRecordingState.liveSttError.value = "Google Speech error ($codeName): $detail"
+                            LiveTranscriptBus.onError("Google Speech error ($codeName): $detail")
                         }
 
                         if (!isListening) return
@@ -290,9 +295,8 @@ class LiveSpeechRecognizer(
                         val text = matches?.firstOrNull()?.trim() ?: ""
                         AppLogger.i("STT", "LiveSpeechRecognizer onResults: finalLength=${text.length}, lang=$languageCode")
                         if (text.isNotBlank()) {
-                            AudioRecordingState.liveSttError.value = null
+                            LiveTranscriptBus.onFinal(text)
                             _liveTranscript.value = text
-                            AudioRecordingState.liveTranscript.value = text
                             onFinalResult(text)
                         }
                         if (isListening) {
@@ -314,9 +318,8 @@ class LiveSpeechRecognizer(
                         val words = if (partial.isBlank()) 0 else partial.split(Regex("\\s+")).count { it.isNotBlank() }
                         AppLogger.d("STT", "LiveSpeechRecognizer onPartialResults: words=$words, chars=${partial.length}")
                         if (partial.isNotBlank()) {
-                            AudioRecordingState.liveSttError.value = null
+                            LiveTranscriptBus.onPartial(partial)
                             _liveTranscript.value = partial
-                            AudioRecordingState.liveTranscript.value = partial
                             onPartialResult?.invoke(partial)
                         }
                     }

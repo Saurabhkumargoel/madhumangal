@@ -13,6 +13,7 @@ import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DiagnosticLogBridge
+import com.madhumangal.core.audio.LiveTranscriptBus
 import com.madhumangal.core.pluginapi.PluginCategory
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
@@ -80,7 +81,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             val msg = "SpeechRecognizer service unavailable on device"
             DiagnosticLogBridge.e(TAG, msg)
-            AudioRecordingState.liveSttError.value = msg
+            LiveTranscriptBus.onError(msg)
             close(IllegalStateException(msg))
             return@callbackFlow
         }
@@ -127,21 +128,30 @@ class AndroidSpeechSttPlugin @Inject constructor(
 
             override fun onBeginningOfSpeech() {
                 utteranceStartOffsetMs = (System.currentTimeMillis() - sessionStartMs).coerceAtLeast(0L)
+                AudioRecordingState.isSpeechDetected.value = true
                 DiagnosticLogBridge.i(TAG, "onBeginningOfSpeech (offsetMs=$utteranceStartOffsetMs, lang=$activeLanguage)")
             }
 
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) {
+                if (!AudioRecordingState.isAudioRecordCapturing.value) {
+                    AudioRecordingState.currentAmplitude.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    AudioRecordingState.currentDb.value = (-45 + (rmsdB * 3f).toInt()).coerceIn(-60, 0)
+                    AudioRecordingState.isSpeechDetected.value = rmsdB > 1.5f
+                }
+            }
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
+                AudioRecordingState.isSpeechDetected.value = false
                 DiagnosticLogBridge.d(TAG, "onEndOfSpeech (lang=$activeLanguage)")
             }
 
             override fun onError(error: Int) {
                 if (!active.get()) return
+                AudioRecordingState.isSpeechDetected.value = false
                 val (codeName, detail) = mapErrorCodeToName(error)
-                val audioRecordActive = AudioRecordingState.isRunning.value
+                val audioRecordActive = AudioRecordingState.isAudioRecordCapturing.value
 
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
@@ -152,7 +162,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                         val msg = "onError($error): $codeName — $detail"
                         DiagnosticLogBridge.e(TAG, msg)
-                        AudioRecordingState.liveSttError.value = "ERROR: $codeName ($detail)"
+                        LiveTranscriptBus.onError("ERROR: $codeName ($detail)")
                         AudioRecordingState.statusMessage.value = "ERROR: Missing Permission"
                         active.set(false)
                         close(SecurityException(msg))
@@ -166,7 +176,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                             DiagnosticLogBridge.w(TAG, "Falling back Google Speech language to $activeLanguage")
                             restartListening(delayMs = 300L, recreate = true)
                         } else {
-                            AudioRecordingState.liveSttError.value = "Google Speech error ($codeName): $detail"
+                            LiveTranscriptBus.onError("Google Speech error ($codeName): $detail")
                             restartListening(delayMs = 4000L, recreate = true)
                         }
                     }
@@ -178,7 +188,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                             "$detail (hits=$hits)"
                         }
                         DiagnosticLogBridge.e(TAG, "onError($error): $codeName — $contentionHint")
-                        AudioRecordingState.liveSttError.value = "Google Speech $codeName: $contentionHint"
+                        LiveTranscriptBus.onError("Google Speech $codeName: $contentionHint")
                         AudioRecordingState.statusMessage.value = "ERROR: Google Speech $codeName"
                         if (hits >= MAX_MIC_CONTENTION_RETRIES && audioRecordActive) {
                             DiagnosticLogBridge.e(
@@ -196,7 +206,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                     SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
                     SpeechRecognizerErrorMapper.ERROR_SERVER_DISCONNECTED -> {
                         DiagnosticLogBridge.w(TAG, "onError($error): $codeName — $detail")
-                        AudioRecordingState.liveSttError.value = "Google Speech network issue ($codeName)"
+                        LiveTranscriptBus.onError("Google Speech network issue ($codeName)")
                         restartListening(delayMs = 3000L, recreate = false)
                     }
                     SpeechRecognizer.ERROR_CLIENT -> {
@@ -205,7 +215,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                     }
                     else -> {
                         DiagnosticLogBridge.e(TAG, "onError($error): $codeName — $detail")
-                        AudioRecordingState.liveSttError.value = "Google Speech error ($codeName): $detail"
+                        LiveTranscriptBus.onError("Google Speech error ($codeName): $detail")
                         restartListening(delayMs = 500L, recreate = false)
                     }
                 }
@@ -225,7 +235,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                     "onResults: finalLength=${text.length}, matches=${matches?.size ?: 0}, confidence=$confidence, lang=$activeLanguage"
                 )
                 if (text.isNotBlank()) {
-                    AudioRecordingState.liveSttError.value = null
+                    LiveTranscriptBus.onFinal(text)
                     trySend(
                         TranscriptChunk(
                             text = text,
@@ -253,7 +263,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                     "onPartialResults: words=$wordCount, chars=${partial.length}, lang=$activeLanguage"
                 )
                 if (partial.isNotBlank()) {
-                    AudioRecordingState.liveSttError.value = null
+                    LiveTranscriptBus.onPartial(partial)
                     val nowOffsetMs = (System.currentTimeMillis() - sessionStartMs)
                         .coerceAtLeast(utteranceStartOffsetMs + 1L)
                     trySend(
@@ -283,7 +293,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
                 instance.startListening(buildRecognizerIntent(activeLanguage))
             } catch (t: Throwable) {
                 DiagnosticLogBridge.e(TAG, "Failed creating/starting SpeechRecognizer: ${t.message}", t)
-                AudioRecordingState.liveSttError.value = "Failed starting Google Speech: ${t.message}"
+                LiveTranscriptBus.onError("Failed starting Google Speech: ${t.message}")
                 active.set(false)
                 close(t)
             }

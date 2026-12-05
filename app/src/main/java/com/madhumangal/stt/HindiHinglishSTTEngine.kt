@@ -2,6 +2,8 @@ package com.madhumangal.stt
 
 import android.content.Context
 import com.madhumangal.ai.GeminiApiService
+import com.madhumangal.core.audio.SttFallbackDecision
+import com.madhumangal.core.audio.SttFallbackPolicy
 import com.madhumangal.data.PreferencesRepository
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.util.AppLogger
@@ -126,7 +128,16 @@ class HindiHinglishSTTEngine(
 
         AppLogger.e("STT_ENGINE", "Offline transcription unavailable: duration=${String.format(Locale.US, "%.1f", durationSec)}s, RMS=${rms.toInt()}, model=$modelName")
 
-        val errMsg = "Offline Vosk model not installed for $modelName — tap to download in Settings"
+        val fallback = SttFallbackPolicy.resolve(
+            selectedSttModel = model,
+            hasAudioFile = true,
+            isVoskInstalled = false
+        )
+        val errMsg = when (fallback) {
+            is SttFallbackDecision.GoogleNoMatch -> fallback.diagnosticMessage
+            is SttFallbackDecision.MissingOfflineModel -> fallback.diagnosticMessage
+            else -> "Offline Vosk model not installed for $modelName — tap to download in Settings"
+        }
         Result.failure(IllegalStateException(errMsg))
     }
 

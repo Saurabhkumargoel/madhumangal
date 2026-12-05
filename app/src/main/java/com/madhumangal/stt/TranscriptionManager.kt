@@ -3,6 +3,9 @@ package com.madhumangal.stt
 import android.content.Context
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.ai.TinyAiProcessor
+import com.madhumangal.audio.AudioRecordingState
+import com.madhumangal.core.audio.SttFallbackDecision
+import com.madhumangal.core.audio.SttFallbackPolicy
 import com.madhumangal.core.database.SpeakerProfile
 import com.madhumangal.core.database.SpeakerProfileDao
 import com.madhumangal.core.database.TranscriptUtterance
@@ -21,6 +24,7 @@ import com.madhumangal.data.SttCapability
 import com.madhumangal.data.Transcription
 import com.madhumangal.data.TranscriptionDao
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,32 +75,53 @@ class TranscriptionManager(
         var failureReason: String? = null
         val textToUse = if (!liveTranscript.isNullOrBlank()) {
             liveTranscript
-        } else if (audioFile.exists() && audioFile.length() > 44) {
-            val pluginDecoded = decodeViaPluginRegistry(audioFile, prefs)
-            if (pluginDecoded != null) {
-                pluginDecoded
-            } else {
-                // Live speech was empty or disconnected; automatically decode the recorded audio chunk
-                val targetModel = if (UserPreferences.getModelCapability(prefs.selectedSttModel) == SttCapability.LIVE_ONLY) {
-                    UserPreferences.STT_MODEL_VOSK_HINDI
-                } else {
-                    prefs.selectedSttModel
-                }
-                com.madhumangal.util.AppLogger.i("TRANSCRIPTION", "Live speech stream was blank; decoding ${audioFile.name} with offline model ($targetModel)...")
-                val res = sttEngine.transcribeAudioFile(audioFile, targetModel)
-                val decoded = res.getOrNull()
-                if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
-                    decoded
-                } else {
-                    failureReason = res.exceptionOrNull()?.message
-                        ?: com.madhumangal.audio.AudioRecordingState.liveSttError.value
-                        ?: "Offline Vosk model not installed — tap to download"
+        } else {
+            val hasAudioFile = audioFile.exists() && audioFile.length() > 44
+            val isVoskInstalled = LiveSessionPersistenceHelper.isAnyVoskInstalled(context, prefs.selectedSttModel)
+            when (val decision = SttFallbackPolicy.resolve(
+                selectedSttModel = prefs.selectedSttModel,
+                hasAudioFile = hasAudioFile,
+                isVoskInstalled = isVoskInstalled,
+                activeGoogleError = AudioRecordingState.liveSttError.value
+            )) {
+                is SttFallbackDecision.GoogleNoMatch -> {
+                    failureReason = decision.diagnosticMessage
                     "[ERROR] $failureReason"
                 }
+                is SttFallbackDecision.MissingOfflineModel -> {
+                    failureReason = decision.diagnosticMessage
+                    "[ERROR] $failureReason"
+                }
+                is SttFallbackDecision.UseOfflineVoskFallback,
+                is SttFallbackDecision.DecodeWithSelectedEngine -> {
+                    if (!hasAudioFile) {
+                        failureReason = "Audio file missing or empty (${audioFile.name})"
+                        "[ERROR] $failureReason"
+                    } else {
+                        val pluginDecoded = decodeViaPluginRegistry(audioFile, prefs)
+                        if (pluginDecoded != null) {
+                            pluginDecoded
+                        } else {
+                            val targetModel = if (decision is SttFallbackDecision.UseOfflineVoskFallback) {
+                                LiveSessionPersistenceHelper.resolveInstalledVoskModelId(context)
+                            } else {
+                                prefs.selectedSttModel
+                            }
+                            AppLogger.i("TRANSCRIPTION", "Decoding ${audioFile.name} with offline model ($targetModel)...")
+                            val res = sttEngine.transcribeAudioFile(audioFile, targetModel)
+                            val decoded = res.getOrNull()
+                            if (!decoded.isNullOrBlank() && !decoded.startsWith("[Offline model not ready")) {
+                                decoded
+                            } else {
+                                failureReason = res.exceptionOrNull()?.message
+                                    ?: AudioRecordingState.liveSttError.value
+                                    ?: SttFallbackPolicy.DEFAULT_VOSK_MISSING_MESSAGE
+                                "[ERROR] $failureReason"
+                            }
+                        }
+                    }
+                }
             }
-        } else {
-            failureReason = "Audio file missing or empty (${audioFile.name})"
-            "[ERROR] $failureReason"
         }
 
         if (failureReason != null) {
@@ -241,6 +266,52 @@ class TranscriptionManager(
         speakerProfileDao?.let { return it }
         val app = context.applicationContext as? MadhumangalApplication ?: return null
         return runCatching { app.database.speakerProfileDao() }.getOrNull()
+    }
+
+    suspend fun checkpointLiveSession(
+        sessionId: String,
+        sessionTimestamp: String,
+        startTimeMillis: Long,
+        endTimeMillis: Long,
+        text: String,
+        existingSegmentId: Long? = null
+    ): Long? = LiveSessionPersistenceHelper.checkpointLiveSession(
+        audioSegmentDao = audioSegmentDao,
+        transcriptionDao = transcriptionDao,
+        sessionId = sessionId,
+        sessionTimestamp = sessionTimestamp,
+        startTimeMillis = startTimeMillis,
+        endTimeMillis = endTimeMillis,
+        text = text,
+        existingSegmentId = existingSegmentId
+    )
+
+    fun persistLiveOnlySession(
+        sessionId: String,
+        sessionTimestamp: String,
+        startTimeMillis: Long,
+        endTimeMillis: Long,
+        liveTranscript: String,
+        selectedSttModel: String,
+        activeGoogleError: String?,
+        existingSegmentId: Long? = null
+    ) {
+        scope.launch {
+            LiveSessionPersistenceHelper.persistFinalLiveSession(
+                context = context,
+                audioSegmentDao = audioSegmentDao,
+                transcriptionDao = transcriptionDao,
+                sessionId = sessionId,
+                sessionTimestamp = sessionTimestamp,
+                startTimeMillis = startTimeMillis,
+                endTimeMillis = endTimeMillis,
+                liveTranscript = liveTranscript,
+                selectedSttModel = selectedSttModel,
+                activeGoogleError = activeGoogleError,
+                existingSegmentId = existingSegmentId,
+                processSegment = { segId, cleanText -> processSegment(segId, cleanText) }
+            )
+        }
     }
 
     internal suspend fun processSegmentForTest(segmentId: Long, liveTranscript: String? = null) {
