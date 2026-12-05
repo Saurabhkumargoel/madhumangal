@@ -83,7 +83,12 @@ data class UserPreferences(
     val conflictConfidenceFloor: Float = 0.80f,
     val quietHoursStartHour: Int = 23,
     val quietHoursEndHour: Int = 7,
-    val disabledPluginIds: Set<String> = emptySet()
+    val disabledPluginIds: Set<String> = emptySet(),
+    val ideaCaptureMode: String = IDEA_CAPTURE_EXPLICIT,
+    val ideaStartingEngine: String = IDEA_ENGINE_ANTIGRAVITY,
+    val ideaTargetFolder: String = IDEA_FOLDER_IDEAS,
+    val ideaCreationGate: String = IDEA_GATE_CONFIRM,
+    val ideaGitPrivacy: String = IDEA_GIT_LOCAL_ONLY
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER
@@ -113,6 +118,24 @@ data class UserPreferences(
         const val CALENDAR_APP_GOOGLE = "GOOGLE_CALENDAR"
         const val CALENDAR_APP_SAMSUNG = "SAMSUNG_CALENDAR"
         const val CALENDAR_APP_DEFAULT = "SYSTEM_DEFAULT"
+
+        const val IDEA_CAPTURE_OFF = "OFF"
+        const val IDEA_CAPTURE_EXPLICIT = "EXPLICIT_VOICE_ONLY"
+        const val IDEA_CAPTURE_PASSIVE = "PASSIVE_AND_EXPLICIT"
+
+        const val IDEA_ENGINE_ANTIGRAVITY = "ANTIGRAVITY_LAN"
+        const val IDEA_ENGINE_LOCAL_LLM = "LOCAL_PC_LLM"
+        const val IDEA_ENGINE_DRAFT_ONLY = "DRAFT_ONLY"
+
+        const val IDEA_FOLDER_IDEAS = "madhu/ideas/"
+        const val IDEA_FOLDER_PROMOTED = "madhu/"
+
+        const val IDEA_GATE_CONFIRM = "CONFIRM_FIRST"
+        const val IDEA_GATE_SCAFFOLD = "SCAFFOLD_ONLY"
+        const val IDEA_GATE_AUTOPILOT = "FULL_AUTOPILOT"
+
+        const val IDEA_GIT_LOCAL_ONLY = "LOCAL_GIT_ONLY"
+        const val IDEA_GIT_PRIVATE_GITHUB = "PRIVATE_GITHUB_REPO"
 
         val DEFAULT_SMART_VISIBLE_SETTINGS: Set<String> = setOf(
             "sec_general",

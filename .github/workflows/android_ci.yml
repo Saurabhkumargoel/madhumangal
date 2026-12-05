@@ -54,8 +54,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run Gradle core unit tests and build Core Debug APK
-        run: ./gradlew testCoreDebugUnitTest :core:kernel:test assembleCoreDebug --no-daemon
+      - name: Run Gradle core unit tests and build Core + Shizuku Debug APKs
+        run: ./gradlew testCoreDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest assembleCoreDebug :shizuku-addon:assembleDebug --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -122,7 +122,7 @@ jobs:
           python3 tools/check_fdroid_compliance.py
           echo "ALL STATIC & F-DROID GATES PASSED"
 
-      - name: Verify exported Core debug APK
+      - name: Verify exported Core debug APK and Shizuku companion APK
         shell: bash
         run: |
           set -euo pipefail
@@ -130,6 +130,10 @@ jobs:
           test -n "$LATEST_APK"
           test -s "$LATEST_APK"
           ls -lh "$LATEST_APK"
+          SHIZUKU_APK="$(find shizuku-addon/build/outputs/apk/debug -maxdepth 2 -type f -name "*.apk" | head -n 1 || true)"
+          test -n "$SHIZUKU_APK"
+          test -s "$SHIZUKU_APK"
+          ls -lh "$SHIZUKU_APK"
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

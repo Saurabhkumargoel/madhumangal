@@ -19,6 +19,7 @@ dependencyResolutionManagement {
 rootProject.name = "Madhumangal"
 include(
     ":app",
+    ":shizuku-addon",
     ":core:plugin-api",
     ":core:kernel",
     ":core:audio",
@@ -30,6 +31,7 @@ include(
     ":plugins:voice-interrupter",
     ":plugins:action-calendar",
     ":plugins:action-alarm",
+    ":plugins:action-bot-bridge",
     ":plugins:trigger-geofence",
     ":plugins:llm-gemini",
     ":plugins:llm-lan-spooler",

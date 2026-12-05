@@ -159,6 +159,11 @@ internal class MainViewModelPrefsDelegate(
     fun updateMediaViewMode(mode: String) = launchPref { prefsRepo.updateMediaViewMode(mode) }
     fun updateOperatingMode(modeName: String) = launchPref { prefsRepo.updateOperatingMode(modeName) }
     fun updatePersonalizedModeEnabled(enabled: Boolean) = launchPref { prefsRepo.updatePersonalizedModeEnabled(enabled) }
+    fun updateIdeaCaptureMode(mode: String) = launchPref { prefsRepo.updateIdeaCaptureMode(mode) }
+    fun updateIdeaStartingEngine(engine: String) = launchPref { prefsRepo.updateIdeaStartingEngine(engine) }
+    fun updateIdeaTargetFolder(folder: String) = launchPref { prefsRepo.updateIdeaTargetFolder(folder) }
+    fun updateIdeaCreationGate(gate: String) = launchPref { prefsRepo.updateIdeaCreationGate(gate) }
+    fun updateIdeaGitPrivacy(privacy: String) = launchPref { prefsRepo.updateIdeaGitPrivacy(privacy) }
     fun updateAutoStartOnBoot(enabled: Boolean) = launchPref { prefsRepo.updateAutoStartOnBoot(enabled) }
     fun updateLanEndpointUrl(url: String) = launchPref { prefsRepo.updateLanEndpointUrl(url) }
     fun updateLanModelName(model: String) = launchPref { prefsRepo.updateLanModelName(model) }

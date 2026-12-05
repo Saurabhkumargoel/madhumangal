@@ -109,6 +109,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isFlushingLanJobs: StateFlow<Boolean> = pluginDelegate.isFlushingLanJobs
     val telemetryConsentState: StateFlow<TelemetryConsentState> = pluginDelegate.telemetryConsentState
     val telemetryEventCount: StateFlow<Int> = pluginDelegate.telemetryEventCount
+    val botBridgeStatus: StateFlow<String> = pluginDelegate.botBridgeStatus
+    val learnedBotCommandCount: StateFlow<Int> = pluginDelegate.learnedBotCommandCount
 
     var isSettingsGeneralExpanded by mutableStateOf(true)
     var isSettingsStorageExpanded by mutableStateOf(true)
@@ -211,6 +213,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pluginDelegate.recordTelemetryUxCount("mode_switch", modeName)
     }
     fun updatePersonalizedModeEnabled(enabled: Boolean) = prefsDelegate.updatePersonalizedModeEnabled(enabled)
+    fun updateIdeaCaptureMode(mode: String) = prefsDelegate.updateIdeaCaptureMode(mode)
+    fun updateIdeaStartingEngine(engine: String) = prefsDelegate.updateIdeaStartingEngine(engine)
+    fun updateIdeaTargetFolder(folder: String) = prefsDelegate.updateIdeaTargetFolder(folder)
+    fun updateIdeaCreationGate(gate: String) = prefsDelegate.updateIdeaCreationGate(gate)
+    fun updateIdeaGitPrivacy(privacy: String) = prefsDelegate.updateIdeaGitPrivacy(privacy)
+    fun refreshBotBridgeStatus() = pluginDelegate.refreshBotBridgeStatus()
+    fun syncBotCommands(onComplete: (Boolean, String) -> Unit = { _, _ -> }) = pluginDelegate.syncBotCommands(onComplete)
     fun updateAutoStartOnBoot(enabled: Boolean) = prefsDelegate.updateAutoStartOnBoot(enabled)
     fun updateLanEndpointUrl(url: String) = prefsDelegate.updateLanEndpointUrl(url)
     fun updateLanModelName(model: String) = prefsDelegate.updateLanModelName(model)

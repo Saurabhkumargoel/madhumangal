@@ -30,7 +30,15 @@ class PreferencesRepository(
     val userPreferencesFlow: Flow<UserPreferences> = combine(
         context.dataStore.data
             .onStart { ensureSecretsLoaded() }
-            .onEach { migrateLegacyDataStoreEntries(it) },
+            .onEach { prefs ->
+                migrateLegacyPreferencesAndSecrets(
+                    dataStore = context.dataStore,
+                    preferences = prefs,
+                    vault = credentialVault,
+                    currentSecrets = _secretsFlow.value,
+                    onSecretsUpdated = { _secretsFlow.value = it }
+                )
+            },
         _secretsFlow
     ) { preferences, secrets ->
         val apiKey = if (credentialVault != null) {
@@ -52,43 +60,6 @@ class PreferencesRepository(
         val hfToken = credentialVault.getSecret(SecretAliases.HUGGING_FACE_TOKEN).getOrNull().orEmpty()
         _secretsFlow.value = apiKey to hfToken
         secretsLoaded = true
-    }
-
-    private suspend fun migrateLegacyDataStoreEntries(preferences: Preferences) {
-        val vault = credentialVault
-        val legacyApiKey = preferences[PreferencesKeys.CLOUD_API_KEY]?.trim().orEmpty()
-        val legacyHfToken = preferences[PreferencesKeys.HUGGING_FACE_TOKEN]?.trim().orEmpty()
-        val storedCloudModel = preferences[PreferencesKeys.CLOUD_MODEL_NAME]
-        val normalizedCloudModel = storedCloudModel?.let { GeminiApiService.normalizeModelName(it) }
-        val needsModelMigration = storedCloudModel != null && storedCloudModel != normalizedCloudModel
-
-        if (vault != null && (legacyApiKey.isNotEmpty() || legacyHfToken.isNotEmpty())) {
-            var currentApi = _secretsFlow.value.first
-            var currentHf = _secretsFlow.value.second
-            if (legacyApiKey.isNotEmpty() && currentApi.isEmpty()) {
-                vault.putSecret(SecretAliases.CLOUD_GEMINI_API_KEY, legacyApiKey)
-                currentApi = legacyApiKey
-            }
-            if (legacyHfToken.isNotEmpty() && currentHf.isEmpty()) {
-                vault.putSecret(SecretAliases.HUGGING_FACE_TOKEN, legacyHfToken)
-                currentHf = legacyHfToken
-            }
-            _secretsFlow.value = currentApi to currentHf
-        }
-
-        val shouldRemoveSecretsFromDataStore =
-            vault != null && (preferences.contains(PreferencesKeys.CLOUD_API_KEY) || preferences.contains(PreferencesKeys.HUGGING_FACE_TOKEN))
-        if (shouldRemoveSecretsFromDataStore || needsModelMigration) {
-            context.dataStore.edit { editable ->
-                if (shouldRemoveSecretsFromDataStore) {
-                    editable.remove(PreferencesKeys.CLOUD_API_KEY)
-                    editable.remove(PreferencesKeys.HUGGING_FACE_TOKEN)
-                }
-                if (needsModelMigration && normalizedCloudModel != null) {
-                    editable[PreferencesKeys.CLOUD_MODEL_NAME] = normalizedCloudModel
-                }
-            }
-        }
     }
 
     private suspend fun <T> setKey(key: Preferences.Key<T>, value: T) {
@@ -324,10 +295,25 @@ class PreferencesRepository(
         val cleanId = pluginId.trim()
         if (cleanId.isEmpty()) return
         context.dataStore.edit { preferences ->
-            val current = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: emptySet()
+            val current = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: defaultDisabledPlugins()
             preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] = if (enabled) current - cleanId else current + cleanId
         }
     }
+
+    suspend fun updateIdeaCaptureMode(mode: String) =
+        setKey(PreferencesKeys.IDEA_CAPTURE_MODE, mode.ifBlank { UserPreferences.IDEA_CAPTURE_EXPLICIT })
+
+    suspend fun updateIdeaStartingEngine(engine: String) =
+        setKey(PreferencesKeys.IDEA_STARTING_ENGINE, engine.ifBlank { UserPreferences.IDEA_ENGINE_ANTIGRAVITY })
+
+    suspend fun updateIdeaTargetFolder(folder: String) =
+        setKey(PreferencesKeys.IDEA_TARGET_FOLDER, folder.ifBlank { UserPreferences.IDEA_FOLDER_IDEAS })
+
+    suspend fun updateIdeaCreationGate(gate: String) =
+        setKey(PreferencesKeys.IDEA_CREATION_GATE, gate.ifBlank { UserPreferences.IDEA_GATE_CONFIRM })
+
+    suspend fun updateIdeaGitPrivacy(privacy: String) =
+        setKey(PreferencesKeys.IDEA_GIT_PRIVACY, privacy.ifBlank { UserPreferences.IDEA_GIT_LOCAL_ONLY })
 
     suspend fun updateRegisteredReminderTriggersJson(json: String) =
         setKey(PreferencesKeys.REGISTERED_REMINDER_TRIGGERS_JSON, json.ifBlank { "[]" })

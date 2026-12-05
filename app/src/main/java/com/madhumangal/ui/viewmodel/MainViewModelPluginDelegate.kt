@@ -13,6 +13,7 @@ import com.madhumangal.di.AppPluginEntryPoint
 import com.madhumangal.plugins.llm.lan.LanEndpointValidator
 import com.madhumangal.plugins.llm.lan.LanSpoolerFlushWorker
 import com.madhumangal.plugins.llm.lan.LanSpoolerLlmPlugin
+import com.madhumangal.plugins.action.botbridge.BotBridgeActionPlugin
 import com.madhumangal.plugins.mode.ModeEngineEntryPoint
 import com.madhumangal.plugins.telemetry.OptInTelemetryPlugin
 import com.madhumangal.plugins.telemetry.TelemetryConsentState
@@ -43,6 +44,12 @@ internal class MainViewModelPluginDelegate(
 
     private val _isFlushingLanJobs = MutableStateFlow(false)
     val isFlushingLanJobs: StateFlow<Boolean> = _isFlushingLanJobs.asStateFlow()
+
+    private val _botBridgeStatus = MutableStateFlow("Disabled (Opt-In)")
+    val botBridgeStatus: StateFlow<String> = _botBridgeStatus.asStateFlow()
+
+    private val _learnedBotCommandCount = MutableStateFlow(0)
+    val learnedBotCommandCount: StateFlow<Int> = _learnedBotCommandCount.asStateFlow()
 
     private val telemetryPlugin: OptInTelemetryPlugin? by lazy {
         runCatching {
@@ -81,6 +88,51 @@ internal class MainViewModelPluginDelegate(
         scope.launch(Dispatchers.IO) {
             prefsRepo.togglePluginEnabled(pluginId, enabled)
             telemetryPlugin?.recordCoarseUxCount("plugin_toggled", detail = "$pluginId:$enabled")
+            if (pluginId == BotBridgeActionPlugin.PLUGIN_ID) {
+                refreshBotBridgeStatusInternal()
+            }
+        }
+    }
+
+    fun refreshBotBridgeStatus() {
+        scope.launch(Dispatchers.IO) {
+            refreshBotBridgeStatusInternal()
+        }
+    }
+
+    fun syncBotCommands(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        scope.launch(Dispatchers.IO) {
+            val plugin = app.pluginRegistry.findById(BotBridgeActionPlugin.PLUGIN_ID) as? BotBridgeActionPlugin
+            if (plugin == null) {
+                withContext(Dispatchers.Main) { onComplete(false, "Bot Command plugin unavailable") }
+                return@launch
+            }
+            val res = plugin.syncCommandsFromLan()
+            refreshBotBridgeStatusInternal()
+            withContext(Dispatchers.Main) {
+                if (res.isSuccess) {
+                    val count = res.getOrDefault(emptyList()).size
+                    onComplete(true, "Synced $count command(s) from PC Bridge")
+                } else {
+                    onComplete(false, res.exceptionOrNull()?.message ?: "PC Bridge unreachable")
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshBotBridgeStatusInternal() {
+        val plugin = app.pluginRegistry.findById(BotBridgeActionPlugin.PLUGIN_ID) as? BotBridgeActionPlugin
+        if (plugin == null) {
+            _botBridgeStatus.value = "Unavailable"
+            _learnedBotCommandCount.value = 0
+            return
+        }
+        _learnedBotCommandCount.value = plugin.cachedCommands().size
+        _botBridgeStatus.value = when (val health = runCatching { plugin.healthCheck() }.getOrNull()) {
+            PluginHealth.Healthy -> "Connected"
+            is PluginHealth.Degraded -> health.reason
+            is PluginHealth.Unavailable -> health.reason
+            null -> "Unavailable"
         }
     }
 

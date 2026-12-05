@@ -296,6 +296,7 @@ fun SettingsTab(
             }
         }
 
+        item(key = "content_ideas") { SettingsIdeasSection(viewModel, userPreferences, isHindi) }
         item(key = "content_privacy_telemetry") { SettingsPrivacyTelemetrySection(viewModel, isHindi) }
         item(key = "content_support") { SettingsSupportSection(isHindi) }
         item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
