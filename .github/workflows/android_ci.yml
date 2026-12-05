@@ -55,7 +55,7 @@ jobs:
           FAIL=0
           BASE_REF="origin/v2/autopilot"
           git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 || BASE_REF="HEAD~1"
-          LEGACY_UI_ALLOWLIST="SettingsTab.kt DashboardTab.kt MainScreen.kt"
+          LEGACY_UI_ALLOWLIST="SettingsTab.kt"
 
           echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines)..."
           CHANGED_KT=$( { git diff --name-only "$BASE_REF" -- '*.kt' 2>/dev/null || true; git ls-files --others --exclude-standard -- '*.kt' 2>/dev/null || true; } | sort -u )
