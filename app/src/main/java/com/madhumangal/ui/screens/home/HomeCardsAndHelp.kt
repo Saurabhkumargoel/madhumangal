@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.components.ErrorSeverityClassifier
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
@@ -71,7 +72,8 @@ fun HomeMessageCards(
     userPreferences: UserPreferences,
     isHindi: Boolean,
     onSilenceBot: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    liveSttError: String? = null
 ) {
     val effectiveScale = userPreferences.homeCardScale.coerceIn(0.5f, 3.0f)
 
@@ -87,12 +89,15 @@ fun HomeMessageCards(
             },
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (isRecording && liveTranscript.isNotBlank()) {
+        val hasLiveError = !liveSttError.isNullOrBlank() || (isRecording && ErrorSeverityClassifier.isError(liveTranscript))
+        if (hasLiveError || (isRecording && liveTranscript.isNotBlank())) {
+            val liveBorder = if (hasLiveError) ErrorSeverityClassifier.ErrorRed else CardBorder
+            val liveSurface = if (hasLiveError) ErrorSeverityClassifier.ErrorSurfaceTint else SurfaceDark.copy(alpha = 0.9f)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark.copy(alpha = 0.9f)),
-                border = BorderStroke(1.dp, CardBorder)
+                colors = CardDefaults.cardColors(containerColor = liveSurface),
+                border = BorderStroke(1.dp, liveBorder)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
@@ -101,13 +106,17 @@ fun HomeMessageCards(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (isHindi) "लाइव आवाज़ ट्रांसक्रिप्ट" else "LIVE SPEECH",
-                            color = PrimaryBlue,
+                            text = when {
+                                hasLiveError -> if (isHindi) "वाक् पहचान त्रुटि" else "STT ERROR"
+                                isHindi -> "लाइव आवाज़ ट्रांसक्रिप्ट"
+                                else -> "LIVE SPEECH"
+                            },
+                            color = if (hasLiveError) ErrorSeverityClassifier.ErrorRed else PrimaryBlue,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
-                        if (isSpeechDetected) {
+                        if (isSpeechDetected && !hasLiveError) {
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)
@@ -118,8 +127,8 @@ fun HomeMessageCards(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = liveTranscript,
-                        color = TextPrimary,
+                        text = liveSttError?.takeIf { it.isNotBlank() } ?: liveTranscript,
+                        color = if (hasLiveError) ErrorSeverityClassifier.ErrorRed else TextPrimary,
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         maxLines = 4,
@@ -134,13 +143,20 @@ fun HomeMessageCards(
             enter = fadeIn(),
             exit = fadeOut()
         ) {
+            val isAiError = lastAiResponse != null && ErrorSeverityClassifier.isError(lastAiResponse)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceDark),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isAiError) ErrorSeverityClassifier.ErrorSurfaceTint else SurfaceDark
+                ),
                 border = BorderStroke(
                     width = 1.5.dp,
-                    color = if (isBotSpeaking) AccentPurple else CardBorder
+                    color = when {
+                        isAiError -> ErrorSeverityClassifier.ErrorRed
+                        isBotSpeaking -> AccentPurple
+                        else -> CardBorder
+                    }
                 )
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -153,13 +169,13 @@ fun HomeMessageCards(
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = AccentPurple,
+                                tint = if (isAiError) ErrorSeverityClassifier.ErrorRed else AccentPurple,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isHindi) "$botDisplayName उत्तर" else "${botDisplayName.uppercase(Locale.ROOT)} RESPONSE",
-                                color = AccentPurple,
+                                color = if (isAiError) ErrorSeverityClassifier.ErrorRed else AccentPurple,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
@@ -199,7 +215,7 @@ fun HomeMessageCards(
 
                     Text(
                         text = lastAiResponse ?: "",
-                        color = TextPrimary,
+                        color = if (isAiError) ErrorSeverityClassifier.ErrorRed else TextPrimary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp
                     )

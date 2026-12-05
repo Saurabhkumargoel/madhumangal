@@ -120,14 +120,14 @@ class HindiHinglishSTTEngine(
             UserPreferences.STT_MODEL_WHISPER_BASE -> "Whisper Base"
             UserPreferences.STT_MODEL_INDIC_CONFORMER -> "IndicConformer"
             UserPreferences.STT_MODEL_GOOGLE_SPEECH -> "Google Speech Recognizer"
-            UserPreferences.AI_MODEL_CLOUD_GEMINI, "cloud_gemini" -> "Gemini 1.5 Flash"
+            UserPreferences.AI_MODEL_CLOUD_GEMINI, "cloud_gemini" -> "Google Gemini"
             else -> model
         }
 
-        AppLogger.i("STT_ENGINE", "Audio evaluation: duration=${String.format(Locale.US, "%.1f", durationSec)}s, RMS=${rms.toInt()}, model=$modelName")
+        AppLogger.e("STT_ENGINE", "Offline transcription unavailable: duration=${String.format(Locale.US, "%.1f", durationSec)}s, RMS=${rms.toInt()}, model=$modelName")
 
-        val statusMsg = "[Offline model not ready for: $modelName. Go to Settings → Transcription Models and tap 'Download Model' for Vosk Hindi to enable 100% offline file transcription.]"
-        Result.success(statusMsg)
+        val errMsg = "Offline Vosk model not installed for $modelName — tap to download in Settings"
+        Result.failure(IllegalStateException(errMsg))
     }
 
     private fun parseWavHeader(file: File): Pair<Int, Int> {

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -165,6 +166,47 @@ internal fun AudioTranscriptBox(
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextPrimary,
                 lineHeight = 22.sp
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AudioFailedErrorBox(
+    errorText: String,
+    isHindi: Boolean,
+    onRetryClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = ErrorSeverityClassifier.ErrorSurfaceTint,
+        border = BorderStroke(1.dp, ErrorSeverityClassifier.ErrorRed),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onRetryClick() }
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = ErrorSeverityClassifier.ErrorRed,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isHindi) "प्रतिलेखन विफल" else "TRANSCRIPTION FAILED",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ErrorSeverityClassifier.ErrorRed
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = errorText.ifBlank { "Offline STT model unavailable — tap Run Flow to retry" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = ErrorSeverityClassifier.ErrorRed,
+                lineHeight = 19.sp
             )
         }
     }

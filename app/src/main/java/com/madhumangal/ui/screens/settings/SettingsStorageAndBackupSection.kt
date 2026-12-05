@@ -63,6 +63,8 @@ fun SettingsStorageSection(
 ) {
     val context = LocalContext.current
     val targetBasePath = userPreferences.baseFolderPath
+    val targetTreeUri = userPreferences.baseTreeUri
+    val hasCustomLocation = targetBasePath.isNotBlank() || targetTreeUri.isNotBlank()
     val sourceBasePath = userPreferences.lastExportSourcePath
     val activeBaseDir = AppStorageManager.getBaseDirectory(context, targetBasePath.ifBlank { null })
 
@@ -77,25 +79,30 @@ fun SettingsStorageSection(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, if (targetBasePath.isNotBlank()) PrimaryBlue else CardBorder),
+                border = BorderStroke(1.dp, if (hasCustomLocation) PrimaryBlue else CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("🎯 Base Storage Directory", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue)
-                        SettingsBadge(text = if (targetBasePath.isNotBlank()) "Custom Location" else "Downloads (Default)", color = if (targetBasePath.isNotBlank()) PrimaryBlue else TextSecondary)
+                        SettingsBadge(text = if (hasCustomLocation) "Custom Location" else "Downloads (Default)", color = if (hasCustomLocation) PrimaryBlue else TextSecondary)
                     }
-                    Text(activeBaseDir.absolutePath, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    Text(
+                        text = targetBasePath.ifBlank { targetTreeUri }.ifBlank { activeBaseDir.absolutePath },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onPickTargetFolder, shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f).height(32.dp)) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp), tint = PrimaryBlue)
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Change", fontSize = 11.sp, color = PrimaryBlue)
                         }
-                        if (targetBasePath.isNotBlank()) {
+                        if (hasCustomLocation) {
                             OutlinedButton(
                                 onClick = {
-                                    viewModel.updateBaseFolderPath("")
+                                    viewModel.resetStoragePathsToDefault()
                                     Toast.makeText(context, "Reset base folder to default", Toast.LENGTH_SHORT).show()
                                 },
                                 shape = RoundedCornerShape(8.dp),
@@ -121,11 +128,11 @@ fun SettingsStorageSection(
                     Text("📂 Concrete Storage Subdirectories", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = TextPrimary)
                     val baseOpt = targetBasePath.ifBlank { null }
                     val subfolders = listOf(
-                        Triple("🎵 Audio Recordings", "audio", AppStorageManager.getAudioDirectory(context, baseOpt)),
-                        Triple("📝 Transcriptions & Subtitles", "transcriptions", AppStorageManager.getTranscriptionsDirectory(context, baseOpt)),
-                        Triple("📋 AI Notes & Tasks", "notes", AppStorageManager.getNotesDirectory(context, baseOpt)),
-                        Triple("🤖 Voice & AI Models", "models", AppStorageManager.getModelsDirectory(context, baseOpt)),
-                        Triple("📜 System Session Logs", "logs", AppStorageManager.getLogsDirectory(context, baseOpt))
+                        Triple("🎵 Audio Recordings", "audio", AppStorageManager.getAudioDirectory(context, userPreferences.audioFolderPath.ifBlank { null })),
+                        Triple("📝 Transcriptions & Subtitles", "transcriptions", AppStorageManager.getTranscriptionsDirectory(context, userPreferences.transcriptionFolderPath.ifBlank { null })),
+                        Triple("📋 AI Notes & Tasks", "notes", AppStorageManager.getNotesDirectory(context, userPreferences.notesFolderPath.ifBlank { null })),
+                        Triple("🤖 Voice & AI Models (App-Private)", "models", AppStorageManager.getModelsDirectory(context, baseOpt)),
+                        Triple("📜 System Session Logs", "logs", AppStorageManager.getLogsDirectory(context, userPreferences.logsFolderPath.ifBlank { null }))
                     )
                     subfolders.forEach { (label, folderName, folderFile) ->
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {

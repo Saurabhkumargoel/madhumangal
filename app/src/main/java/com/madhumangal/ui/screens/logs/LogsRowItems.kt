@@ -1,7 +1,10 @@
 package com.madhumangal.ui.screens.logs
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Share
@@ -28,12 +32,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.madhumangal.data.UserPreferences
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
@@ -160,12 +167,14 @@ internal fun SeriesCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionDividerRow(
     entry: LogEntry,
     selectedFilter: String = "ALL",
     filteredLogs: List<LogEntry> = emptyList(),
-    isHindi: Boolean = false
+    isHindi: Boolean = false,
+    onLongPressShare: ((File?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     Surface(
@@ -182,24 +191,33 @@ internal fun SessionDividerRow(
             Text("⚡", fontSize = 12.sp)
             Spacer(modifier = Modifier.width(6.dp))
             Text(entry.message.trim(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue, modifier = Modifier.weight(1f))
-            Button(
-                onClick = {
-                    val sessionName = when {
-                        entry.message.contains("=== New Session Started: ") -> entry.message.substringAfter("=== New Session Started: ").substringBefore(" ===").trim()
-                        entry.message.contains("Active session file: ") -> File(entry.message.substringAfter("Active session file: ").trim()).name
-                        entry.message.contains("rolled over to new session: ") -> entry.message.substringAfter("rolled over to new session: ").trim()
-                        else -> "session.log"
-                    }
-                    val targetFile = AppLogger.getSessionFiles(context).find { it.name == sessionName }
-                    shareSessionOrFilteredLogFile(context, selectedFilter, filteredLogs, targetFile, isHindi)
-                },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            val resolveTargetFile: () -> File? = {
+                val sessionName = when {
+                    entry.message.contains("=== New Session Started: ") -> entry.message.substringAfter("=== New Session Started: ").substringBefore(" ===").trim()
+                    entry.message.contains("Active session file: ") -> File(entry.message.substringAfter("Active session file: ").trim()).name
+                    entry.message.contains("rolled over to new session: ") -> entry.message.substringAfter("rolled over to new session: ").trim()
+                    else -> "session.log"
+                }
+                AppLogger.getSessionFiles(context).find { it.name == sessionName }
+            }
+            Surface(
                 shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                color = PrimaryBlue,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .combinedClickable(
+                        onClick = { shareSessionOrFilteredLogFile(context, selectedFilter, filteredLogs, resolveTargetFile(), isHindi) },
+                        onLongClick = { onLongPressShare?.invoke(resolveTargetFile()) }
+                    )
             ) {
-                Icon(Icons.Default.Share, contentDescription = "Share Session", tint = DarkBackground, modifier = Modifier.size(11.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (isHindi) "शेयर" else "Share", color = DarkBackground, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = "Share Session", tint = DarkBackground, modifier = Modifier.size(11.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isHindi) "शेयर" else "Share", color = DarkBackground, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(entry.timestamp, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = TextMuted)
@@ -234,5 +252,53 @@ internal fun LogItemRow(entry: LogEntry) {
         }
         Spacer(modifier = Modifier.width(8.dp))
         Text(entry.message, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (entry.level == "ERROR") ActiveRed else TextPrimary, lineHeight = 15.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+internal fun LogExtensionRow(viewModel: com.madhumangal.ui.viewmodel.MainViewModel?, userPreferences: UserPreferences?, isHindi: Boolean) {
+    val context = LocalContext.current
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), border = BorderStroke(1.dp, CardBorder), modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Description, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isHindi) "लॉग एक्सटेंशन:" else "Log Extension:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            }
+            val currentExt = userPreferences?.logFileExtension ?: "log"
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("log", "txt", "md").forEach { ext ->
+                    val selected = currentExt.equals(ext, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (selected) PrimaryBlue else Color.Transparent,
+                        border = BorderStroke(1.dp, if (selected) PrimaryBlue else CardBorder),
+                        modifier = Modifier.clickable {
+                            viewModel?.updateLogFileExtension(ext)
+                            AppLogger.setLogFileExtension(ext)
+                            Toast.makeText(context, ".$ext", Toast.LENGTH_SHORT).show()
+                        }
+                    ) { Text(".$ext", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) DarkBackground else TextPrimary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LogTagFilterRow(selectedFilter: String, isHindi: Boolean, onSelect: (String) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("ALL", "STT", "AUDIO", "AI", "ERROR").forEach { tag ->
+            val selected = selectedFilter == tag
+            val label = when (tag) {
+                "ALL" -> if (isHindi) "सभी" else "ALL"
+                "AUDIO" -> if (isHindi) "ऑडियो" else "AUDIO"
+                "ERROR" -> if (isHindi) "त्रुटि" else "ERROR"
+                else -> tag
+            }
+            Surface(shape = RoundedCornerShape(8.dp), color = if (selected) PrimaryBlue else MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.weight(1f).clickable { onSelect(tag) }) {
+                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (selected) DarkBackground else TextPrimary, modifier = Modifier.padding(vertical = 6.dp), textAlign = TextAlign.Center)
+            }
+        }
     }
 }

@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.madhumangal.ui.components.ErrorSeverityClassifier
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
 import com.madhumangal.ui.theme.DarkBackground
@@ -329,10 +330,22 @@ fun ModelDownloadControls(
             }
         }
         ModelDownloadStatus.ERROR -> {
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text("❌ ${downloadProgress?.errorMessage ?: "Download failed"}", fontSize = 11.sp, color = ActiveRed)
-                Spacer(modifier = Modifier.height(6.dp))
-                ModelActionButtonsRow("Retry Download", importLabel, accentColor, onStartDownload, onImportManual)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = ErrorSeverityClassifier.ErrorSurfaceTint,
+                border = BorderStroke(1.dp, ErrorSeverityClassifier.ErrorRed),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "❌ ${downloadProgress?.errorMessage ?: "Download failed"}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ErrorSeverityClassifier.ErrorRed
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ModelActionButtonsRow("Retry Download", importLabel, ErrorSeverityClassifier.ErrorRed, onStartDownload, onImportManual)
+                }
             }
         }
         else -> ModelActionButtonsRow("Download Model ($sizeText)", importLabel, accentColor, onStartDownload, onImportManual, Modifier.padding(top = 6.dp))

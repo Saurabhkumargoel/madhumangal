@@ -11,6 +11,8 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
+import com.madhumangal.core.audio.AudioRecordingState
+import com.madhumangal.core.audio.DiagnosticLogBridge
 import com.madhumangal.core.pluginapi.PluginCategory
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
@@ -22,6 +24,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -75,11 +78,15 @@ class AndroidSpeechSttPlugin @Inject constructor(
         config: AudioStreamConfig
     ): Flow<TranscriptChunk> = callbackFlow {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            close(IllegalStateException("SpeechRecognizer service unavailable"))
+            val msg = "SpeechRecognizer service unavailable on device"
+            DiagnosticLogBridge.e(TAG, msg)
+            AudioRecordingState.liveSttError.value = msg
+            close(IllegalStateException(msg))
             return@callbackFlow
         }
 
         val active = AtomicBoolean(true)
+        val micContentionHits = AtomicInteger(0)
         var recognizer: SpeechRecognizer? = null
         var activeLanguage = resolveLanguageTag(config.languageTag)
         var hasFallenBackLanguage = false
@@ -102,7 +109,8 @@ class AndroidSpeechSttPlugin @Inject constructor(
                 }
                 try {
                     current.startListening(buildRecognizerIntent(activeLanguage))
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    DiagnosticLogBridge.e(TAG, "SpeechRecognizer restartListening failed: ${t.message}", t)
                     try {
                         current.destroy()
                     } catch (_: Throwable) {
@@ -113,54 +121,95 @@ class AndroidSpeechSttPlugin @Inject constructor(
         }
 
         val listener = object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                DiagnosticLogBridge.i(TAG, "onReadyForSpeech (lang=$activeLanguage)")
+            }
 
             override fun onBeginningOfSpeech() {
                 utteranceStartOffsetMs = (System.currentTimeMillis() - sessionStartMs).coerceAtLeast(0L)
+                DiagnosticLogBridge.i(TAG, "onBeginningOfSpeech (offsetMs=$utteranceStartOffsetMs, lang=$activeLanguage)")
             }
 
             override fun onRmsChanged(rmsdB: Float) {}
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() {
+                DiagnosticLogBridge.d(TAG, "onEndOfSpeech (lang=$activeLanguage)")
+            }
 
             override fun onError(error: Int) {
                 if (!active.get()) return
+                val (codeName, detail) = mapErrorCodeToName(error)
+                val audioRecordActive = AudioRecordingState.isRunning.value
+
                 when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        micContentionHits.set(0)
+                        DiagnosticLogBridge.d(TAG, "onError($error): $codeName — $detail")
+                        restartListening(delayMs = 150L, recreate = false)
+                    }
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        val msg = "onError($error): $codeName — $detail"
+                        DiagnosticLogBridge.e(TAG, msg)
+                        AudioRecordingState.liveSttError.value = "ERROR: $codeName ($detail)"
+                        AudioRecordingState.statusMessage.value = "ERROR: Missing Permission"
                         active.set(false)
-                        close(SecurityException("Missing RECORD_AUDIO permission for SpeechRecognizer"))
+                        close(SecurityException(msg))
                     }
                     ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE -> {
+                        DiagnosticLogBridge.e(TAG, "onError($error): $codeName — $detail (lang=$activeLanguage)")
                         if (!hasFallenBackLanguage && activeLanguage.startsWith("hi", ignoreCase = true)) {
                             hasFallenBackLanguage = true
                             activeLanguage = "en-IN"
+                            DiagnosticLogBridge.w(TAG, "Falling back Google Speech language to $activeLanguage")
                             restartListening(delayMs = 300L, recreate = true)
                         } else {
+                            AudioRecordingState.liveSttError.value = "Google Speech error ($codeName): $detail"
                             restartListening(delayMs = 4000L, recreate = true)
                         }
                     }
-                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_AUDIO -> {
-                        val delay = if (error == SpeechRecognizer.ERROR_AUDIO) 500L else 300L
-                        restartListening(delayMs = delay, recreate = true)
+                    SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                        val hits = micContentionHits.incrementAndGet()
+                        val contentionHint = if (audioRecordActive) {
+                            "Mic held by AudioRecord on Android 14 (hits=$hits). Switch to Vosk offline STT for concurrent recording."
+                        } else {
+                            "$detail (hits=$hits)"
+                        }
+                        DiagnosticLogBridge.e(TAG, "onError($error): $codeName — $contentionHint")
+                        AudioRecordingState.liveSttError.value = "Google Speech $codeName: $contentionHint"
+                        AudioRecordingState.statusMessage.value = "ERROR: Google Speech $codeName"
+                        if (hits >= MAX_MIC_CONTENTION_RETRIES && audioRecordActive) {
+                            DiagnosticLogBridge.e(
+                                TAG,
+                                "Stopping Google Speech retry loop after $hits mic-contention errors ($codeName); audio capture continues for offline decoding."
+                            )
+                            active.set(false)
+                            close(IllegalStateException("Google Speech blocked by Android 14 mic contention ($codeName)"))
+                        } else {
+                            val delay = if (error == SpeechRecognizer.ERROR_AUDIO) 600L else 900L
+                            restartListening(delayMs = delay, recreate = error == SpeechRecognizer.ERROR_AUDIO)
+                        }
                     }
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, ERROR_SERVER_DISCONNECTED -> {
+                        DiagnosticLogBridge.w(TAG, "onError($error): $codeName — $detail")
+                        AudioRecordingState.liveSttError.value = "Google Speech network issue ($codeName)"
                         restartListening(delayMs = 3000L, recreate = false)
                     }
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                        restartListening(delayMs = 800L, recreate = false)
-                    }
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                        restartListening(delayMs = 150L, recreate = false)
+                    SpeechRecognizer.ERROR_CLIENT -> {
+                        DiagnosticLogBridge.e(TAG, "onError($error): $codeName — $detail")
+                        restartListening(delayMs = 300L, recreate = true)
                     }
                     else -> {
+                        DiagnosticLogBridge.e(TAG, "onError($error): $codeName — $detail")
+                        AudioRecordingState.liveSttError.value = "Google Speech error ($codeName): $detail"
                         restartListening(delayMs = 500L, recreate = false)
                     }
                 }
             }
 
             override fun onResults(results: Bundle?) {
+                micContentionHits.set(0)
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull()?.trim().orEmpty()
                 val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
@@ -168,7 +217,12 @@ class AndroidSpeechSttPlugin @Inject constructor(
                 val endOffsetMs = (System.currentTimeMillis() - sessionStartMs)
                     .coerceAtLeast(utteranceStartOffsetMs + 1L)
 
+                DiagnosticLogBridge.i(
+                    TAG,
+                    "onResults: finalLength=${text.length}, matches=${matches?.size ?: 0}, confidence=$confidence, lang=$activeLanguage"
+                )
                 if (text.isNotBlank()) {
+                    AudioRecordingState.liveSttError.value = null
                     trySend(
                         TranscriptChunk(
                             text = text,
@@ -187,9 +241,16 @@ class AndroidSpeechSttPlugin @Inject constructor(
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                micContentionHits.set(0)
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val partial = matches?.firstOrNull()?.trim().orEmpty()
+                val wordCount = if (partial.isBlank()) 0 else partial.split(WHITESPACE_REGEX).count { it.isNotBlank() }
+                DiagnosticLogBridge.d(
+                    TAG,
+                    "onPartialResults: words=$wordCount, chars=${partial.length}, lang=$activeLanguage"
+                )
                 if (partial.isNotBlank()) {
+                    AudioRecordingState.liveSttError.value = null
                     val nowOffsetMs = (System.currentTimeMillis() - sessionStartMs)
                         .coerceAtLeast(utteranceStartOffsetMs + 1L)
                     trySend(
@@ -215,8 +276,11 @@ class AndroidSpeechSttPlugin @Inject constructor(
                     setRecognitionListener(listener)
                 }
                 recognizer = instance
+                DiagnosticLogBridge.i(TAG, "Starting SpeechRecognizer.startListening(lang=$activeLanguage)")
                 instance.startListening(buildRecognizerIntent(activeLanguage))
             } catch (t: Throwable) {
+                DiagnosticLogBridge.e(TAG, "Failed creating/starting SpeechRecognizer: ${t.message}", t)
+                AudioRecordingState.liveSttError.value = "Failed starting Google Speech: ${t.message}"
                 active.set(false)
                 close(t)
             }
@@ -283,6 +347,10 @@ class AndroidSpeechSttPlugin @Inject constructor(
 
     companion object {
         const val PLUGIN_ID = "google_speech"
+        private const val TAG = "STT"
+        private const val MAX_MIC_CONTENTION_RETRIES = 3
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
         const val EXTRA_ADDITIONAL_LANGUAGES = "android.speech.extra.ADDITIONAL_LANGUAGES"
         const val EXTRA_ENABLE_LANGUAGE_DETECTION = "android.speech.extra.ENABLE_LANGUAGE_DETECTION"
         const val EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES = "android.speech.extra.LANGUAGE_DETECTION_ALLOWED_LANGUAGES"
@@ -293,8 +361,47 @@ class AndroidSpeechSttPlugin @Inject constructor(
 
         val ALLOWED_DETECTION_LANGUAGES = arrayOf("hi-IN", "en-IN", "hi-Latn", "en-US")
 
+        private const val ERROR_TOO_MANY_REQUESTS = 10
         private const val ERROR_SERVER_DISCONNECTED = 11
         private const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
         private const val ERROR_LANGUAGE_UNAVAILABLE = 13
+        private const val ERROR_CANNOT_CHECK_SUPPORT = 14
+        private const val ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS = 15
+
+        /** Maps any Android [SpeechRecognizer] error code to `(ERROR_CONSTANT, humanReadableDescription)`. */
+        fun mapErrorCodeToName(error: Int): Pair<String, String> = when (error) {
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                "ERROR_NETWORK_TIMEOUT" to "Network operation timed out"
+            SpeechRecognizer.ERROR_NETWORK ->
+                "ERROR_NETWORK" to "Network error or no internet connection"
+            SpeechRecognizer.ERROR_AUDIO ->
+                "ERROR_AUDIO" to "Audio recording error (microphone may be held by active AudioRecord)"
+            SpeechRecognizer.ERROR_SERVER ->
+                "ERROR_SERVER" to "Speech server returned an error"
+            SpeechRecognizer.ERROR_CLIENT ->
+                "ERROR_CLIENT" to "Client-side SpeechRecognizer error"
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                "ERROR_SPEECH_TIMEOUT" to "No speech input detected before timeout"
+            SpeechRecognizer.ERROR_NO_MATCH ->
+                "ERROR_NO_MATCH" to "No recognition match in utterance slice"
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                "ERROR_RECOGNIZER_BUSY" to "Recognizer service busy (concurrent mic capture conflict)"
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                "ERROR_INSUFFICIENT_PERMISSIONS" to "Missing RECORD_AUDIO permission"
+            ERROR_TOO_MANY_REQUESTS ->
+                "ERROR_TOO_MANY_REQUESTS" to "Too many recognition requests from client"
+            ERROR_SERVER_DISCONNECTED ->
+                "ERROR_SERVER_DISCONNECTED" to "Recognition server disconnected"
+            ERROR_LANGUAGE_NOT_SUPPORTED ->
+                "ERROR_LANGUAGE_NOT_SUPPORTED" to "Requested recognition language is not supported"
+            ERROR_LANGUAGE_UNAVAILABLE ->
+                "ERROR_LANGUAGE_UNAVAILABLE" to "Offline language pack not downloaded for requested language"
+            ERROR_CANNOT_CHECK_SUPPORT ->
+                "ERROR_CANNOT_CHECK_SUPPORT" to "Recognizer does not support language availability checks"
+            ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS ->
+                "ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS" to "Cannot listen to model download events"
+            else ->
+                "ERROR_UNKNOWN_$error" to "Unrecognized SpeechRecognizer error code ($error)"
+        }
     }
 }

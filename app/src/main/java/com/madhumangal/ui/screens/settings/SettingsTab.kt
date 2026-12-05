@@ -113,7 +113,9 @@ fun SettingsTab(
     val targetFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         uri?.let {
             val resolved = AppStorageManager.resolveTreeUriToPath(context, it)
-            if (!resolved.isNullOrBlank()) viewModel.updateBaseFolderPath(resolved)
+            viewModel.updateBaseStorageSelection(resolved, it.toString())
+            val label = resolved ?: it.lastPathSegment ?: "SAF folder"
+            Toast.makeText(context, "Storage folder updated: $label", Toast.LENGTH_SHORT).show()
         }
     }
     val sourceFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -187,7 +189,7 @@ fun SettingsTab(
             stickyHeader(key = "header_storage") {
                 SettingsStickyHeader(
                     title = AppStrings.get("section_storage", isHindi),
-                    summaryBadge = if (userPreferences.baseFolderPath.isNotBlank()) "Custom Path" else "Downloads",
+                    summaryBadge = if (userPreferences.baseFolderPath.isNotBlank() || userPreferences.baseTreeUri.isNotBlank()) "Custom Path" else "Downloads",
                     badgeColor = PrimaryBlue,
                     icon = Icons.Default.Folder,
                     isExpanded = viewModel.isSettingsStorageExpanded,

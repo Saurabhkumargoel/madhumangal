@@ -26,6 +26,7 @@ internal object PreferencesKeys {
     val NOTES_FOLDER_PATH = stringPreferencesKey("notes_folder_path")
     val LOGS_FOLDER_PATH = stringPreferencesKey("logs_folder_path")
     val BASE_FOLDER_PATH = stringPreferencesKey("base_folder_path")
+    val BASE_TREE_URI = stringPreferencesKey("base_tree_uri")
     val LAST_EXPORT_SOURCE_PATH = stringPreferencesKey("last_export_source_path")
     val ACTIVE_THEME = stringPreferencesKey("active_theme")
     val PINNED_CATEGORIES = stringSetPreferencesKey("pinned_categories")
@@ -139,6 +140,7 @@ internal fun mapPreferencesToUserPreferences(
         notesFolderPath = preferences[PreferencesKeys.NOTES_FOLDER_PATH] ?: "",
         logsFolderPath = preferences[PreferencesKeys.LOGS_FOLDER_PATH] ?: "",
         baseFolderPath = preferences[PreferencesKeys.BASE_FOLDER_PATH] ?: "",
+        baseTreeUri = preferences[PreferencesKeys.BASE_TREE_URI] ?: "",
         lastExportSourcePath = preferences[PreferencesKeys.LAST_EXPORT_SOURCE_PATH] ?: "",
         activeTheme = preferences[PreferencesKeys.ACTIVE_THEME] ?: "MIDNIGHT_BLUE",
         appLanguage = preferences[PreferencesKeys.APP_LANGUAGE] ?: "en",
@@ -205,4 +207,61 @@ internal fun mapPreferencesToUserPreferences(
         quietHoursEndHour = (preferences[PreferencesKeys.QUIET_HOURS_END_HOUR] ?: 7).coerceIn(5, 9),
         disabledPluginIds = preferences[PreferencesKeys.DISABLED_PLUGIN_IDS] ?: emptySet()
     )
+}
+
+internal fun writeUserPreferencesToMutablePrefs(
+    preferences: androidx.datastore.preferences.core.MutablePreferences,
+    p: UserPreferences
+) {
+    preferences[PreferencesKeys.SETTINGS_MODE] = p.settingsMode.name
+    preferences[PreferencesKeys.BUFFER_LENGTH_SECONDS] = p.bufferLengthSeconds
+    preferences[PreferencesKeys.OVERLAP_SECONDS] = p.overlapSeconds
+    preferences[PreferencesKeys.SAMPLE_RATE] = p.sampleRate
+    preferences[PreferencesKeys.LIVE_TRANSCRIBE] = p.liveTranscribe
+    preferences[PreferencesKeys.SKIP_SILENCE] = p.skipSilence
+    preferences[PreferencesKeys.AUTO_DELETE_AUDIO] = p.autoDeleteAudio
+    preferences[PreferencesKeys.SELECTED_LANGUAGE] = p.selectedLanguage
+    preferences[PreferencesKeys.SELECTED_STT_MODEL] = p.selectedSttModel
+    preferences[PreferencesKeys.SELECTED_AI_MODEL] = p.selectedAiModel
+    preferences[PreferencesKeys.CLOUD_MODEL_NAME] = GeminiApiService.normalizeModelName(p.cloudModelName)
+    preferences[PreferencesKeys.AUDIO_FOLDER_PATH] = p.audioFolderPath
+    preferences[PreferencesKeys.TRANSCRIPTION_FOLDER_PATH] = p.transcriptionFolderPath
+    preferences[PreferencesKeys.NOTES_FOLDER_PATH] = p.notesFolderPath
+    preferences[PreferencesKeys.LOGS_FOLDER_PATH] = p.logsFolderPath
+    preferences[PreferencesKeys.BASE_FOLDER_PATH] = p.baseFolderPath
+    preferences[PreferencesKeys.BASE_TREE_URI] = p.baseTreeUri
+    preferences[PreferencesKeys.ACTIVE_THEME] = p.activeTheme
+    preferences[PreferencesKeys.APP_LANGUAGE] = p.appLanguage
+    preferences[PreferencesKeys.IS_WEB_SEARCH_ENABLED] = p.isWebSearchEnabled
+    preferences[PreferencesKeys.CUSTOM_SYSTEM_PROMPT] = p.customSystemPrompt
+    preferences[PreferencesKeys.AI_LANGUAGE] = p.aiLanguage
+    preferences[PreferencesKeys.FONT_SCALE] = p.fontScale
+    preferences[PreferencesKeys.FONT_MODE] = p.fontMode
+    preferences[PreferencesKeys.CUSTOM_THEME_JSON] = p.customThemeJson
+    preferences[PreferencesKeys.CUSTOM_AI_MODELS] = p.customAiModels
+    preferences[PreferencesKeys.TTS_SPEED] = p.ttsSpeed
+    preferences[PreferencesKeys.PINNED_CATEGORIES] = p.pinnedCategories
+    preferences[PreferencesKeys.CUSTOM_CATEGORIES] = p.customCategories
+    preferences[PreferencesKeys.LOG_FILE_EXTENSION] = p.logFileExtension
+    preferences[PreferencesKeys.RECORDER_LAYOUT_MODE] = p.recorderLayoutMode
+    preferences[PreferencesKeys.DEFAULT_ABORT_SELECTION] = p.defaultAbortSelection
+    preferences[PreferencesKeys.SHOW_LOGS_TAB] = p.showLogsTab
+    preferences[PreferencesKeys.SHOW_AI_TAB] = p.showAiTab
+    preferences[PreferencesKeys.HOME_TAB] = p.homeTab
+    preferences[PreferencesKeys.SHOW_DASHBOARD_TAB] = p.showDashboardTab
+    preferences[PreferencesKeys.SHOW_RECORDER_TAB] = p.showRecorderTab
+    preferences[PreferencesKeys.SHOW_MEDIA_TAB] = p.showMediaTab
+    preferences[PreferencesKeys.SHOW_ASSISTANT_TAB] = p.showAssistantTab
+    preferences[PreferencesKeys.TAB_ORDER] = p.tabOrder
+    preferences[PreferencesKeys.BOT_CUSTOM_ACTIONS] = p.botCustomActions
+    preferences[PreferencesKeys.BOT_INTERRUPTION_NOISE_GATE_DB] = p.botInterruptionNoiseGateDb
+    preferences[PreferencesKeys.LOG_GROUPING_GAP_MINUTES] = p.logGroupingGapMinutes
+    preferences[PreferencesKeys.LOG_FILES_PER_PAGE] = p.logFilesPerPage
+    preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] = p.hasCompletedOnboarding
+    preferences[PreferencesKeys.SELECTED_CALENDAR_APP] = p.selectedCalendarApp
+    preferences[PreferencesKeys.DEV_ADVANCED_VISIBLE_SETTINGS] = p.devAdvancedVisibleSettings
+    preferences[PreferencesKeys.AUTO_START_ON_BOOT] = p.autoStartOnBoot
+    preferences[PreferencesKeys.LAN_ENDPOINT_URL] = p.lanEndpointUrl
+    preferences[PreferencesKeys.LAN_MODEL_NAME] = p.lanModelName.ifBlank { "qwen2.5:7b" }
+    preferences[PreferencesKeys.LLM_ROUTE_ORDER] = p.llmRouteOrder.ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" }
 }

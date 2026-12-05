@@ -48,7 +48,8 @@ fun DumbHomeTab(
     isSpeechDetected: Boolean,
     userPreferences: UserPreferences,
     onToggleRecording: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    liveSttError: String? = null
 ) {
     val isHindi = userPreferences.appLanguage == "hi"
     val botDisplayName = remember(userPreferences.customBotName) {
@@ -146,6 +147,7 @@ fun DumbHomeTab(
             HomeMessageCards(
                 isRecording = isRecording,
                 liveTranscript = liveTranscript,
+                liveSttError = liveSttError,
                 isSpeechDetected = isSpeechDetected,
                 lastAiResponse = voiceController.lastAiResponse,
                 isBotSpeaking = voiceController.isBotSpeaking,

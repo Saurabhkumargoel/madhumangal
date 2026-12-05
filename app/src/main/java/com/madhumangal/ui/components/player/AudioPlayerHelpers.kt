@@ -46,7 +46,7 @@ internal fun isSttModelInstalled(context: Context, modelId: String): Boolean = w
 }
 
 internal fun isPlaceholderTranscript(text: String): Boolean =
-    (text.startsWith("[") && text.contains("chunk_")) ||
+    (!text.startsWith("[ERROR]") && text.startsWith("[") && text.contains("chunk_")) ||
         text.startsWith("Voice speech recorded in") ||
         text.startsWith("Captured Hindi/Hinglish speech from") ||
         text.startsWith("Audio chunk recorded") ||

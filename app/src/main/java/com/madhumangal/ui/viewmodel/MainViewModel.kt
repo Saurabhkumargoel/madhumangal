@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,6 +68,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val createdSegmentsCount: StateFlow<Int> = AudioRecordingState.createdSegmentsCount
     val isSpeechDetected: StateFlow<Boolean> = AudioRecordingState.isSpeechDetected
     val statusMessage: StateFlow<String> = AudioRecordingState.statusMessage
+    val liveSttError: StateFlow<String?> = AudioRecordingState.liveSttError
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -119,9 +121,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             mediaDelegate.runStartupCleanup()
             mediaDelegate.syncStorageFilesWithDatabase()
+            val prefs = prefsRepo.userPreferencesFlow.first()
+            AppLogger.syncWithPreferences(
+                context = app,
+                baseFolderPath = prefs.baseFolderPath,
+                baseTreeUri = prefs.baseTreeUri,
+                audioFolderPath = prefs.audioFolderPath,
+                transcriptionFolderPath = prefs.transcriptionFolderPath,
+                notesFolderPath = prefs.notesFolderPath,
+                logsFolderPath = prefs.logsFolderPath,
+                extension = prefs.logFileExtension
+            )
             val voskInstalled = VoskSTTEngine.ModelStatus.isInstalled(app, VoskSTTEngine.MODEL_DIR_NAME)
-            if (!voskInstalled) {
-                AppLogger.i("MODEL", "Vosk Hindi model missing on launch; auto-initiating background download...")
+            val shouldAutoDownloadVosk = !voskInstalled &&
+                prefs.hasCompletedOnboarding &&
+                prefs.selectedSttModel == UserPreferences.STT_MODEL_VOSK_HINDI &&
+                !modelDelegate.isAutoDownloadCancelled(UserPreferences.STT_MODEL_VOSK_HINDI)
+            if (shouldAutoDownloadVosk) {
+                AppLogger.i("MODEL", "Vosk Hindi model missing for active Vosk config; initiating background download...")
                 startOrResumeModelDownload(UserPreferences.STT_MODEL_VOSK_HINDI)
             }
             aiDelegate.loadChatHistory()
@@ -151,6 +168,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateNotesFolderPath(path: String) = prefsDelegate.updateNotesFolderPath(path)
     fun updateLogsFolderPath(path: String) = prefsDelegate.updateLogsFolderPath(path)
     fun updateBaseFolderPath(path: String) = prefsDelegate.updateBaseFolderPath(path)
+    fun updateBaseStorageSelection(resolvedPath: String?, treeUri: String) =
+        prefsDelegate.updateBaseStorageSelection(resolvedPath, treeUri)
     fun resetStoragePathsToDefault() = prefsDelegate.resetStoragePathsToDefault()
     fun updateSettingsMode(mode: SettingsMode) = prefsDelegate.updateSettingsMode(mode)
     fun updateHasCompletedOnboarding(completed: Boolean) = prefsDelegate.updateHasCompletedOnboarding(completed)

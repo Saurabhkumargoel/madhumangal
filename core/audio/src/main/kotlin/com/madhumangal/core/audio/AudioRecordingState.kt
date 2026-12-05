@@ -15,6 +15,7 @@ object AudioRecordingState {
     val createdSegmentsCount = MutableStateFlow(0)
     val isSpeechDetected = MutableStateFlow(false)
     val statusMessage = MutableStateFlow("STANDBY")
+    val liveSttError = MutableStateFlow<String?>(null)
     val actualSampleRate = MutableStateFlow(8000)
     val currentSessionId = MutableStateFlow("")
 
@@ -25,6 +26,7 @@ object AudioRecordingState {
         elapsedSeconds.value = 0L
         isSpeechDetected.value = false
         statusMessage.value = "STANDBY"
+        liveSttError.value = null
         currentSessionId.value = ""
     }
 }

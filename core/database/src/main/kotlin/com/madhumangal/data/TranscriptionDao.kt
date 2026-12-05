@@ -14,7 +14,8 @@ data class TranscriptionWithAudio(
     val durationSeconds: Int,
     val filePath: String,
     val overlapSeconds: Int,
-    val sessionId: String = ""
+    val sessionId: String = "",
+    val segmentStatus: String = AudioSegment.STATUS_COMPLETED
 )
 
 @Dao
@@ -22,16 +23,16 @@ interface TranscriptionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTranscription(transcription: Transcription): Long
 
-    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id ORDER BY t.timestampMillis DESC")
+    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId, a.status AS segmentStatus FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id ORDER BY t.timestampMillis DESC")
     fun getAllTranscriptionsWithAudio(): Flow<List<TranscriptionWithAudio>>
 
-    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id WHERE t.text LIKE '%' || :query || '%' ORDER BY t.timestampMillis DESC")
+    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId, a.status AS segmentStatus FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id WHERE t.text LIKE '%' || :query || '%' ORDER BY t.timestampMillis DESC")
     fun searchTranscriptions(query: String): Flow<List<TranscriptionWithAudio>>
 
-    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id WHERE t.id = :id LIMIT 1")
+    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId, a.status AS segmentStatus FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id WHERE t.id = :id LIMIT 1")
     suspend fun getTranscriptionWithAudioById(id: Long): TranscriptionWithAudio?
 
-    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id WHERE a.sessionId = :sessionId ORDER BY t.timestampMillis ASC")
+    @Query("SELECT t.id, t.segmentId, t.text, t.timestampMillis, t.durationSeconds, a.filePath, a.overlapSeconds, a.sessionId, a.status AS segmentStatus FROM transcriptions t INNER JOIN audio_segments a ON t.segmentId = a.id WHERE a.sessionId = :sessionId ORDER BY t.timestampMillis ASC")
     suspend fun getTranscriptionsBySessionId(sessionId: String): List<TranscriptionWithAudio>
 
     @Query("SELECT * FROM transcriptions WHERE id = :id LIMIT 1")

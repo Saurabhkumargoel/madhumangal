@@ -190,7 +190,11 @@ class AudioRecordingService : Service() {
                 applyPreferences(currentPrefs)
                 if (!isActive || !isRecording) return@launch
 
-                AppLogger.startNewSession(applicationContext, extension = currentLogExtension)
+                AppLogger.startNewSession(
+                    applicationContext,
+                    customLogsDir = currentPrefs.logsFolderPath.ifBlank { null },
+                    extension = currentLogExtension
+                )
                 AppLogger.i("AUDIO", "Recording started ($sessionTimestamp): Archival=${targetSampleRate}Hz, Hardware=${hardwareSampleRate}Hz, Analysis=16000Hz")
                 initializeLiveStt(currentPrefs)
 

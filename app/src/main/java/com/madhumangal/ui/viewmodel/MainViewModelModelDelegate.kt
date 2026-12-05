@@ -26,7 +26,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.zip.ZipInputStream
 
 enum class ModelDownloadStatus {
     IDLE,
@@ -69,6 +68,7 @@ internal class MainViewModelModelDelegate(
         activeDownloadJobs[modelId]?.cancel()
         activeDownloadJobs.remove(modelId)
         activeConnections.remove(modelId)?.let { runCatching { it.disconnect() } }
+        setAutoDownloadCancelled(modelId, cancelled = false)
 
         val pauseFlag = AtomicBoolean(false)
         pauseFlags[modelId] = pauseFlag
@@ -88,7 +88,7 @@ internal class MainViewModelModelDelegate(
                 }
 
                 val isVosk = isVoskModel(modelId)
-                val partFile = File(modelsDir, if (isVosk) "${modelId}.part.zip" else "${modelId}.part.bin")
+                val partFile = ModelDownloadTransport.partFileFor(modelsDir, modelId, isVosk)
                 val targetFile = resolveTargetFile(modelsDir, modelId, isVosk)
                 val hfToken = userPreferences.value.huggingFaceToken.trim()
 
@@ -166,15 +166,21 @@ internal class MainViewModelModelDelegate(
             _modelDownloadStates.update {
                 it + (modelId to ModelDownloadProgress(modelId, ModelDownloadStatus.EXTRACTING, 0.96f, totalBytes, totalBytes))
             }
-            ModelDownloadTransport.extractZipToDirectory(partFile, targetFinalFile)
+            val modelsDir = AppStorageManager.getModelsDirectory(app)
+            val stagingDir = ModelDownloadTransport.stagingDirFor(modelsDir, modelId)
+            ModelDownloadTransport.installZipModelAtomic(
+                zipFile = partFile,
+                stagingDir = stagingDir,
+                targetDir = targetFinalFile,
+                requireKaldiValidation = true
+            )
             partFile.delete()
-            if (VoskSTTEngine.findValidModelDir(targetFinalFile) == null) {
-                targetFinalFile.deleteRecursively()
-                throw IOException("Extracted Vosk model is invalid or missing required files (am, conf, graph).")
-            }
         } else {
             if (targetFinalFile.exists()) targetFinalFile.delete()
-            partFile.renameTo(targetFinalFile)
+            if (!partFile.renameTo(targetFinalFile)) {
+                partFile.copyTo(targetFinalFile, overwrite = true)
+                partFile.delete()
+            }
         }
         prefsRepo.setModelDownloaded(modelId, true)
         _modelDownloadStates.update {
@@ -198,50 +204,54 @@ internal class MainViewModelModelDelegate(
         activeConnections.remove(modelId)?.let { runCatching { it.disconnect() } }
         activeDownloadJobs.remove(modelId)?.cancel()
         pauseFlags.remove(modelId)
+        setAutoDownloadCancelled(modelId, cancelled = true)
         val modelsDir = AppStorageManager.getModelsDirectory(app)
-        modelsDir.listFiles()
-            ?.filter { it.name.startsWith(modelId) && (it.name.contains(".part") || it.name.contains(".tmp")) }
-            ?.forEach { runCatching { it.delete() } }
+        ModelDownloadTransport.cleanupStaleDownloadArtifacts(modelsDir, modelId)
         _modelDownloadStates.update { it - modelId }
+    }
+
+    fun isAutoDownloadCancelled(modelId: String): Boolean {
+        return runCatching {
+            app.getSharedPreferences(MODEL_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean("$KEY_CANCELLED_PREFIX$modelId", false)
+        }.getOrDefault(false)
+    }
+
+    private fun setAutoDownloadCancelled(modelId: String, cancelled: Boolean) {
+        runCatching {
+            app.getSharedPreferences(MODEL_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("$KEY_CANCELLED_PREFIX$modelId", cancelled)
+                .apply()
+        }
     }
 
     fun importModelZipFromUri(uri: Uri, modelId: String, onComplete: (Boolean, String) -> Unit) {
         scope.launch(Dispatchers.IO) {
+            val modelsDir = AppStorageManager.getModelsDirectory(app)
+            val tempZip = File(modelsDir, "${modelId}.import.zip.part")
             try {
-                val extractDir = resolveTargetFile(AppStorageManager.getModelsDirectory(app), modelId, true)
-                extractDir.mkdirs()
-                var entriesCount = 0
+                val targetDir = resolveTargetFile(modelsDir, modelId, true)
+                val stagingDir = ModelDownloadTransport.stagingDirFor(modelsDir, modelId)
                 app.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    ZipInputStream(inputStream).use { zis ->
-                        var entry = zis.nextEntry
-                        while (entry != null) {
-                            val relPath = entry.name.substringAfter('/')
-                            if (relPath.isNotEmpty()) {
-                                val outFile = File(extractDir, relPath)
-                                if (entry.isDirectory) outFile.mkdirs()
-                                else {
-                                    outFile.parentFile?.mkdirs()
-                                    outFile.outputStream().use { zis.copyTo(it) }
-                                    entriesCount++
-                                }
-                            }
-                            zis.closeEntry()
-                            entry = zis.nextEntry
-                        }
-                    }
+                    tempZip.outputStream().use { out -> inputStream.copyTo(out) }
                 } ?: run {
                     withContext(Dispatchers.Main) { onComplete(false, "Could not open selected file") }
                     return@launch
                 }
-                if (entriesCount > 0) {
-                    prefsRepo.setModelDownloaded(modelId, true)
-                    withContext(Dispatchers.Main) { onComplete(true, "Model imported successfully ($entriesCount files)") }
-                } else {
-                    withContext(Dispatchers.Main) { onComplete(false, "ZIP file did not contain expected model files") }
-                }
+                val entriesCount = ModelDownloadTransport.installZipModelAtomic(
+                    zipFile = tempZip,
+                    stagingDir = stagingDir,
+                    targetDir = targetDir,
+                    requireKaldiValidation = isVoskModel(modelId)
+                )
+                prefsRepo.setModelDownloaded(modelId, true)
+                withContext(Dispatchers.Main) { onComplete(true, "Model imported successfully ($entriesCount files)") }
             } catch (e: Exception) {
                 AppLogger.e("MODEL", "Failed to import model ZIP from URI", e)
                 withContext(Dispatchers.Main) { onComplete(false, "Import failed: ${e.message}") }
+            } finally {
+                runCatching { tempZip.delete() }
             }
         }
     }
@@ -360,5 +370,10 @@ internal class MainViewModelModelDelegate(
             else -> VoskSTTEngine.MODEL_DIR_NAME
         }
         return File(modelsDir, dirName)
+    }
+
+    companion object {
+        private const val MODEL_PREFS_NAME = "madhumangal_model_prefs"
+        private const val KEY_CANCELLED_PREFIX = "auto_download_cancelled_"
     }
 }

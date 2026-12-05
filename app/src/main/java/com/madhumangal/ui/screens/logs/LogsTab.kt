@@ -26,14 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,10 +40,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,14 +55,23 @@ import com.madhumangal.data.UserPreferences
 import com.madhumangal.ui.screens.logs.ClearLogsConfirmDialog
 import com.madhumangal.ui.screens.logs.DeleteLogFilesConfirmDialog
 import com.madhumangal.ui.screens.logs.LogItemRow
+import com.madhumangal.ui.screens.logs.LogExtensionRow
 import com.madhumangal.ui.screens.logs.LogSessionManagePanel
+import com.madhumangal.ui.screens.logs.LogTagFilterRow
+import com.madhumangal.ui.screens.logs.LogsActiveSessionBar
+import com.madhumangal.ui.screens.logs.LogsShareExtendedFab
+import com.madhumangal.ui.screens.logs.LogsShareMenuTarget
+import com.madhumangal.ui.screens.logs.LogsShareOptionsSheet
 import com.madhumangal.ui.screens.logs.SessionDividerRow
+import com.madhumangal.ui.screens.logs.executeCopyAndNotify
 import com.madhumangal.ui.screens.logs.groupLogFilesByTimeGap
 import com.madhumangal.ui.screens.logs.parseLogFileTimestamp
 import com.madhumangal.ui.screens.logs.resolveLogShareTarget
+import com.madhumangal.ui.screens.logs.resolveTargetMarkdown
+import com.madhumangal.ui.screens.logs.resolveTargetPlainText
 import com.madhumangal.ui.screens.logs.shareLogFiles
+import com.madhumangal.ui.screens.logs.shareLogsAsPlainText
 import com.madhumangal.ui.screens.logs.shareSessionOrFilteredLogFile
-import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.CardBorder
 import com.madhumangal.ui.theme.DarkBackground
 import com.madhumangal.ui.theme.PrimaryBlue
@@ -87,6 +96,9 @@ fun LogsTab(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val snackbarScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val logs by AppLogger.logsFlow.collectAsState()
     var selectedFilter by remember { mutableStateOf("ALL") }
     var isManageFilesExpanded by remember { mutableStateOf(false) }
@@ -96,6 +108,7 @@ fun LogsTab(
     var refreshFilesTrigger by remember { mutableStateOf(0) }
     var currentLogPage by remember { mutableStateOf(0) }
     var collapsedSeriesIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var activeShareMenuTarget by remember { mutableStateOf<LogsShareMenuTarget?>(null) }
 
     BackHandler(enabled = selectedFiles.isNotEmpty() || showClearLogsConfirm || showDeleteFilesConfirm) {
         when {
@@ -107,7 +120,14 @@ fun LogsTab(
 
     val logGapMinutes = userPreferences?.logGroupingGapMinutes ?: 5
     val filesPerPageSetting = userPreferences?.logFilesPerPage ?: 10
-    val sessionFiles = remember(logs.size, isManageFilesExpanded, refreshFilesTrigger) { AppLogger.getSessionFiles(context) }
+    val sessionFiles = remember(
+        logs.size,
+        isManageFilesExpanded,
+        refreshFilesTrigger,
+        userPreferences?.baseFolderPath,
+        userPreferences?.logsFolderPath,
+        userPreferences?.baseTreeUri
+    ) { AppLogger.getSessionFiles(context) }
     val sortedSessionFiles = remember(sessionFiles) { sessionFiles.sortedByDescending { parseLogFileTimestamp(it) } }
     val totalFiles = sortedSessionFiles.size
     val pageSize = if (filesPerPageSetting <= 0) totalFiles.coerceAtLeast(1) else filesPerPageSetting
@@ -174,37 +194,20 @@ fun LogsTab(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            val sessionFile = remember(logs.size) { AppLogger.getCurrentSessionFile() }
-            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(if (isHindi) "📄 सक्रिय: ${sessionFile?.name ?: "session_active.log"}" else "📄 Active: ${sessionFile?.name ?: "session_active.log"}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PrimaryBlue)
-                        Text(sessionFile?.absolutePath ?: "Download/App data/Madhumangal/logs/", style = MaterialTheme.typography.labelSmall, color = TextMuted, fontSize = 10.sp)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                AppLogger.startNewSession(context)
-                                Toast.makeText(context, if (isHindi) "नया सत्र लॉग शुरू हुआ" else "Started new session log file", Toast.LENGTH_SHORT).show()
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryBlue)
-                        ) { Text(if (isHindi) "➕ नया लॉग" else "➕ New Log", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                        OutlinedButton(
-                            onClick = { shareSessionOrFilteredLogFile(context, selectedFilter, filteredLogs, sessionFile, isHindi) },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF10B981))
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(if (isHindi) "शेयर" else "Share", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
+            val sessionFile = remember(
+                logs.size,
+                userPreferences?.baseFolderPath,
+                userPreferences?.logsFolderPath,
+                userPreferences?.baseTreeUri
+            ) { AppLogger.getCurrentSessionFile() }
+            LogsActiveSessionBar(
+                context = context,
+                sessionFile = sessionFile,
+                selectedFilter = selectedFilter,
+                filteredLogs = filteredLogs,
+                isHindi = isHindi,
+                onOpenShareMenu = { activeShareMenuTarget = it }
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             LogExtensionRow(viewModel, userPreferences, isHindi)
@@ -257,7 +260,21 @@ fun LogsTab(
                             logSections.forEachIndexed { index, section ->
                                 if (section.header != null) {
                                     stickyHeader(key = "log_header_${index}_${section.header.timestamp}") {
-                                        SessionDividerRow(section.header, selectedFilter, filteredLogs, isHindi)
+                                        SessionDividerRow(
+                                            entry = section.header,
+                                            selectedFilter = selectedFilter,
+                                            filteredLogs = filteredLogs,
+                                            isHindi = isHindi,
+                                            onLongPressShare = { targetFile ->
+                                                activeShareMenuTarget = LogsShareMenuTarget(
+                                                    title = targetFile?.name ?: "Session ($selectedFilter)",
+                                                    files = listOfNotNull(targetFile),
+                                                    entries = filteredLogs,
+                                                    filter = selectedFilter,
+                                                    useEntriesFallback = selectedFilter != "ALL" || targetFile == null
+                                                )
+                                            }
+                                        )
                                     }
                                 }
                                 items(items = section.logs, key = { "${it.timestamp}_${it.tag}_${it.message.hashCode()}_${it.level}" }) { entry ->
@@ -276,65 +293,66 @@ fun LogsTab(
         } else {
             if (isHindi) "लाइव ($shareCount)" else "Live ($shareCount)"
         }
-        ExtendedFloatingActionButton(
-            onClick = { shareLogFiles(context, shareTarget.files, isHindi) },
-            containerColor = AccentPurple,
-            contentColor = Color.White,
-            shape = RoundedCornerShape(16.dp),
+        LogsShareExtendedFab(
+            badgeText = badgeText,
+            isHindi = isHindi,
+            onTapShareFiles = { shareLogFiles(context, shareTarget.files, isHindi) },
+            onLongPressShareMenu = {
+                activeShareMenuTarget = LogsShareMenuTarget(
+                    title = badgeText,
+                    files = shareTarget.files,
+                    entries = filteredLogs,
+                    filter = selectedFilter,
+                    useEntriesFallback = shareTarget.files.isEmpty()
+                )
+            },
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 16.dp)
-        ) {
-            Icon(Icons.Default.Share, contentDescription = "Share Session Files", modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = badgeText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
+        )
 
-@Composable
-private fun LogExtensionRow(viewModel: MainViewModel?, userPreferences: UserPreferences?, isHindi: Boolean) {
-    val context = LocalContext.current
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), border = BorderStroke(1.dp, CardBorder), modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Description, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isHindi) "लॉग एक्सटेंशन:" else "Log Extension:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-            }
-            val currentExt = userPreferences?.logFileExtension ?: "log"
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("log", "txt", "md").forEach { ext ->
-                    val selected = currentExt.equals(ext, ignoreCase = true)
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (selected) PrimaryBlue else Color.Transparent,
-                        border = BorderStroke(1.dp, if (selected) PrimaryBlue else CardBorder),
-                        modifier = Modifier.clickable {
-                            viewModel?.updateLogFileExtension(ext)
-                            AppLogger.setLogFileExtension(ext)
-                            Toast.makeText(context, ".$ext", Toast.LENGTH_SHORT).show()
-                        }
-                    ) { Text(".$ext", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (selected) DarkBackground else TextPrimary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+        )
+    }
+
+    activeShareMenuTarget?.let { target ->
+        LogsShareOptionsSheet(
+            target = target,
+            isHindi = isHindi,
+            onShareFiles = {
+                if (target.useEntriesFallback) {
+                    shareSessionOrFilteredLogFile(context, target.filter, target.entries, target.files.firstOrNull(), isHindi)
+                } else {
+                    shareLogFiles(context, target.files, isHindi)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogTagFilterRow(selectedFilter: String, isHindi: Boolean, onSelect: (String) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("ALL", "STT", "AUDIO", "AI", "ERROR").forEach { tag ->
-            val selected = selectedFilter == tag
-            val label = when (tag) {
-                "ALL" -> if (isHindi) "सभी" else "ALL"
-                "AUDIO" -> if (isHindi) "ऑडियो" else "AUDIO"
-                "ERROR" -> if (isHindi) "त्रुटि" else "ERROR"
-                else -> tag
-            }
-            Surface(shape = RoundedCornerShape(8.dp), color = if (selected) PrimaryBlue else MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.weight(1f).clickable { onSelect(tag) }) {
-                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (selected) DarkBackground else TextPrimary, modifier = Modifier.padding(vertical = 6.dp), textAlign = TextAlign.Center)
-            }
-        }
+            },
+            onCopyPlainText = {
+                executeCopyAndNotify(
+                    context = context,
+                    clipboardManager = clipboardManager,
+                    scope = snackbarScope,
+                    snackbarHostState = snackbarHostState,
+                    text = resolveTargetPlainText(target),
+                    successMessage = if (isHindi) "लॉग टेक्स्ट कॉपी हो गया" else "Plain text logs copied to clipboard",
+                    emptyMessage = if (isHindi) "कॉपी करने के लिए कोई लॉग नहीं" else "No log text to copy"
+                )
+            },
+            onCopyMarkdown = {
+                executeCopyAndNotify(
+                    context = context,
+                    clipboardManager = clipboardManager,
+                    scope = snackbarScope,
+                    snackbarHostState = snackbarHostState,
+                    text = resolveTargetMarkdown(target),
+                    successMessage = if (isHindi) "Markdown लॉग कॉपी हो गया" else "Markdown (.md) logs copied to clipboard",
+                    emptyMessage = if (isHindi) "कॉपी करने के लिए कोई लॉग नहीं" else "No log text to copy"
+                )
+            },
+            onShareAsText = {
+                shareLogsAsPlainText(context, target.title, resolveTargetPlainText(target), isHindi)
+            },
+            onDismiss = { activeShareMenuTarget = null }
+        )
     }
 }
 

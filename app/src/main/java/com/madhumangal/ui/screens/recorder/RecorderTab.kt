@@ -91,7 +91,8 @@ fun RecorderTab(
     @Suppress("UNUSED_PARAMETER") statusMessage: String,
     userPreferences: UserPreferences,
     onRequestPermission: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    liveSttError: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -261,7 +262,7 @@ fun RecorderTab(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-        RecorderLiveTranscriptCard(isServiceRunning, liveTranscript, activeModelName, userPreferences.bufferLengthSeconds, isHindi)
+        RecorderLiveTranscriptCard(isServiceRunning, liveTranscript, liveSttError, activeModelName, userPreferences.bufferLengthSeconds, isHindi)
         Spacer(modifier = Modifier.height(18.dp))
         RecorderSessionStatsCard(userPreferences, createdSegmentsCount, isHindi)
     }

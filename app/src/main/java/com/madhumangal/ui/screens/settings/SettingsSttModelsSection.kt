@@ -43,6 +43,7 @@ import com.madhumangal.data.ModelCatalog
 import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.SttModelOption
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.components.ErrorSeverityClassifier
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
@@ -237,6 +238,10 @@ private fun SttModelCard(
                         Text(model.name, fontWeight = FontWeight.Bold, color = if (isSelected) PrimaryBlue else TextPrimary, fontSize = 13.sp)
                         Spacer(modifier = Modifier.width(6.dp))
                         SettingsBadge(text = model.tag, color = PrimaryBlue)
+                        if (!isDownloaded && downloadProgress?.status == ModelDownloadStatus.ERROR) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            SettingsBadge(text = "Failed", color = ErrorSeverityClassifier.ErrorRed)
+                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(model.description, fontSize = 11.sp, color = TextMuted)
