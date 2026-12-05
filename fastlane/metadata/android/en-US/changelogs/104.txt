@@ -1,0 +1,4 @@
+Madhumangal v0.1.0-alpha.4 (Pre-launch)
+* Added Zero-Firewall Inverted-LAN Pairing so Windows PCs pair via outbound-only requests with zero Windows Firewall prompts.
+* Added 100% FOSS CameraX + ZXing QR scanner (plus URI paste fallback) and PBKDF2/HMAC short-code fallback.
+* Added tools/pc_pair_client.py with pure-Python QR generator and automatic mobile hotspot gateway detection.
