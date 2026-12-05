@@ -97,7 +97,7 @@ $fail = 0
 Write-Host "[1/7] Checking Kotlin file size ratchet (<= 400 lines on 100% of .kt files)..."
 $allKt = Get-ChildItem -Recurse -Filter *.kt | Where-Object { $_.FullName -match '\\src\\' -and $_.FullName -notmatch '\\build\\' }
 foreach ($f in $allKt) {
-    $lines = (Get-Content $f.FullName | Measure-Object -Line).Lines
+    $lines = [System.IO.File]::ReadAllLines($f.FullName).Length
     if ($lines -gt 400) {
         Write-Host "FAIL (>400 lines): $($f.FullName) ($lines lines)"; $fail = 1
     }

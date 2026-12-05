@@ -4,14 +4,14 @@ on:
   push:
     branches:
       - main
-      - v2/autopilot
   pull_request:
     branches:
       - main
       - v2/autopilot
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -119,6 +119,7 @@ jobs:
           if [ "$FAIL" -ne 0 ]; then
             exit 1
           fi
+          python tools/check_static_gates.py
           echo "ALL STATIC GATES PASSED"
 
       - name: Build Debug APK

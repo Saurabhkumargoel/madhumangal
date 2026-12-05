@@ -1,0 +1,74 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import check_static_gates as csg  # noqa: E402
+
+
+class StaticGatesTests(unittest.TestCase):
+    def test_counts_blank_lines_toward_400_line_ceiling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kt_dir = root / "app" / "src" / "main" / "java" / "com" / "madhumangal"
+            kt_dir.mkdir(parents=True)
+            # 385 non-blank lines + 17 blank lines = 402 physical lines (the exact PowerShell 5.1 blind spot)
+            lines = ["// line" for _ in range(385)] + ["" for _ in range(17)]
+            (kt_dir / "OversizedWithBlanks.kt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            failures = csg.run_static_gates(root)
+            self.assertEqual(1, len(failures))
+            self.assertIn("402 lines", failures[0])
+
+    def test_400_lines_passes_and_401_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kt_dir = root / "app" / "src" / "main" / "java" / "com" / "madhumangal"
+            kt_dir.mkdir(parents=True)
+            target = kt_dir / "ExactLimit.kt"
+
+            target.write_text("\n".join(["val x = 1"] * 400) + "\n", encoding="utf-8")
+            self.assertEqual([], csg.run_static_gates(root))
+
+            target.write_text("\n".join(["val x = 1"] * 401) + "\n", encoding="utf-8")
+            failures = csg.run_static_gates(root)
+            self.assertEqual(1, len(failures))
+            self.assertIn("401 lines", failures[0])
+
+    def test_detects_banned_patterns_in_appropriate_scopes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main_dir = root / "app" / "src" / "main" / "java"
+            test_dir = root / "app" / "src" / "test" / "java"
+            wake_dir = root / "plugins" / "voice-interrupter" / "src" / "main" / "kotlin"
+            main_dir.mkdir(parents=True)
+            test_dir.mkdir(parents=True)
+            wake_dir.mkdir(parents=True)
+
+            # runBlocking in src/test is allowed; in src/main is forbidden
+            (test_dir / "OkTest.kt").write_text("fun t() = runBlocking {}\n", encoding="utf-8")
+            self.assertEqual([], csg.run_static_gates(root))
+
+            (main_dir / "Bad.kt").write_text(
+                'fun b() = runBlocking { val u = "https://x?key=1"; val m = "gemini-1.5-flash" }\n',
+                encoding="utf-8",
+            )
+            (wake_dir / "Wake.kt").write_text('const val W = "madhu"\n', encoding="utf-8")
+            failures = csg.run_static_gates(root)
+            self.assertTrue(any("[2/7]" in f for f in failures))
+            self.assertTrue(any("[4/7]" in f for f in failures))
+            self.assertTrue(any("[5/7]" in f for f in failures))
+            self.assertTrue(any("[7/7]" in f for f in failures))
+
+    def test_repository_passes_all_7_static_gates(self) -> None:
+        repo_root = TOOLS_DIR.parent
+        failures = csg.run_static_gates(repo_root)
+        self.assertEqual([], failures, f"Repo static gate failures: {failures}")
+
+
+if __name__ == "__main__":
+    unittest.main()
