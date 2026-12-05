@@ -1,0 +1,13 @@
+Madhumangal is a modular, privacy-first personal memory and voice assistant for Android supporting Hindi, Hinglish, and English.
+
+Key capabilities:
+* Offline Speech-to-Text: Uses Alpha Cephei Vosk offline models (downloaded on demand inside app-private storage) alongside optional native Android SpeechRecognizer.
+* Three Operating Modes:
+  - Interrupt: Proactive live conflict and reminder checks with configurable confidence thresholds, topic cooldowns, and quiet hours.
+  - Reply: Hands-free wake-word assistant with a configurable bot name and noise-gate voice interruption.
+  - Record: Continuous dual-bus audio capture with deferred batch processing.
+* Speaker Diarization: On-device speaker embedding clustering, voice-driven speaker naming, and non-destructive cluster merges.
+* Local Memory Storage: Encrypted credentials via Android Keystore / Google Tink and local Room database storage with JSON settings export/import.
+* Flexible AI Routing: Works offline with your own local LAN OpenAI-compatible server, or optionally connects to Google Gemini using your own API key (BYOK).
+
+Free software (GPL-3.0-or-later): zero ads, zero analytics, and zero proprietary tracking SDKs.

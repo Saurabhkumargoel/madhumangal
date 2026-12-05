@@ -1,0 +1,1 @@
+Offline-first Hindi & English voice assistant with local STT and smart modes

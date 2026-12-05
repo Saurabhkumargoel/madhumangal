@@ -296,6 +296,7 @@ fun SettingsTab(
             }
         }
 
+        item(key = "content_support") { SettingsSupportSection(isHindi) }
         item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
     }
 

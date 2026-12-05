@@ -1,0 +1,32 @@
+Categories:
+  - System
+  - Multimedia
+License: GPL-3.0-or-later
+AuthorName: Saurabh Kumar Goel
+SourceCode: https://github.com/Saurabhkumargoel/madhumangal
+IssueTracker: https://github.com/Saurabhkumargoel/madhumangal/issues
+Changelog: https://github.com/Saurabhkumargoel/madhumangal/releases
+Donate: https://github.com/sponsors/Saurabhkumargoel
+
+AutoName: Madhumangal
+Summary: Offline-first Hindi & English voice assistant with local STT and smart modes
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional cloud AI mode connects to Google Gemini API using a user-supplied API key (BYOK); offline Vosk STT and LAN PC server modes work without external cloud services.
+
+RepoType: git
+Repo: https://github.com/Saurabhkumargoel/madhumangal.git
+
+Builds:
+  - versionName: 2.0.0-alpha.2
+    versionCode: 20002
+    commit: v2.0.0-alpha.2
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 2.0.0-alpha.2
+CurrentVersionCode: 20002

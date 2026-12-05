@@ -84,7 +84,7 @@ jobs:
           fi
           VERSION_NAME="${TAG#v}"
           IS_PRERELEASE="false"
-          if [ "$INPUT_PRERELEASE" = "true" ] || [[ "$TAG" == *-* ]]; then
+          if [ "$INPUT_PRERELEASE" = "true" ] || [[ "$TAG" == *-alpha* ]] || [[ "$TAG" == *-beta* ]]; then
             IS_PRERELEASE="true"
           fi
           {
