@@ -53,36 +53,15 @@ jobs:
         run: |
           set -euo pipefail
           FAIL=0
-          BASE_REF="origin/v2/autopilot"
-          git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 || BASE_REF="HEAD~1"
-          LEGACY_UI_ALLOWLIST="SettingsTab.kt"
 
-          echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines)..."
-          CHANGED_KT=$( { git diff --name-only "$BASE_REF" -- '*.kt' 2>/dev/null || true; git ls-files --others --exclude-standard -- '*.kt' 2>/dev/null || true; } | sort -u )
-          while IFS= read -r file; do
-            [ -z "$file" ] || [ ! -f "$file" ] && continue
-            lines=$(wc -l < "$file")
-            if [ "$lines" -gt 400 ]; then
-              echo "FAIL (new/modified >400 lines): $file ($lines lines)"
-              FAIL=1
-            fi
-          done <<< "$CHANGED_KT"
-
+          echo "[1/7] Checking Kotlin file size ratchet (<= 400 lines on 100% of .kt files)..."
           ALL_KT=$(find . -path "*/src/*" -name "*.kt" -not -path "*/build/*" 2>/dev/null || true)
           while IFS= read -r file; do
             [ -z "$file" ] && continue
-            base=$(basename "$file")
-            if [[ "$file" == *"/core/"* || "$file" == *"/plugins/"* ]]; then
-              lines=$(wc -l < "$file")
-              if [ "$lines" -gt 400 ]; then
-                echo "FAIL (module >400 lines): $file ($lines lines)"
-                FAIL=1
-              fi
-            elif echo " $LEGACY_UI_ALLOWLIST " | grep -q " $base "; then
-              lines=$(wc -l < "$file")
-              if [ "$lines" -gt 400 ]; then
-                echo "WARN (grandfathered until Phase 5, untouched): $file ($lines lines)"
-              fi
+            lines=$(wc -l < "$file")
+            if [ "$lines" -gt 400 ]; then
+              echo "FAIL (>400 lines): $file ($lines lines)"
+              FAIL=1
             fi
           done <<< "$ALL_KT"
 

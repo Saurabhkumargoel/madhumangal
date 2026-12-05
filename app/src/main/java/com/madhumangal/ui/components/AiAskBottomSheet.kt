@@ -90,6 +90,8 @@ fun AiAskBottomSheet(
     val context = LocalContext.current
     val chatMessages by viewModel.chatMessages.collectAsState()
     val isThinking by viewModel.isAiThinking.collectAsState()
+    val userPreferences by viewModel.userPreferences.collectAsState()
+    val botName = userPreferences.customBotName.trim().ifBlank { "Assistant" }
 
     var inputQuery by remember { mutableStateOf("") }
     var isVoiceOutputEnabled by remember { mutableStateOf(true) }
@@ -122,7 +124,7 @@ fun AiAskBottomSheet(
     fun speakText(text: String) {
         if (!isVoiceOutputEnabled) return
         val clean = text.replace(Regex("[*•_#\\[\\]]"), " ")
-        ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "echo_ai_voice")
+        ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "assistant_ai_voice")
     }
 
     // Speech-To-Text voice launcher (Default to voice query)
@@ -147,7 +149,7 @@ fun AiAskBottomSheet(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isHindi) "hi-IN" else "en-IN")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, if (isHindi) "hi-IN" else "en-IN")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, if (isHindi) "इको एआई से पूछें (उदा. \"बाज़ार में क्या सामान लेना है?\")" else "Ask Echo AI (e.g. \"Market me kya lena hai?\")")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, if (isHindi) "$botName एआई से पूछें (उदा. \"बाज़ार में क्या सामान लेना है?\")" else "Ask $botName AI (e.g. \"Market me kya lena hai?\")")
             }
             speechLauncher.launch(intent)
         } catch (_: Exception) {
@@ -201,7 +203,7 @@ fun AiAskBottomSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isHindi) "इको एआई सहायक" else "Echo AI Assistant",
+                            text = if (isHindi) "$botName एआई सहायक" else "$botName AI Assistant",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
@@ -262,6 +264,7 @@ fun AiAskBottomSheet(
                 items(chatMessages, key = { it.id }) { message ->
                     ChatMessageBubble(
                         message = message,
+                        botName = botName,
                         onSaveAsGroup = { groupName, items ->
                             viewModel.saveAiResponseAsGroup(groupName, items) { success, msg ->
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
@@ -283,7 +286,7 @@ fun AiAskBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isHindi) "इको एआई आपकी सूची में खोज रहा है..." else "Echo AI is searching your lists...",
+                                text = if (isHindi) "$botName एआई आपकी सूची में खोज रहा है..." else "$botName AI is searching your lists...",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )
@@ -376,86 +379,6 @@ fun AiAskBottomSheet(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun ChatMessageBubble(
-    message: ChatMessage,
-    onSaveAsGroup: (String, List<String>) -> Unit
-) {
-    val isUser = message.isUser
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(0.85f),
-            horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
-        ) {
-            Surface(
-                shape = RoundedCornerShape(
-                    topStart = 16.dp,
-                    topEnd = 16.dp,
-                    bottomStart = if (isUser) 16.dp else 4.dp,
-                    bottomEnd = if (isUser) 4.dp else 16.dp
-                ),
-                color = if (isUser) PrimaryBlue else MaterialTheme.colorScheme.surfaceVariant,
-                border = androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = if (isUser) PrimaryBlue else CardBorder
-                )
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isUser) DarkBackground else TextPrimary,
-                        lineHeight = 20.sp
-                    )
-
-                    // If AI generated a structured list of items, provide "📌 Save as Pinned Group" button
-                    if (!isUser && message.suggestedItems.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = {
-                                val groupName = message.suggestedGroup ?: "Market Shopping"
-                                onSaveAsGroup(groupName, message.suggestedItems)
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentPurple
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PushPin,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "📌 Pin as \"${message.suggestedGroup ?: "Group"}\" at Top",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (isUser) "You" else "Echo AI",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
         }
     }
 }
