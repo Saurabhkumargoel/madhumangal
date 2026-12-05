@@ -255,23 +255,39 @@ internal object AudioLivePipelineHelper {
         scope: CoroutineScope,
         segmentId: Long,
         text: String,
-        timestampMs: Long
+        timestampMs: Long,
+        speakerLabelOverride: String? = null
     ) {
         if (text.isBlank()) return
         scope.launch {
             runCatching {
                 val app = appContext as? MadhumangalApplication ?: return@runCatching
+                val resolvedSpeaker = speakerLabelOverride?.takeIf { it.isNotBlank() }
+                    ?: resolveLatestActiveSpeakerLabel(app)
+                    ?: "SPEAKER_000"
                 app.eventBus.publish(
                     MadhuEvent.TranscriptCaptured(
                         segmentId = segmentId,
                         text = text,
-                        speakerLabel = "SPEAKER_000",
+                        speakerLabel = resolvedSpeaker,
                         isFinal = true,
                         timestampMs = timestampMs
                     )
                 )
             }
         }
+    }
+
+    private suspend fun resolveLatestActiveSpeakerLabel(app: MadhumangalApplication): String? {
+        val registry = runCatching { app.pluginRegistry }.getOrNull() ?: return null
+        val hasHealthyDiarizer = registry.diarizationPlugins().any { plugin ->
+            runCatching { plugin.healthCheck() == PluginHealth.Healthy }.getOrDefault(false)
+        }
+        if (!hasHealthyDiarizer) return null
+        val latest = app.database.speakerProfileDao()
+            .getActiveProfiles()
+            .maxByOrNull { it.updatedAtMs } ?: return null
+        return latest.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: latest.label
     }
 
     fun syncOperatingModeChange(

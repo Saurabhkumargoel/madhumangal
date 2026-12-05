@@ -1,6 +1,7 @@
 package com.madhumangal.plugins.voiceinterrupter
 
 import com.madhumangal.core.pluginapi.PluginHealth
+import com.madhumangal.core.pluginapi.stt.SpeakerIdentityOperations
 import com.madhumangal.core.pluginapi.voice.VoiceEvaluationInput
 import com.madhumangal.core.pluginapi.voice.VoiceEvaluationResult
 import com.madhumangal.core.pluginapi.voice.VoiceRuntimeConfigProvider
@@ -177,6 +178,51 @@ class DynamicVoiceInterrupterPluginTest {
         assertTrue(dismissed is VoiceEvaluationResult.Dismissed)
         assertFalse(plugin.isFollowUpWindowActive)
         assertEquals(0, plugin.remainingWindowSeconds)
+    }
+
+    @Test(timeout = 15_000)
+    fun `dynamic voice speaker naming renames last unknown speaker in English and Devanagari Hindi`() = runTest {
+        val renamedCalls = mutableListOf<Pair<Long, String>>()
+        val fakeIdentityOps = object : SpeakerIdentityOperations {
+            override suspend fun findLastUnknownSpeakerId(): Long = 42L
+            override suspend fun renameSpeaker(speakerId: Long, displayName: String): Result<Unit> {
+                renamedCalls += speakerId to displayName
+                return Result.success(Unit)
+            }
+            override suspend fun mergeSpeakers(sourceId: Long, targetId: Long): Result<Unit> = Result.success(Unit)
+        }
+
+        val englishPlugin = DynamicVoiceInterrupterPlugin(
+            configProvider = fakeConfig(botName = "Jarvis"),
+            speakerIdentityOperations = fakeIdentityOps
+        )
+        val englishResult = englishPlugin.evaluateUtterance(
+            VoiceEvaluationInput(
+                transcript = "Jarvis, that voice was Rahul",
+                timestampMs = 5000L,
+                inputDb = -10,
+                isTtsSpeaking = false,
+                lastTtsEndedMs = 0L
+            )
+        ) as VoiceEvaluationResult.AcceptedQuery
+        assertEquals("Rahul", englishResult.speakerRenamedTo)
+        assertEquals(listOf(42L to "Rahul"), renamedCalls)
+
+        val hindiPlugin = DynamicVoiceInterrupterPlugin(
+            configProvider = fakeConfig(botName = "मंगल"),
+            speakerIdentityOperations = fakeIdentityOps
+        )
+        val hindiResult = hindiPlugin.evaluateUtterance(
+            VoiceEvaluationInput(
+                transcript = "मंगल, वह आवाज़ राहुल की थी",
+                timestampMs = 8000L,
+                inputDb = -10,
+                isTtsSpeaking = false,
+                lastTtsEndedMs = 0L
+            )
+        ) as VoiceEvaluationResult.AcceptedQuery
+        assertEquals("राहुल", hindiResult.speakerRenamedTo)
+        assertEquals(listOf(42L to "Rahul", 42L to "राहुल"), renamedCalls)
     }
 
     private fun fakeConfig(

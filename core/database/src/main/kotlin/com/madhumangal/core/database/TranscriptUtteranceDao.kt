@@ -29,6 +29,18 @@ interface TranscriptUtteranceDao {
     @Query("UPDATE transcript_utterances SET speakerId = :speakerId, speakerLabel = :speakerLabel WHERE id = :utteranceId")
     suspend fun updateSpeaker(utteranceId: Long, speakerId: Long?, speakerLabel: String)
 
+    @Query("UPDATE transcript_utterances SET speakerLabel = :speakerLabel WHERE speakerId = :speakerId")
+    suspend fun updateLabelForSpeaker(speakerId: Long, speakerLabel: String)
+
+    @Query("UPDATE transcript_utterances SET speakerId = :targetSpeakerId, speakerLabel = :targetSpeakerLabel WHERE speakerId = :sourceSpeakerId")
+    suspend fun reassignSpeaker(sourceSpeakerId: Long, targetSpeakerId: Long, targetSpeakerLabel: String)
+
+    @Query("SELECT * FROM transcript_utterances WHERE speakerId = :speakerId ORDER BY absoluteTimestampMs ASC")
+    suspend fun getBySpeakerId(speakerId: Long): List<TranscriptUtterance>
+
+    @Query("SELECT * FROM transcript_utterances WHERE speakerId IS NOT NULL AND speakerLabel LIKE 'SPEAKER_%' ORDER BY absoluteTimestampMs DESC, id DESC LIMIT 1")
+    suspend fun getLatestUnknownSpeakerUtterance(): TranscriptUtterance?
+
     @Query("DELETE FROM transcript_utterances WHERE segmentId = :segmentId")
     suspend fun deleteBySegmentId(segmentId: Long)
 }

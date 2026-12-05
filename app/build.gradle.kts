@@ -67,6 +67,7 @@ dependencies {
     implementation(project(":core:security"))
     implementation(project(":plugins:stt-vosk"))
     implementation(project(":plugins:stt-android"))
+    implementation(project(":plugins:diarization-sherpa"))
     implementation(project(":plugins:voice-interrupter"))
     implementation(project(":plugins:action-calendar"))
     implementation(project(":plugins:action-alarm"))

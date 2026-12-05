@@ -11,6 +11,7 @@ import com.madhumangal.core.database.BehaviorSignalDao
 import com.madhumangal.core.database.MemoryFact
 import com.madhumangal.core.database.MemoryFactDao
 import com.madhumangal.core.database.Migration5To6
+import com.madhumangal.core.database.Migration6To7
 import com.madhumangal.core.database.PendingLlmJob
 import com.madhumangal.core.database.PendingLlmJobDao
 import com.madhumangal.core.database.ScheduledTrigger
@@ -34,7 +35,7 @@ import com.madhumangal.core.database.TranscriptUtteranceDao
         BehaviorSignal::class,
         AdaptationLog::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -62,7 +63,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "madhumangal_database"
                 )
-                    .addMigrations(Migration5To6.MIGRATION_5_6)
+                    .addMigrations(Migration5To6.MIGRATION_5_6, Migration6To7.MIGRATION_6_7)
                     .build()
                 INSTANCE = instance
                 instance

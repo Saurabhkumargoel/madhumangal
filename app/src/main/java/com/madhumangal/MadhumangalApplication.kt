@@ -26,10 +26,13 @@ class MadhumangalApplication : Application() {
     val database: AppDatabase by lazy { AppDatabase.getDatabase(this) }
     val transcriptionManager: TranscriptionManager by lazy {
         TranscriptionManager(
-            this,
-            database.audioSegmentDao(),
-            database.transcriptionDao(),
-            database.noteTaskDao()
+            context = this,
+            audioSegmentDao = database.audioSegmentDao(),
+            transcriptionDao = database.transcriptionDao(),
+            noteTaskDao = database.noteTaskDao(),
+            pluginRegistryProvider = { pluginRegistry },
+            transcriptUtteranceDao = database.transcriptUtteranceDao(),
+            speakerProfileDao = database.speakerProfileDao()
         )
     }
 

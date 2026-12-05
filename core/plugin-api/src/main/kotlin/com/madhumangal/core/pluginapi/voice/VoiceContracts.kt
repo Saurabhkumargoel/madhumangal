@@ -28,7 +28,8 @@ sealed interface VoiceEvaluationResult {
     data class AcceptedQuery(
         val queryText: String,
         val triggeredByWakeWord: Boolean,
-        val matchedWakeToken: String? = null
+        val matchedWakeToken: String? = null,
+        val speakerRenamedTo: String? = null
     ) : VoiceEvaluationResult
 }
 

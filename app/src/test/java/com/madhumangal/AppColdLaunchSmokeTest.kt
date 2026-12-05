@@ -2,6 +2,7 @@ package com.madhumangal
 
 import androidx.room.Room
 import com.madhumangal.core.database.Migration5To6
+import com.madhumangal.core.database.Migration6To7
 import com.madhumangal.core.database.PendingLlmJob
 import com.madhumangal.core.database.PendingLlmJobDao
 import com.madhumangal.core.kernel.PluginRegistry
@@ -78,9 +79,11 @@ class AppColdLaunchSmokeTest {
         val app = RuntimeEnvironment.getApplication() as MadhumangalApplication
         assertEquals(5, Migration5To6.MIGRATION_5_6.startVersion)
         assertEquals(6, Migration5To6.MIGRATION_5_6.endVersion)
+        assertEquals(6, Migration6To7.MIGRATION_6_7.startVersion)
+        assertEquals(7, Migration6To7.MIGRATION_6_7.endVersion)
 
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
-            .addMigrations(Migration5To6.MIGRATION_5_6)
+            .addMigrations(Migration5To6.MIGRATION_5_6, Migration6To7.MIGRATION_6_7)
             .allowMainThreadQueries()
             .build()
         try {

@@ -26,6 +26,7 @@ include(
     ":core:security",
     ":plugins:stt-vosk",
     ":plugins:stt-android",
+    ":plugins:diarization-sherpa",
     ":plugins:voice-interrupter",
     ":plugins:action-calendar",
     ":plugins:action-alarm",
