@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Voluntary Support & Project Info
+    url: https://github.com/Saurabhkumargoel/madhumangal/blob/main/SUPPORT.md
+    about: Support channels, licensing, and privacy details
+  - name: Releases & APK Downloads
+    url: https://github.com/Saurabhkumargoel/madhumangal/releases
+    about: Download pre-built APKs and verify SHA-256 checksums

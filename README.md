@@ -1,109 +1,84 @@
-# 🌸 Madhumangal (मधुमंगल) v2.0
+# Madhumangal (मधुमंगल)
 
-> **Modular, Plug-and-Play Always-Listening Android Personal Memory & Proactive Autopilot**
-> *Privacy-First • Offline Vosk STT & Speaker Diarization • Hybrid LAN PC / Gemini 3.5–3.8 Router*
+> **Offline-first Hindi, Hinglish & English voice assistant and personal memory app for Android.**
+> Built around on-demand open-source Vosk speech recognition, three focused operating modes (`Interrupt`, `Reply`, `Record`), local-first storage, and optional LAN PC or bring-your-own-key (BYOK) Gemini AI.
 
-[![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF.svg?style=flat&logo=kotlin)](https://kotlinlang.org/)
-[![UI](https://img.shields.io/badge/UI-Jetpack_Compose_+_Material_You-4285F4.svg?style=flat&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
-[![STT](https://img.shields.io/badge/STT-Vosk_Offline_+_Sherpa_Diarization-orange.svg?style=flat)](https://alphacephei.com/vosk/)
-[![AI](https://img.shields.io/badge/AI-LAN_PC_/_Gemini_3.5--3.8-blue.svg?style=flat&logo=google)](https://ai.google.dev/)
-[![License](https://img.shields.io/badge/License-GPL--3.0--or--later-green.svg)](LICENSE)
-
----
-
-## 📖 Overview
-
-**Madhumangal v2.0** is an autonomous, plug-and-play personal memory engine and conversational assistant for Android (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`). Engineered around a pure-JVM plugin kernel with Hilt multibindings, it captures continuous dual-bus audio (16 kHz live analysis + configurable disk ring buffer), transcribes Hindi/Hinglish/English offline, clusters speakers via on-device diarization embeddings, and routes intelligence across your local LAN PC server and Google Gemini 3.5–3.8.
+[![Android CI](https://github.com/Saurabhkumargoel/madhumangal/actions/workflows/android_ci.yml/badge.svg?branch=main)](https://github.com/Saurabhkumargoel/madhumangal/actions/workflows/android_ci.yml)
+[![Pre-release](https://img.shields.io/badge/Version-0.x_Pre--release-blue.svg)](version.properties)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF.svg?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Android](https://img.shields.io/badge/Android-API_26--36-3DDC84.svg?logo=android&logoColor=white)](https://www.android.com/)
+[![Privacy](https://img.shields.io/badge/Privacy-Zero_Trackers-10B981.svg)](#privacy-pledge)
 
 ---
 
-## ✨ Core Capabilities
+## Highlights
 
-### 🎛️ 1. Three Operating Modes (`INTERRUPT` • `REPLY` • `RECORD`)
-- **`INTERRUPT`:** Proactive autopilot for live conflict/contradiction checks and high-priority reminders, gated by speaker confidence floor (`0.75–0.95`), topic cooldown, and quiet hours.
-- **`REPLY`:** Hands-free wake-word assistant (`customBotName` + user-trained acoustic wake aliases, zero hardcoded identity) with a 12–15s follow-up window and acoustic noise-gate interruption.
-- **`RECORD`:** Passive continuous capture with deferred batch processing (`Process Now` or scheduled queue flush).
-
-### 🧠 2. Single-Toggle Personalised Mode (`AdaptationLog`)
-- One master **Personalised Mode** checkbox observes local behavioral signals (`BehaviorSignal`) and performs bounded daily parameter tuning (`noise_gate_db`, `conflict_confidence_floor`, `tts_speed`, quiet hours).
-- Every delta is audited in Room `AdaptationLog` with a **1-tap baseline rollback** in Settings.
-
-### 🎙️ 3. Offline Vosk STT & Speaker ID Diarization
-- **100% Offline STT:** Alpha Cephei Vosk Hindi Small (45 MB), Vosk Hindi Large, and Indian English models alongside native Android SpeechRecognizer.
-- **Speaker Diarization (`:plugins:diarization-sherpa`):** Embedding clustering (`SpeakerProfile`), voice-driven speaker naming (*"this is Priya"*), non-destructive cluster merges, and retroactive utterance reassignment in Room (schema v7).
-
-### 🔀 4. Hybrid LLM Router (`LAN_PC` → `LOCAL_LLM` → `GEMINI_CLOUD`)
-- **Priority #1 — LAN PC (`:plugins:llm-lan-spooler`):** OpenAI-compatible LAN inference server (`/health` & `/v1/models` probes, Tink-encrypted bearer token, durable Room `PendingLlmJob` outbox with WorkManager `UNMETERED` background flushing).
-- **Priority #2 — Local LLM Slot:** Clean plugin contract ready for on-device GGUF/MediaPipe weights (`Unavailable` until installed).
-- **Priority #3 — Cloud Gemini (`:plugins:llm-gemini`):** `gemini-3.5-flash-lite` (fast extraction/chat) and `gemini-3.8-flash` (deep synthesis) using header-based `x-goog-api-key` auth backed by Google Tink + Android Keystore.
-
-### 🔒 5. Security, SAF Storage & Adaptive UI
-- **Tink Keystore Vault (`:core:security`):** Encrypts Gemini API keys, Hugging Face tokens, and LAN bearer tokens; redacted automatically in SAF JSON exports.
-- **UI Themes & Tiers:** Curated OLED dark gradients (`#0F141C` → `#07090E`), Material You dynamic color, crisp Light mode, and `Smart` / `Advanced` / `Developer` setting tiers.
+- **Three Operating Modes:**
+  - **Interrupt:** Proactive conflict and reminder alerts with configurable confidence thresholds, topic cooldowns, and quiet hours.
+  - **Reply:** Hands-free wake-word assistant with a custom bot name, voice acoustic alias training, and natural follow-up listening.
+  - **Record:** Continuous background audio capture with deferred batch transcription and structured notes.
+- **Offline Speech & Speaker ID:** Downloads open-source Alpha Cephei Vosk models (Hindi Small/Large, Indian English) on demand into app-private storage, alongside optional Android SpeechRecognizer and on-device speaker clustering.
+- **Flexible AI Routing:** Routes intelligence to your own OpenAI-compatible LAN PC server first, with optional on-device local slots and BYOK Google Gemini cloud fallback.
+- **Personalised Mode (Opt-In):** A single toggle that tunes sensitivity and response timing locally based on your usage, with one-tap reset in Settings.
+- **Adaptive Android UI:** Curated dark OLED themes, Material You dynamic color, crisp Light mode, and `Smart` / `Advanced` / `Developer` setting tiers.
 
 ---
 
-## 🏛️ Modular Plugin Architecture
+## How It Works (First-Start Setup)
 
-```text
-Madhumangal
-├── app/                          # Jetpack Compose UI, MainViewModel, Hilt composition root
-├── core/
-│   ├── plugin-api/               # Pure Kotlin contracts (SttPlugin, LlmProviderPlugin, ModePolicy, PersonalizerPlugin)
-│   ├── kernel/                   # PluginRegistry & SharedFlow EventBus (depends only on :core:plugin-api)
-│   ├── audio/                    # AudioRecord capture, DualAudioBus, DiskRingBufferWriter, EnergyVad
-│   ├── database/                 # Room v7 (entities, DAOs, explicit migrations 1->7)
-│   └── security/                 # Google Tink AEAD Keystore CredentialVault
-└── plugins/
-    ├── stt-vosk/                 # Offline Vosk STT plugin
-    ├── stt-android/              # Android SpeechRecognizer plugin
-    ├── diarization-sherpa/       # Speaker embedding clustering, merge & retroactive naming
-    ├── voice-interrupter/        # Dynamic wake-word detector & voice speaker-naming parser
-    ├── llm-lan-spooler/          # OpenAI-compatible LAN server + Room/WorkManager outbox
-    ├── llm-gemini/               # Gemini 3.5-flash-lite / 3.8-flash provider
-    ├── llm-router/               # Priority HybridLlmRouter
-    ├── action-calendar/          # CalendarContract action executor
-    ├── action-alarm/             # AlarmClock action executor
-    ├── trigger-geofence/         # Contextual geofence/schedule triggers
-    ├── mode-policies/            # INTERRUPT / REPLY / RECORD ModeEngine & LiveConflictInterrupter
-    └── personalization/          # Personalised Mode BehaviorAdapter & AdaptationLog rollback
-```
+1. **Install & Grant Permissions:** Install the APK and grant microphone (and optional notification/calendar) permissions when prompted.
+2. **Choose Language & Mode:** Pick Hindi, Hinglish, or English and select `Interrupt`, `Reply`, or `Record` in the onboarding wizard.
+3. **Download an Offline Voice Model:** Open **Settings → Speech Models** to download a Vosk offline model (about 45 MB for Hindi Small) — no model weights are bundled in the APK.
+4. **Optional AI & Storage Setup:** Point to a local LAN inference server or add your own Gemini API key in Settings, and optionally pick a custom Storage Access Framework (SAF) folder for backups.
 
 ---
 
-## 🚀 Building, Testing & Releases
+## Privacy Pledge
 
-### Prerequisites
-- **JDK:** 17 (required for Gradle test workers / Robolectric)
-- **Android SDK:** `compileSdk 36`, `targetSdk 36`, `minSdk 26`
+- **Local-First by Default:** Audio recordings, transcripts, notes, and speaker labels stay on your device.
+- **Zero Trackers & Zero Ads:** No Google Play Services, Firebase, analytics SDKs, ad networks, or telemetry beacons.
+- **Hardware-Backed Secret Storage:** API keys and LAN bearer tokens are encrypted with Android Keystore and Google Tink, and automatically redacted from settings exports.
+- **Honest Optional Cloud:** Cloud inference runs only if you explicitly configure a Gemini API key or a LAN server endpoint.
 
-### Local Commands
+---
+
+## Install & Build
+
+### Pre-built APKs
+Download pre-release builds from [GitHub Releases](https://github.com/Saurabhkumargoel/madhumangal/releases) (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, or `universal`) and verify checksums with `SHA256SUMS.txt`.
+
+### Build from Source
+**Prerequisites:** JDK 17 and Android SDK (`compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`).
+
 ```bash
-# Run all Android & pure-JVM kernel unit tests
+# Run Android & pure-JVM kernel unit tests
 ./gradlew testDebugUnitTest :core:kernel:test --no-daemon
 
-# Build Debug APK (auto-copied to .shared/Madhumangal_v*.apk)
+# Build Debug APK (copied to .shared/Madhumangal_v*.apk)
 ./gradlew assembleDebug --no-daemon
 
-# Build Multi-ABI Release APKs (arm64-v8a, armeabi-v7a, x86_64, x86, universal)
+# Build Multi-ABI Release APKs
 ./gradlew :app:assembleRelease -PenableAbiSplits=true --no-daemon
 
-# Run Python release/notification tooling tests
-python -m unittest discover -s tools -p "test_*.py"
+# Run static quality & F-Droid compliance gates
+python3 tools/check_static_gates.py
+python3 tools/check_fdroid_compliance.py
 ```
 
-### Multi-ABI GitHub Releases & Versioning
-- **Pre-Launch `0.x` Versioning:** Public app versions stay on `0.x` (`VERSION_CODE < 10000`, currently `0.1.0-alpha.1` / `101`) using deterministic `MAJOR*10000 + MINOR*100 + PATCH*10 + STAGE` until the `1.0.0` (`10000`) F-Droid launch. See [`docs/FDROID.md`](docs/FDROID.md).
-- Tagging `vX.Y.Z` (or running `.github/workflows/release_apk.yml`) builds and attaches all **5 ABI-split APKs** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `universal`), per-APK `.sha256` files, `SHA256SUMS.txt`, and auto-generated `RELEASE_NOTES.md`.
+Public builds remain on `0.x` (`VERSION_CODE < 10000`) until stable `1.0.0` readiness; see [docs/FDROID.md](docs/FDROID.md) for reproducible build details.
 
 ---
 
-## 👥 Contributing & Conventions
+## Feedback & Bug Reports
 
-- Branches: `feature/<desc>`, `bug/<desc>`, `hotfix/<desc>`, `chore/<desc>` (never commit directly to `main`).
-- Quality Gates: 100% of `.kt` files `<= 400` lines, zero `runBlocking` in `src/main`, zero `fallbackToDestructiveMigration`, zero `?key=` query params, and dynamic bot identity everywhere.
+Found a crash, UX friction, or have a feature idea? Open a structured report via [GitHub Issues](https://github.com/Saurabhkumargoel/madhumangal/issues/new/choose).
 
-## 📄 License
+---
 
-Licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [`LICENSE`](LICENSE) and [`SUPPORT.md`](SUPPORT.md).
+## License & Attribution
+
+See [`LICENSE`](LICENSE) for licensing terms and [`NOTICE`](NOTICE) for required copyright and repository attribution notices.
+
+## Voluntary Support
+
+Madhumangal has zero paywalls. If you would like to support development voluntarily, see [`SUPPORT.md`](SUPPORT.md).

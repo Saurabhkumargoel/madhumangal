@@ -39,7 +39,7 @@ internal fun shareLogFiles(context: Context, files: List<File>, isHindi: Boolean
             val uris = ArrayList(existing.map { FileProvider.getUriForFile(context, authority, it) })
             val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                putExtra(Intent.EXTRA_SUBJECT, "Madhu Mangal Log Files (${existing.size})")
+                putExtra(Intent.EXTRA_SUBJECT, "Madhumangal Log Files (${existing.size})")
                 type = "text/plain"
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }

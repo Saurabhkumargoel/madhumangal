@@ -31,7 +31,7 @@ object ReleaseNotesRegistry {
                 ReleaseHighlight("NEW", "🔮 2.5x Voice Orb & Dev Mode Customizer: Scaled voice orb 2.5x with fixed center anchor (no jumping when touched) and dev mode sliders for scale & offset."),
                 ReleaseHighlight("NEW", "⚡ Safe 'Run Flow' Confirmation Dialog: Prompts before running heavy AI/STT pipeline with customizable options (Notes, Tasks, STT Model)."),
                 ReleaseHighlight("IMPROVEMENT", "⏱️ 30-Minute Slices & 10s Overlap Defaults: Professional long-duration background audio recording standard."),
-                ReleaseHighlight("IMPROVEMENT", "🏷️ Madhu Mangal Branding: Added space in app name ('Madhu Mangal') and unified assistant title.")
+                ReleaseHighlight("IMPROVEMENT", "🏷️ Madhumangal Branding: Unified app name ('Madhumangal') and assistant title.")
             )
         ),
         ReleaseEntry(

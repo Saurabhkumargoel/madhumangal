@@ -4,7 +4,7 @@
 **Status:** Step 1 — Spec Gate Approved Layout
 
 ## 1. Environment & Android SDK Gate
-- `local.properties` points `sdk.dir` to `C:\Users\saura\AppData\Local\Android\Sdk`.
+- `local.properties` points `sdk.dir` to `%LOCALAPPDATA%\Android\Sdk`.
 - `Sdk/licenses/android-sdk-license` is present and accepted (`24333f8a63b6825ea9c5514f83c2829b004d1fee`).
 - `Sdk/build-tools/36.0.0` is installed.
 - `Sdk/platforms/android-36` is **not yet present** on disk (`android-34` and `android-37.0` are installed); `sdkmanager.bat` is not present under `cmdline-tools/`. Because SDK licenses are already accepted and Gradle is not forced `--offline`, AGP `9.4.1` auto-downloads `platforms;android-36` on the first online Gradle build for `compileSdk = 36`. If building offline, install `Android SDK Platform 36` via Android Studio SDK Manager first.
