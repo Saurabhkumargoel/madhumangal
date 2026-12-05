@@ -69,3 +69,10 @@ interface DiarizationPlugin : MadhuPlugin {
     suspend fun diarize(audioFilePath: String, sampleRateHz: Int = 16_000): Result<List<SpeakerSegment>>
     suspend fun matchSpeaker(embedding: FloatArray): String?
 }
+
+/** Cross-plugin contract for resolving unnamed speaker clusters and applying retroactive rename/merge. */
+interface SpeakerIdentityOperations {
+    suspend fun findLastUnknownSpeakerId(): Long?
+    suspend fun renameSpeaker(speakerId: Long, displayName: String): Result<Unit>
+    suspend fun mergeSpeakers(sourceId: Long, targetId: Long): Result<Unit>
+}

@@ -21,6 +21,18 @@ interface SpeakerProfileDao {
     @Query("SELECT * FROM speaker_profiles WHERE label = :label LIMIT 1")
     suspend fun getByLabel(label: String): SpeakerProfile?
 
+    @Query("SELECT * FROM speaker_profiles WHERE displayName = :displayName AND mergedIntoId IS NULL LIMIT 1")
+    suspend fun getByDisplayName(displayName: String): SpeakerProfile?
+
+    @Query("SELECT * FROM speaker_profiles WHERE mergedIntoId IS NULL ORDER BY isSelf DESC, label ASC")
+    suspend fun getActiveProfiles(): List<SpeakerProfile>
+
+    @Query("SELECT * FROM speaker_profiles WHERE mergedIntoId IS NULL ORDER BY isSelf DESC, label ASC")
+    fun getActiveProfilesFlow(): Flow<List<SpeakerProfile>>
+
+    @Query("SELECT * FROM speaker_profiles WHERE mergedIntoId = :targetId")
+    suspend fun getMergedChildren(targetId: Long): List<SpeakerProfile>
+
     @Query("SELECT * FROM speaker_profiles WHERE isSelf = 1 LIMIT 1")
     suspend fun getSelfProfile(): SpeakerProfile?
 

@@ -5,12 +5,14 @@ import com.madhumangal.core.pluginapi.PluginCategory
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.core.pluginapi.events.EventBus
 import com.madhumangal.core.pluginapi.events.MadhuEvent
+import com.madhumangal.core.pluginapi.stt.SpeakerIdentityOperations
 import com.madhumangal.core.pluginapi.voice.VoiceEvaluationInput
 import com.madhumangal.core.pluginapi.voice.VoiceEvaluationResult
 import com.madhumangal.core.pluginapi.voice.VoiceInterrupterPlugin
 import com.madhumangal.core.pluginapi.voice.VoiceRuntimeConfigProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,10 +23,15 @@ import javax.inject.Singleton
 @Singleton
 class DynamicVoiceInterrupterPlugin @Inject constructor(
     private val configProvider: VoiceRuntimeConfigProvider,
-    private val eventBus: EventBus
+    private val eventBus: EventBus,
+    private val speakerIdentityOps: Optional<SpeakerIdentityOperations>
 ) : VoiceInterrupterPlugin {
 
-    constructor(configProvider: VoiceRuntimeConfigProvider) : this(configProvider, NoOpEventBus)
+    constructor(
+        configProvider: VoiceRuntimeConfigProvider,
+        eventBus: EventBus = NoOpEventBus,
+        speakerIdentityOperations: SpeakerIdentityOperations? = null
+    ) : this(configProvider, eventBus, Optional.ofNullable(speakerIdentityOperations))
 
     override val pluginId: String = PLUGIN_ID
     override val displayName: String = "Dynamic Voice Interrupter"
@@ -111,27 +118,44 @@ class DynamicVoiceInterrupterPlugin @Inject constructor(
                 lastAcceptedNormalizedText = normalizedForDedupe
                 lastAcceptedTimestampMs = input.timestampMs
             }
+            val renamedTo = maybeApplyVoiceSpeakerNaming(wakeMatch.strippedQuery)
             return VoiceEvaluationResult.AcceptedQuery(
                 queryText = wakeMatch.strippedQuery,
                 triggeredByWakeWord = true,
-                matchedWakeToken = wakeMatch.matchedToken
+                matchedWakeToken = wakeMatch.matchedToken,
+                speakerRenamedTo = renamedTo
             )
         }
 
-        synchronized(stateLock) {
+        val followUpQuery = synchronized(stateLock) {
             if (_isFollowUpWindowActive && _remainingWindowSeconds > 0) {
                 _remainingWindowSeconds = FOLLOW_UP_WINDOW_SECONDS
                 lastAcceptedNormalizedText = normalizedForDedupe
                 lastAcceptedTimestampMs = input.timestampMs
-                return VoiceEvaluationResult.AcceptedQuery(
-                    queryText = DynamicWakeWordMatcher.normalizeUnicode(input.transcript),
-                    triggeredByWakeWord = false,
-                    matchedWakeToken = null
-                )
+                DynamicWakeWordMatcher.normalizeUnicode(input.transcript)
+            } else {
+                null
             }
+        }
+        if (followUpQuery != null) {
+            val renamedTo = maybeApplyVoiceSpeakerNaming(followUpQuery)
+            return VoiceEvaluationResult.AcceptedQuery(
+                queryText = followUpQuery,
+                triggeredByWakeWord = false,
+                matchedWakeToken = null,
+                speakerRenamedTo = renamedTo
+            )
         }
 
         return VoiceEvaluationResult.Ignored
+    }
+
+    private suspend fun maybeApplyVoiceSpeakerNaming(strippedQuery: String): String? {
+        val candidateName = VoiceSpeakerNamingParser.extractSpeakerName(strippedQuery) ?: return null
+        val ops = speakerIdentityOps.orElse(null) ?: return null
+        val unknownSpeakerId = ops.findLastUnknownSpeakerId() ?: return null
+        val result = ops.renameSpeaker(unknownSpeakerId, candidateName)
+        return if (result.isSuccess) candidateName else null
     }
 
     override fun onTtsStarted(nowMs: Long) {
