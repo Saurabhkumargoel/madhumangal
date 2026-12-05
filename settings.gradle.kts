@@ -35,5 +35,6 @@ include(
     ":plugins:llm-lan-spooler",
     ":plugins:llm-router",
     ":plugins:mode-policies",
-    ":plugins:personalization"
+    ":plugins:personalization",
+    ":plugins:telemetry-optin"
 )

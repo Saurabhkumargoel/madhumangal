@@ -1,0 +1,180 @@
+name: Self-Hosted F-Droid Repo
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag (defaults to latest release)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  publish-fdroid-repo:
+    name: Build & Publish F-Droid Repo (gh-pages)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check F-Droid repo keystore secrets
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "HAS_FDROID_KEYSTORE=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_FDROID_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "::notice::FDROID_KEYSTORE_BASE64 (or password/alias) is not configured yet. Skipping F-Droid repo signing and gh-pages publish (see docs/SELF_HOSTED_REPO.md)."
+          fi
+
+      - name: Set up JDK 17 (Temurin)
+        if: env.HAS_FDROID_KEYSTORE == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install fdroidserver and ensure Android build-tools
+        if: env.HAS_FDROID_KEYSTORE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y fdroidserver
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -d "$SDK_ROOT/build-tools" ]; then
+            LATEST_BT="$(ls -1 "$SDK_ROOT/build-tools" | sort -V | tail -n 1 || true)"
+            if [ -n "$LATEST_BT" ]; then
+              echo "$SDK_ROOT/build-tools/$LATEST_BT" >> "$GITHUB_PATH"
+            fi
+          fi
+
+      - name: Fetch release APKs, generate F-Droid index, and stage repo/
+        if: env.HAS_FDROID_KEYSTORE == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG_EVENT: ${{ github.event.release.tag_name }}
+          KS_B64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.FDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$RUNNER_TEMP/fdroid_work"
+          KEYSTORE_FILE="$RUNNER_TEMP/fdroid-repo.keystore"
+          rm -rf "$WORK_DIR"
+          mkdir -p "$WORK_DIR/repo" "$WORK_DIR/metadata/com.madhumangal"
+
+          printf "%s" "$KS_B64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+
+          if [ -n "$RELEASE_TAG_EVENT" ]; then
+            TARGET_TAG="$RELEASE_TAG_EVENT"
+          elif [ -n "$INPUT_TAG" ]; then
+            TARGET_TAG="$INPUT_TAG"
+          else
+            TARGET_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName')"
+          fi
+          if [ -z "$TARGET_TAG" ]; then
+            echo "::notice::No GitHub Release found yet; skipping F-Droid repo update."
+            echo "SKIP_PUBLISH=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          gh release download "$TARGET_TAG" --pattern '*.apk' --dir "$WORK_DIR/repo"
+          if ! ls "$WORK_DIR/repo"/*.apk >/dev/null 2>&1; then
+            echo "No APKs found in release $TARGET_TAG"
+            exit 1
+          fi
+
+          cp fdroid/com.madhumangal.yml "$WORK_DIR/metadata/com.madhumangal.yml"
+          cp -r fastlane/metadata/android/* "$WORK_DIR/metadata/com.madhumangal/"
+          cp fastlane/metadata/android/en-US/images/icon.png "$WORK_DIR/repo/icon.png"
+
+          OWNER_LOWER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          REPO_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}/repo"
+
+          cat > "$WORK_DIR/config.yml" <<EOF
+          repo_url: "$REPO_URL"
+          repo_name: "Madhumangal F-Droid Repo"
+          repo_icon: "icon.png"
+          repo_description: "Official self-hosted F-Droid & Neo Store repository for Madhumangal."
+          keystore: "$KEYSTORE_FILE"
+          keystorepass: "$KS_PASS"
+          keypass: "$KEY_PASS"
+          repo_keyalias: "$KEY_ALIAS"
+          archive_older: 2
+          EOF
+          chmod 600 "$WORK_DIR/config.yml"
+
+          (cd "$WORK_DIR" && fdroid update --create-metadata)
+          echo "REPO_STAGE_DIR=$WORK_DIR/repo" >> "$GITHUB_ENV"
+          echo "TARGET_TAG=$TARGET_TAG" >> "$GITHUB_ENV"
+          echo "SKIP_PUBLISH=false" >> "$GITHUB_ENV"
+
+      - name: Publish repo/ to gh-pages branch
+        if: env.HAS_FDROID_KEYSTORE == 'true' && env.SKIP_PUBLISH == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PAGES_DIR="$RUNNER_TEMP/gh_pages_work"
+          rm -rf "$PAGES_DIR"
+          git clone --depth 1 --branch gh-pages "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$PAGES_DIR" 2>/dev/null || {
+            mkdir -p "$PAGES_DIR"
+            git -C "$PAGES_DIR" init -b gh-pages
+            git -C "$PAGES_DIR" remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          }
+
+          rm -rf "$PAGES_DIR/repo"
+          mkdir -p "$PAGES_DIR/repo"
+          cp -r "$REPO_STAGE_DIR"/. "$PAGES_DIR/repo/"
+          touch "$PAGES_DIR/.nojekyll"
+
+          OWNER_LOWER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          cat > "$PAGES_DIR/index.html" <<EOF
+          <!doctype html>
+          <html lang="en"><head><meta charset="utf-8"><title>Madhumangal F-Droid Repo</title></head>
+          <body>
+            <h1>Madhumangal F-Droid Repository</h1>
+            <p>Add in <strong>Neo Store</strong>, <strong>F-Droid</strong>, or <strong>Obtainium</strong>:</p>
+            <p><code>https://${OWNER_LOWER}.github.io/${REPO_NAME}/repo</code></p>
+          </body></html>
+          EOF
+
+          git -C "$PAGES_DIR" config user.name "github-actions[bot]"
+          git -C "$PAGES_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$PAGES_DIR" add -A
+          if ! git -C "$PAGES_DIR" diff --cached --quiet; then
+            git -C "$PAGES_DIR" commit -m "Update F-Droid repo for ${TARGET_TAG}"
+            git -C "$PAGES_DIR" push origin gh-pages
+          else
+            echo "No changes to gh-pages."
+          fi
+
+      - name: Clean up temporary F-Droid secrets
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/fdroid-repo.keystore" "$RUNNER_TEMP/fdroid_work/config.yml"

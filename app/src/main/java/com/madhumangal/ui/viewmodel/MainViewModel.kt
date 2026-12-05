@@ -21,6 +21,7 @@ import com.madhumangal.data.PreferencesRepository
 import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.TranscriptionWithAudio
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.plugins.telemetry.TelemetryConsentState
 import com.madhumangal.stt.VoskSTTEngine
 import com.madhumangal.util.AppLogger
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isCheckingPlugins: StateFlow<Boolean> = pluginDelegate.isCheckingPlugins
     val pendingLanJobs: StateFlow<List<PendingLlmJob>> = pluginDelegate.pendingLanJobs
     val isFlushingLanJobs: StateFlow<Boolean> = pluginDelegate.isFlushingLanJobs
+    val telemetryConsentState: StateFlow<TelemetryConsentState> = pluginDelegate.telemetryConsentState
+    val telemetryEventCount: StateFlow<Int> = pluginDelegate.telemetryEventCount
 
     var isSettingsGeneralExpanded by mutableStateOf(true)
     var isSettingsStorageExpanded by mutableStateOf(true)
@@ -172,7 +175,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefsDelegate.updateBaseStorageSelection(resolvedPath, treeUri)
     fun resetStoragePathsToDefault() = prefsDelegate.resetStoragePathsToDefault()
     fun updateSettingsMode(mode: SettingsMode) = prefsDelegate.updateSettingsMode(mode)
-    fun updateHasCompletedOnboarding(completed: Boolean) = prefsDelegate.updateHasCompletedOnboarding(completed)
+    fun updateHasCompletedOnboarding(completed: Boolean) {
+        prefsDelegate.updateHasCompletedOnboarding(completed)
+        if (completed) pluginDelegate.recordTelemetryUxCount("onboarding_completed", "done")
+    }
     fun completeOnboarding() = updateHasCompletedOnboarding(true)
     fun updateSelectedCalendarApp(app: String) = prefsDelegate.updateSelectedCalendarApp(app)
     fun updateDevAdvancedVisibleSettings(settings: Set<String>) = prefsDelegate.updateDevAdvancedVisibleSettings(settings)
@@ -200,7 +206,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateHomeCardLayout(scale: Float, unit: String, offsetX: Float, offsetY: Float) =
         prefsDelegate.updateHomeCardLayout(scale, unit, offsetX, offsetY)
     fun updateMediaViewMode(mode: String) = prefsDelegate.updateMediaViewMode(mode)
-    fun updateOperatingMode(modeName: String) = prefsDelegate.updateOperatingMode(modeName)
+    fun updateOperatingMode(modeName: String) {
+        prefsDelegate.updateOperatingMode(modeName)
+        pluginDelegate.recordTelemetryUxCount("mode_switch", modeName)
+    }
     fun updatePersonalizedModeEnabled(enabled: Boolean) = prefsDelegate.updatePersonalizedModeEnabled(enabled)
     fun updateAutoStartOnBoot(enabled: Boolean) = prefsDelegate.updateAutoStartOnBoot(enabled)
     fun updateLanEndpointUrl(url: String) = prefsDelegate.updateLanEndpointUrl(url)
@@ -215,6 +224,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun triggerRecordBatchProcessNow() = prefsDelegate.triggerRecordBatchProcessNow()
     fun refreshPluginHealth() = pluginDelegate.refreshPluginHealth()
     fun togglePluginEnabled(pluginId: String, enabled: Boolean) = pluginDelegate.togglePluginEnabled(pluginId, enabled)
+    fun updateTelemetryCrashEnabled(enabled: Boolean) = pluginDelegate.updateTelemetryCrashEnabled(enabled)
+    fun updateTelemetrySttHealthEnabled(enabled: Boolean) = pluginDelegate.updateTelemetrySttHealthEnabled(enabled)
+    fun updateTelemetryCoarseUxEnabled(enabled: Boolean) = pluginDelegate.updateTelemetryCoarseUxEnabled(enabled)
+    fun exportTelemetryJson(): String = pluginDelegate.exportTelemetryJson()
+    fun eraseLocalTelemetry() = pluginDelegate.eraseLocalTelemetry()
+    fun recordTelemetryUxCount(metric: String, detail: String = "") = pluginDelegate.recordTelemetryUxCount(metric, detail)
     fun refreshPendingLanJobs() = pluginDelegate.refreshPendingLanJobs()
     fun flushPendingLanJobs(onComplete: (Int, String) -> Unit = { _, _ -> }) = pluginDelegate.flushPendingLanJobs(onComplete)
     fun deletePendingLanJob(jobId: String) = pluginDelegate.deletePendingLanJob(jobId)

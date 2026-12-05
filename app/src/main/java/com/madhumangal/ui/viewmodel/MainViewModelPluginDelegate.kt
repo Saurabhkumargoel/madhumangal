@@ -14,6 +14,8 @@ import com.madhumangal.plugins.llm.lan.LanEndpointValidator
 import com.madhumangal.plugins.llm.lan.LanSpoolerFlushWorker
 import com.madhumangal.plugins.llm.lan.LanSpoolerLlmPlugin
 import com.madhumangal.plugins.mode.ModeEngineEntryPoint
+import com.madhumangal.plugins.telemetry.OptInTelemetryPlugin
+import com.madhumangal.plugins.telemetry.TelemetryConsentState
 import com.madhumangal.util.AppLogger
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,19 @@ internal class MainViewModelPluginDelegate(
     private val _isFlushingLanJobs = MutableStateFlow(false)
     val isFlushingLanJobs: StateFlow<Boolean> = _isFlushingLanJobs.asStateFlow()
 
+    private val telemetryPlugin: OptInTelemetryPlugin? by lazy {
+        runCatching {
+            app.pluginRegistry.findById(OptInTelemetryPlugin.PLUGIN_ID) as? OptInTelemetryPlugin
+        }.getOrNull()
+    }
+    val telemetryConsentState: StateFlow<TelemetryConsentState>
+        get() = telemetryPlugin?.consentState ?: fallbackTelemetryConsent
+    val telemetryEventCount: StateFlow<Int>
+        get() = telemetryPlugin?.eventCount ?: fallbackTelemetryCount
+
+    private val fallbackTelemetryConsent = MutableStateFlow(TelemetryConsentState())
+    private val fallbackTelemetryCount = MutableStateFlow(0)
+
     init {
         scope.launch(Dispatchers.IO) {
             pendingLlmJobDao.getPendingCountFlow().collect {
@@ -65,7 +80,35 @@ internal class MainViewModelPluginDelegate(
     fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
         scope.launch(Dispatchers.IO) {
             prefsRepo.togglePluginEnabled(pluginId, enabled)
+            telemetryPlugin?.recordCoarseUxCount("plugin_toggled", detail = "$pluginId:$enabled")
         }
+    }
+
+    fun updateTelemetryCrashEnabled(enabled: Boolean) {
+        telemetryPlugin?.setCrashDiagnosticsEnabled(enabled)
+        refreshPluginHealth()
+    }
+
+    fun updateTelemetrySttHealthEnabled(enabled: Boolean) {
+        telemetryPlugin?.setSttHealthEnabled(enabled)
+        refreshPluginHealth()
+    }
+
+    fun updateTelemetryCoarseUxEnabled(enabled: Boolean) {
+        telemetryPlugin?.setCoarseUxCountsEnabled(enabled)
+        refreshPluginHealth()
+    }
+
+    fun exportTelemetryJson(): String =
+        telemetryPlugin?.exportInspectableJson() ?: "{\"consent\":{\"crashDiagnosticsEnabled\":false,\"sttHealthEnabled\":false,\"coarseUxCountsEnabled\":false},\"eventCount\":0,\"events\":[]}"
+
+    fun eraseLocalTelemetry() {
+        telemetryPlugin?.eraseAll()
+        refreshPluginHealth()
+    }
+
+    fun recordTelemetryUxCount(metric: String, detail: String = "") {
+        telemetryPlugin?.recordCoarseUxCount(metric = metric, detail = detail)
     }
 
     fun refreshPendingLanJobs() {
