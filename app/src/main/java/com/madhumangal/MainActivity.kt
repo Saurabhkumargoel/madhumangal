@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.madhumangal.ui.components.ModeAndPersonalizationStrip
@@ -62,6 +65,9 @@ class MainActivity : ComponentActivity() {
                 val createdSegmentsCount by viewModel.createdSegmentsCount.collectAsState()
                 val isSpeechDetected by viewModel.isSpeechDetected.collectAsState()
                 val statusMessage by viewModel.statusMessage.collectAsState()
+                val pendingLanJobCount by viewModel.pendingLanJobCount.collectAsState()
+                var pluginManagerTrigger by remember { mutableIntStateOf(0) }
+                var pendingJobsTrigger by remember { mutableIntStateOf(0) }
                 val isHindi = userPreferences.appLanguage.startsWith("hi")
 
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -71,7 +77,10 @@ class MainActivity : ComponentActivity() {
                         isHindi = isHindi,
                         onSelectMode = { viewModel.updateOperatingMode(it) },
                         onTogglePersonalized = { viewModel.updatePersonalizedModeEnabled(it) },
-                        onProcessBatchNow = { viewModel.triggerRecordBatchProcessNow() }
+                        onProcessBatchNow = { viewModel.triggerRecordBatchProcessNow() },
+                        pendingJobsCount = pendingLanJobCount,
+                        onOpenPlugins = { pluginManagerTrigger++ },
+                        onOpenPendingJobs = { pendingJobsTrigger++ }
                     )
                     Box(modifier = Modifier.weight(1f)) {
                         MainScreen(
@@ -84,7 +93,9 @@ class MainActivity : ComponentActivity() {
                             createdSegmentsCount = createdSegmentsCount,
                             isSpeechDetected = isSpeechDetected,
                             statusMessage = statusMessage,
-                            onRequestPermission = { checkAndRequestPermissions() }
+                            onRequestPermission = { checkAndRequestPermissions() },
+                            pluginManagerTrigger = pluginManagerTrigger,
+                            pendingJobsTrigger = pendingJobsTrigger
                         )
                     }
                 }

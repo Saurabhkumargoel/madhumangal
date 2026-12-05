@@ -44,6 +44,9 @@ fun ModeAndPersonalizationStrip(
     onSelectMode: (String) -> Unit,
     onTogglePersonalized: (Boolean) -> Unit,
     onProcessBatchNow: () -> Unit,
+    pendingJobsCount: Int = 0,
+    onOpenPlugins: (() -> Unit)? = null,
+    onOpenPendingJobs: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeAccent = Color(0xFF10B981)
@@ -123,19 +126,54 @@ fun ModeAndPersonalizationStrip(
                 )
             }
 
-            if (operatingMode.equals("RECORD", ignoreCase = true)) {
-                OutlinedButton(
-                    onClick = onProcessBatchNow,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, Color(0xFF222F3E)),
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                ) {
-                    Text(
-                        text = if (isHindi) "अभी प्रोसेस करें" else "Process Now",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = activeAccent
-                    )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onOpenPendingJobs != null && pendingJobsCount > 0) {
+                    OutlinedButton(
+                        onClick = onOpenPendingJobs,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B)),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Text(
+                            text = "Queue ($pendingJobsCount)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFF59E0B)
+                        )
+                    }
+                }
+                if (operatingMode.equals("RECORD", ignoreCase = true)) {
+                    OutlinedButton(
+                        onClick = onProcessBatchNow,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF222F3E)),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "अभी प्रोसेस करें" else "Process Now",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = activeAccent
+                        )
+                    }
+                }
+                if (onOpenPlugins != null) {
+                    OutlinedButton(
+                        onClick = onOpenPlugins,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF222F3E)),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "प्लगइन" else "Plugins",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                    }
                 }
             }
         }

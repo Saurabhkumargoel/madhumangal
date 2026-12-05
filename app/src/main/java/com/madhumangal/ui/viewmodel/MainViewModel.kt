@@ -10,6 +10,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.audio.AudioRecordingState
+import com.madhumangal.core.database.PendingLlmJob
+import com.madhumangal.core.database.SpeakerProfile
+import com.madhumangal.core.kernel.PluginHealthEntry
 import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.ChatMessage
 import com.madhumangal.data.ModelValidationResult
@@ -38,6 +41,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val transcriptionDao = app.database.transcriptionDao()
     private val noteTaskDao = app.database.noteTaskDao()
     private val aiChatDao = app.database.aiChatDao()
+    private val pendingLlmJobDao = app.database.pendingLlmJobDao()
+    private val speakerProfileDao = app.database.speakerProfileDao()
 
     val userPreferences: StateFlow<UserPreferences> = prefsRepo.userPreferencesFlow
         .stateIn(viewModelScope, SharingStarted.Lazily, UserPreferences())
@@ -47,6 +52,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val lowHangingFruits: StateFlow<List<NoteTask>> = noteTaskDao.getLowHangingFruits()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val speakerProfiles: StateFlow<List<SpeakerProfile>> = speakerProfileDao.getActiveProfilesFlow()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val pendingLanJobCount: StateFlow<Int> = pendingLlmJobDao.getPendingCountFlow()
+        .stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     val isServiceRunning: StateFlow<Boolean> = AudioRecordingState.isRunning
     val currentAmplitude: StateFlow<Float> = AudioRecordingState.currentAmplitude
@@ -77,6 +88,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val taskDelegate = MainViewModelTaskDelegate(app, viewModelScope, noteTaskDao, prefsRepo)
     private val aiDelegate = MainViewModelAiDelegate(app, viewModelScope, prefsRepo, transcriptionDao, noteTaskDao, aiChatDao, transcriptions)
     private val transcriptDelegate = MainViewModelTranscriptDelegate(app, viewModelScope, prefsRepo, transcriptionDao, noteTaskDao)
+    private val pluginDelegate = MainViewModelPluginDelegate(app, viewModelScope, prefsRepo, pendingLlmJobDao)
 
     val modelDownloadStates: StateFlow<Map<String, ModelDownloadProgress>> = modelDelegate.modelDownloadStates
     val transcribingIds: StateFlow<Set<Long>> = transcriptDelegate.transcribingIds
@@ -88,6 +100,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferencesRepository: PreferencesRepository get() = prefsRepo
     val chatMessages: StateFlow<List<ChatMessage>> = aiDelegate.chatMessages
     val isAiThinking: StateFlow<Boolean> = aiDelegate.isAiThinking
+    val pluginHealthEntries: StateFlow<List<PluginHealthEntry>> = pluginDelegate.pluginHealthEntries
+    val isCheckingPlugins: StateFlow<Boolean> = pluginDelegate.isCheckingPlugins
+    val pendingLanJobs: StateFlow<List<PendingLlmJob>> = pluginDelegate.pendingLanJobs
+    val isFlushingLanJobs: StateFlow<Boolean> = pluginDelegate.isFlushingLanJobs
 
     var isSettingsGeneralExpanded by mutableStateOf(false)
     var isSettingsStorageExpanded by mutableStateOf(true)
@@ -168,6 +184,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateOperatingMode(modeName: String) = prefsDelegate.updateOperatingMode(modeName)
     fun updatePersonalizedModeEnabled(enabled: Boolean) = prefsDelegate.updatePersonalizedModeEnabled(enabled)
     fun triggerRecordBatchProcessNow() = prefsDelegate.triggerRecordBatchProcessNow()
+    fun refreshPluginHealth() = pluginDelegate.refreshPluginHealth()
+    fun togglePluginEnabled(pluginId: String, enabled: Boolean) = pluginDelegate.togglePluginEnabled(pluginId, enabled)
+    fun refreshPendingLanJobs() = pluginDelegate.refreshPendingLanJobs()
+    fun flushPendingLanJobs(onComplete: (Int, String) -> Unit = { _, _ -> }) = pluginDelegate.flushPendingLanJobs(onComplete)
+    fun deletePendingLanJob(jobId: String) = pluginDelegate.deletePendingLanJob(jobId)
+    fun renameSpeaker(speakerId: Long, newLabel: String) = pluginDelegate.renameSpeaker(speakerId, newLabel)
+    fun mergeSpeakers(sourceId: Long, targetId: Long) = pluginDelegate.mergeSpeakers(sourceId, targetId)
     fun updateFontScale(scale: Float) = prefsDelegate.updateFontScale(scale)
     fun updateFontMode(mode: String) = prefsDelegate.updateFontMode(mode)
     fun updateCustomThemeJson(json: String) = prefsDelegate.updateCustomThemeJson(json)
