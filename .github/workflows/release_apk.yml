@@ -1,0 +1,184 @@
+name: Multi-ABI Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v2.0.0)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark GitHub Release as pre-release"
+        required: false
+        type: boolean
+        default: false
+      custom_notes:
+        description: "Optional custom release notes markdown"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Multi-ABI Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Resolve release metadata
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_CUSTOM_NOTES: ${{ inputs.custom_notes }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "Release tag cannot be empty"
+            exit 1
+          fi
+          VERSION_NAME="${TAG#v}"
+          IS_PRERELEASE="false"
+          if [ "$INPUT_PRERELEASE" = "true" ] || [[ "$TAG" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          {
+            echo "TAG=$TAG"
+            echo "VERSION_NAME=$VERSION_NAME"
+            echo "IS_PRERELEASE=$IS_PRERELEASE"
+          } >> "$GITHUB_ENV"
+          {
+            echo "CUSTOM_NOTES<<__EOF_CUSTOM_NOTES__"
+            printf "%s\n" "$INPUT_CUSTOM_NOTES"
+            echo "__EOF_CUSTOM_NOTES__"
+          } >> "$GITHUB_ENV"
+
+      - name: Run Gradle unit test gate
+        run: ./gradlew testDebugUnitTest :core:kernel:test --no-daemon
+
+      - name: Run Python tooling tests
+        run: python -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Configure release signing (optional keystore)
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASSWORD" ] && [ -n "$KS_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            printf "%s" "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KS_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+              echo "SIGNED_MODE=release"
+            } >> "$GITHUB_ENV"
+            echo "Configured release keystore signing."
+          else
+            echo "SIGNED_MODE=debug" >> "$GITHUB_ENV"
+            echo "Release keystore secrets not set; using debug signing fallback."
+          fi
+
+      - name: Build multi-ABI release APKs
+        run: ./gradlew :app:assembleRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" --no-daemon
+
+      - name: Normalize all 5 APKs into dist/
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          OUT_DIR="app/build/outputs/apk/release"
+          COUNT=0
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
+            SRC="$(find "$OUT_DIR" -maxdepth 2 -type f -name "*-${ABI}-*.apk" | head -n 1 || true)"
+            if [ -z "$SRC" ] || [ ! -s "$SRC" ]; then
+              echo "Missing or empty APK for ABI: $ABI in $OUT_DIR"
+              ls -la "$OUT_DIR" || true
+              exit 1
+            fi
+            DEST="dist/Madhumangal-v${VERSION_NAME}-${ABI}.apk"
+            cp "$SRC" "$DEST"
+            COUNT=$((COUNT + 1))
+          done
+          if [ "$COUNT" -ne 5 ]; then
+            echo "Expected 5 APKs, found $COUNT"
+            exit 1
+          fi
+          ls -lh dist/
+
+      - name: Generate SHA-256 checksums and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/generate_release_notes.py \
+            --tag "$TAG" \
+            --apk-dir dist \
+            --out-notes dist/RELEASE_NOTES.md \
+            --out-checksums dist/SHA256SUMS.txt \
+            --signed-mode "$SIGNED_MODE" \
+            --custom-notes "$CUSTOM_NOTES"
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Upload release dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: madhumangal-release-${{ env.VERSION_NAME }}
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Madhumangal ${{ env.TAG }}
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+          files: |
+            dist/*.apk
+            dist/*.sha256
+            dist/SHA256SUMS.txt
