@@ -123,10 +123,20 @@ def check_fdroid_compliance(repo_root: Path) -> list[str]:
     version_code = props.get("VERSION_CODE", "").strip()
     if version_code.isdigit() and int(version_code) > 0:
         changelog_path = en_us_dir / "changelogs" / f"{version_code}.txt"
-        if not changelog_path.is_file() or not changelog_path.read_text(encoding="utf-8").strip():
+        if not changelog_path.is_file():
             failures.append(
                 f"[5/5] FAIL: Missing or empty fastlane/metadata/android/en-US/changelogs/{version_code}.txt"
             )
+        else:
+            changelog_text = changelog_path.read_text(encoding="utf-8").strip()
+            if not changelog_text:
+                failures.append(
+                    f"[5/5] FAIL: Missing or empty fastlane/metadata/android/en-US/changelogs/{version_code}.txt"
+                )
+            elif len(changelog_text) > 500:
+                failures.append(
+                    f"[5/5] FAIL: fastlane/metadata/android/en-US/changelogs/{version_code}.txt exceeds 500 chars ({len(changelog_text)})"
+                )
 
     return failures
 

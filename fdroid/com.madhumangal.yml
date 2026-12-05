@@ -18,15 +18,17 @@ AntiFeatures:
 RepoType: git
 Repo: https://github.com/Saurabhkumargoel/madhumangal.git
 
+# Current development stays on 0.x (VERSION_CODE < 10000) until F-Droid launch.
+# Planned first F-Droid stable release entry:
 Builds:
-  - versionName: 2.0.0-alpha.2
-    versionCode: 20002
-    commit: v2.0.0-alpha.2
-    subdir: app
-    gradle:
-      - yes
+  # - versionName: 1.0.0
+  #   versionCode: 10000
+  #   commit: v1.0.0
+  #   subdir: app
+  #   gradle:
+  #     - yes
 
-AutoUpdateMode: Version
-UpdateCheckMode: Tags
-CurrentVersion: 2.0.0-alpha.2
-CurrentVersionCode: 20002
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags ^v[1-9]\d*\.\d+\.\d+$
+CurrentVersion: 0.1.0-alpha.1
+CurrentVersionCode: 101

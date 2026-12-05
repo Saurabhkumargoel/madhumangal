@@ -47,3 +47,8 @@ Cross-module contracts MUST be proposed in `plans/` and landed in `:core:plugin-
 - Default integration policy: once a change passes code review, full tests, and static gates, merge cleanly into `main` and push `origin main`.
 - Commit only after all unit tests, build checks, and static gates pass.
 - Push to `origin` ONLY when `qa-verifier` signs off green across unit tests, debug APK verification, and static gates.
+
+## Versioning Policy (LOCKED)
+- Keep `VERSION_NAME` in `version.properties` on `0.x.y` (`VERSION_CODE < 10000`) for all builds until the user explicitly requests publishing `1.0.0` (`VERSION_CODE=10000`) to F-Droid. Do NOT bump to `1.0` or `2.0` automatically.
+- Deterministic formula: `MAJOR*10000 + MINOR*100 + PATCH*10 + STAGE` (e.g., `0.1.0-alpha.1` = `101`, `0.1.0-alpha.2` = `102`, `0.2.0-beta.1` = `201`, F-Droid `1.0.0` = `10000`).
+- Keep `fastlane/metadata/android/en-US/changelogs/<VERSION_CODE>.txt` (`<= 500` chars) aligned with `version.properties`.

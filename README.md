@@ -93,8 +93,9 @@ Madhumangal
 python -m unittest discover -s tools -p "test_*.py"
 ```
 
-### Multi-ABI GitHub Releases
-Tagging `vX.Y.Z` (or running `.github/workflows/release_apk.yml`) builds and attaches all **5 ABI-split APKs** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `universal`), per-APK `.sha256` files, `SHA256SUMS.txt`, and auto-generated `RELEASE_NOTES.md`.
+### Multi-ABI GitHub Releases & Versioning
+- **Pre-Launch `0.x` Versioning:** Public app versions stay on `0.x` (`VERSION_CODE < 10000`, currently `0.1.0-alpha.1` / `101`) using deterministic `MAJOR*10000 + MINOR*100 + PATCH*10 + STAGE` until the `1.0.0` (`10000`) F-Droid launch. See [`docs/FDROID.md`](docs/FDROID.md).
+- Tagging `vX.Y.Z` (or running `.github/workflows/release_apk.yml`) builds and attaches all **5 ABI-split APKs** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `universal`), per-APK `.sha256` files, `SHA256SUMS.txt`, and auto-generated `RELEASE_NOTES.md`.
 
 ---
 
