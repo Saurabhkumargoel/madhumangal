@@ -78,9 +78,19 @@ fun SettingsAiAndLanSection(
     var lanTokenDraft by remember { mutableStateOf("") }
     var isTestingLan by remember { mutableStateOf(false) }
     var lanHealthStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var showPairingDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.loadLanAuthToken { lanTokenDraft = it }
+    }
+
+    if (showPairingDialog) {
+        ZeroFirewallPairingDialog(
+            viewModel = viewModel,
+            userPreferences = userPreferences,
+            onTokenPaired = { newToken -> lanTokenDraft = newToken },
+            onDismiss = { showPairingDialog = false }
+        )
     }
 
     SettingsSectionCard {
@@ -97,6 +107,8 @@ fun SettingsAiAndLanSection(
                 isTestingLan = isTestingLan,
                 lanHealthStatus = lanHealthStatus,
                 routeOrder = userPreferences.llmRouteOrder,
+                pairedPcSummary = userPreferences.pairedPcName.takeIf { it.isNotBlank() }?.let { "$it (${userPreferences.pairedPcId})" },
+                onOpenPairing = { showPairingDialog = true },
                 onSaveAndTest = {
                     isTestingLan = true
                     viewModel.updateLanModelName(lanModelDraft)
@@ -224,18 +236,13 @@ fun SettingsAiAndLanSection(
 
 @Composable
 private fun LanPcRoutingCard(
-    lanUrlDraft: String,
-    onLanUrlChange: (String) -> Unit,
-    lanModelDraft: String,
-    onLanModelChange: (String) -> Unit,
-    lanTokenDraft: String,
-    onLanTokenChange: (String) -> Unit,
-    showLanToken: Boolean,
-    onToggleShowLanToken: () -> Unit,
-    isTestingLan: Boolean,
-    lanHealthStatus: Pair<Boolean, String>?,
-    routeOrder: String,
-    onSaveAndTest: () -> Unit
+    lanUrlDraft: String, onLanUrlChange: (String) -> Unit,
+    lanModelDraft: String, onLanModelChange: (String) -> Unit,
+    lanTokenDraft: String, onLanTokenChange: (String) -> Unit,
+    showLanToken: Boolean, onToggleShowLanToken: () -> Unit,
+    isTestingLan: Boolean, lanHealthStatus: Pair<Boolean, String>?,
+    routeOrder: String, pairedPcSummary: String?,
+    onOpenPairing: () -> Unit, onSaveAndTest: () -> Unit
 ) {
     SettingsOptionCard(borderColor = PrimaryBlue.copy(alpha = 0.45f)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -250,44 +257,29 @@ private fun LanPcRoutingCard(
         }
         Text("Route Priority: $routeOrder (spools to outbox when LAN PC is offline)", fontSize = 10.sp, color = TextMuted)
         OutlinedTextField(
-            value = lanUrlDraft,
-            onValueChange = onLanUrlChange,
-            label = { Text("LAN Endpoint URL", fontSize = 11.sp) },
-            placeholder = { Text("http://192.168.1.50:11434", fontSize = 11.sp) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(8.dp)
+            value = lanUrlDraft, onValueChange = onLanUrlChange, singleLine = true, shape = RoundedCornerShape(8.dp),
+            label = { Text("LAN Endpoint URL", fontSize = 11.sp) }, placeholder = { Text("http://192.168.1.50:11434", fontSize = 11.sp) },
+            modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = lanModelDraft,
-            onValueChange = onLanModelChange,
-            label = { Text("LAN Model ID", fontSize = 11.sp) },
-            placeholder = { Text("qwen2.5:7b", fontSize = 11.sp) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(8.dp)
+            value = lanModelDraft, onValueChange = onLanModelChange, singleLine = true, shape = RoundedCornerShape(8.dp),
+            label = { Text("LAN Model ID", fontSize = 11.sp) }, placeholder = { Text("qwen2.5:7b", fontSize = 11.sp) },
+            modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = lanTokenDraft,
-            onValueChange = onLanTokenChange,
-            label = { Text("LAN Bearer Token (Tink Vault)", fontSize = 11.sp) },
-            placeholder = { Text("Optional bearer token", fontSize = 11.sp) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
+            value = lanTokenDraft, onValueChange = onLanTokenChange, singleLine = true, shape = RoundedCornerShape(8.dp),
+            label = { Text("LAN Bearer Token (Tink Vault)", fontSize = 11.sp) }, placeholder = { Text("Optional bearer token", fontSize = 11.sp) },
             visualTransformation = if (showLanToken) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 IconButton(onClick = onToggleShowLanToken) {
                     Icon(if (showLanToken) Icons.Default.Visibility else Icons.Default.VisibilityOff, contentDescription = "Toggle token", tint = TextMuted)
                 }
             },
-            shape = RoundedCornerShape(8.dp)
+            modifier = Modifier.fillMaxWidth()
         )
         Button(
-            onClick = onSaveAndTest,
-            enabled = !isTestingLan,
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-            modifier = Modifier.fillMaxWidth().height(36.dp)
+            onClick = onSaveAndTest, enabled = !isTestingLan, shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue), modifier = Modifier.fillMaxWidth().height(36.dp)
         ) {
             if (isTestingLan) {
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = DarkBackground)
@@ -299,8 +291,12 @@ private fun LanPcRoutingCard(
                 Text("Save & Test LAN /health", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DarkBackground)
             }
         }
-        lanHealthStatus?.let { (ok, msg) ->
-            Text(msg, fontSize = 10.sp, color = if (ok) Color(0xFF10B981) else Color(0xFFF59E0B))
+        lanHealthStatus?.let { (ok, msg) -> Text(msg, fontSize = 10.sp, color = if (ok) Color(0xFF10B981) else Color(0xFFF59E0B)) }
+        OutlinedButton(onClick = onOpenPairing, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().height(38.dp)) {
+            Text(
+                if (pairedPcSummary != null) "Pair with PC (Zero-Firewall) • $pairedPcSummary" else "Pair with PC (Zero-Firewall)",
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue
+            )
         }
     }
 }

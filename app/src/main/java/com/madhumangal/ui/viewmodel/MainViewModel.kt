@@ -228,6 +228,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateLanModelName(model: String) = prefsDelegate.updateLanModelName(model)
     fun updateLlmRouteOrder(order: String) = prefsDelegate.updateLlmRouteOrder(order)
     fun updateLanAuthToken(token: String) = prefsDelegate.updateLanAuthToken(token)
+    suspend fun saveZeroFirewallPairing(pcId: String, pcName: String, whitelisted: Boolean, token: String) =
+        prefsDelegate.saveZeroFirewallPairing(pcId, pcName, whitelisted, token)
     fun loadLanAuthToken(onLoaded: (String) -> Unit) = prefsDelegate.loadLanAuthToken(onLoaded)
     fun resetPersonalizedAdaptations(onComplete: (Boolean, String) -> Unit = { _, _ -> }) =
         pluginDelegate.resetPersonalizedAdaptations(onComplete)

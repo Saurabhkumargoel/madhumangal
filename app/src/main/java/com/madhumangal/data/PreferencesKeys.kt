@@ -106,6 +106,9 @@ internal object PreferencesKeys {
     val IDEA_TARGET_FOLDER = stringPreferencesKey("idea_target_folder")
     val IDEA_CREATION_GATE = stringPreferencesKey("idea_creation_gate")
     val IDEA_GIT_PRIVACY = stringPreferencesKey("idea_git_privacy")
+    val PAIRED_PC_ID = stringPreferencesKey("paired_pc_id")
+    val PAIRED_PC_NAME = stringPreferencesKey("paired_pc_name")
+    val WHITELISTED_PC_IDS = stringSetPreferencesKey("whitelisted_pc_ids")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -224,7 +227,10 @@ internal fun mapPreferencesToUserPreferences(
         ideaCreationGate = preferences[PreferencesKeys.IDEA_CREATION_GATE]
             ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_GATE_CONFIRM,
         ideaGitPrivacy = preferences[PreferencesKeys.IDEA_GIT_PRIVACY]
-            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_GIT_LOCAL_ONLY
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_GIT_LOCAL_ONLY,
+        pairedPcId = preferences[PreferencesKeys.PAIRED_PC_ID] ?: "",
+        pairedPcName = preferences[PreferencesKeys.PAIRED_PC_NAME] ?: "",
+        whitelistedPcIds = preferences[PreferencesKeys.WHITELISTED_PC_IDS] ?: emptySet()
     )
 }
 

@@ -88,7 +88,10 @@ data class UserPreferences(
     val ideaStartingEngine: String = IDEA_ENGINE_ANTIGRAVITY,
     val ideaTargetFolder: String = IDEA_FOLDER_IDEAS,
     val ideaCreationGate: String = IDEA_GATE_CONFIRM,
-    val ideaGitPrivacy: String = IDEA_GIT_LOCAL_ONLY
+    val ideaGitPrivacy: String = IDEA_GIT_LOCAL_ONLY,
+    val pairedPcId: String = "",
+    val pairedPcName: String = "",
+    val whitelistedPcIds: Set<String> = emptySet()
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER

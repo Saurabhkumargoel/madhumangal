@@ -170,6 +170,10 @@ internal class MainViewModelPrefsDelegate(
     fun updateLlmRouteOrder(order: String) = launchPref { prefsRepo.updateLlmRouteOrder(order) }
     fun updateLanAuthToken(token: String) = launchPref { prefsRepo.updateLanAuthToken(token) }
 
+    suspend fun saveZeroFirewallPairing(pcId: String, pcName: String, whitelisted: Boolean, token: String) {
+        prefsRepo.savePairedPc(pcId, pcName, whitelisted, token)
+    }
+
     fun loadLanAuthToken(onLoaded: (String) -> Unit) {
         scope.launch(Dispatchers.IO) {
             val token = prefsRepo.getLanAuthToken()

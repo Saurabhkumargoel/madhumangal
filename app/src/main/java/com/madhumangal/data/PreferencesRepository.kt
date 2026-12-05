@@ -282,6 +282,16 @@ class PreferencesRepository(
     suspend fun getLanAuthToken(): String =
         credentialVault?.getSecret(SecretAliases.LAN_PC_AUTH_TOKEN)?.getOrNull().orEmpty()
 
+    suspend fun savePairedPc(pcId: String, pcName: String, whitelisted: Boolean, token: String) {
+        updateLanAuthToken(token)
+        context.dataStore.edit { prefs ->
+            prefs[PreferencesKeys.PAIRED_PC_ID] = pcId.trim()
+            prefs[PreferencesKeys.PAIRED_PC_NAME] = pcName.trim()
+            val cur = prefs[PreferencesKeys.WHITELISTED_PC_IDS] ?: emptySet()
+            prefs[PreferencesKeys.WHITELISTED_PC_IDS] = if (whitelisted) cur + pcId.trim() else cur - pcId.trim()
+        }
+    }
+
     suspend fun updateOperatingMode(modeName: String) {
         val normalized = modeName.trim().uppercase()
             .takeIf { it == "INTERRUPT" || it == "REPLY" || it == "RECORD" } ?: "REPLY"
