@@ -11,6 +11,18 @@ import java.util.Date
 import java.util.Locale
 
 val buildTimestamp = SimpleDateFormat("yyyy.MM.dd.HHmm", Locale.US).format(Date())
+val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
+val versionNameOverride = project.findProperty("versionNameOverride")?.toString()?.takeIf { it.isNotBlank() }
+
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = releaseKeystorePath != null &&
+    file(releaseKeystorePath).exists() &&
+    !releaseKeystorePassword.isNullOrEmpty() &&
+    releaseKeyAlias != null &&
+    !releaseKeyPassword.isNullOrEmpty()
 
 android {
     namespace = "com.madhumangal"
@@ -21,7 +33,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.currentTimeMillis() / 1000).toInt()
-        versionName = "0.0.$buildTimestamp"
+        versionName = versionNameOverride ?: "0.0.$buildTimestamp"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -29,9 +41,36 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    if (enableAbiSplits) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+                isUniversalApk = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -125,6 +164,8 @@ tasks.register("exportApkToShared") {
     }
 }
 
-tasks.matching { it.name == "assembleDebug" }.configureEach {
-    finalizedBy("exportApkToShared")
+if (!enableAbiSplits) {
+    tasks.matching { it.name == "assembleDebug" }.configureEach {
+        finalizedBy("exportApkToShared")
+    }
 }
