@@ -167,6 +167,7 @@ class PreferencesRepository(
     suspend fun updateCustomThemeJson(json: String) = setKey(PreferencesKeys.CUSTOM_THEME_JSON, json)
     suspend fun updateCustomAiModels(json: String) = setKey(PreferencesKeys.CUSTOM_AI_MODELS, json)
     suspend fun updateTtsSpeed(speed: Float) = setKey(PreferencesKeys.TTS_SPEED, speed)
+    suspend fun updateSelectedTtsVoice(voiceName: String) = setKey(PreferencesKeys.SELECTED_TTS_VOICE, voiceName)
     suspend fun updateLogFileExtension(ext: String) = setKey(PreferencesKeys.LOG_FILE_EXTENSION, ext)
     suspend fun updateRecorderLayoutMode(mode: String) = setKey(PreferencesKeys.RECORDER_LAYOUT_MODE, mode)
     suspend fun updateDefaultAbortSelection(selection: String) = setKey(PreferencesKeys.DEFAULT_ABORT_SELECTION, selection)

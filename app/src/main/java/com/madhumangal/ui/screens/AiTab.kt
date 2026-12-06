@@ -74,6 +74,7 @@ import com.madhumangal.ui.theme.SurfaceDark
 import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.viewmodel.MainViewModel
+import com.madhumangal.util.TtsVoiceHelper
 import com.madhumangal.util.AppStrings
 import java.util.Locale
 
@@ -113,13 +114,16 @@ fun AiTab(
         isSpeaking = true; isPaused = false
     }
 
-    DisposableEffect(userPreferences.aiLanguage) {
+    DisposableEffect(userPreferences.aiLanguage, userPreferences.selectedTtsVoice) {
         var ttsInstance: TextToSpeech? = null
         ttsInstance = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val locale = if (userPreferences.aiLanguage == "hi") Locale("hi", "IN") else Locale.ENGLISH
-                val avail = ttsInstance?.isLanguageAvailable(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                ttsInstance?.language = if (avail >= TextToSpeech.LANG_AVAILABLE) locale else Locale.getDefault()
+                TtsVoiceHelper.applyVoice(
+                    tts = ttsInstance,
+                    selectedVoiceName = userPreferences.selectedTtsVoice,
+                    fallbackLocale = locale
+                )
                 ttsInstance?.setSpeechRate(ttsSpeed)
             }
         }

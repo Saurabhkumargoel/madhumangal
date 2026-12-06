@@ -198,6 +198,7 @@ internal class MainViewModelPrefsDelegate(
     fun updateCustomThemeJson(json: String) = launchPref { prefsRepo.updateCustomThemeJson(json) }
     fun updateAiLanguage(lang: String) = launchPref { prefsRepo.updateAiLanguage(lang) }
     fun updateTtsSpeed(speed: Float) = launchPref { prefsRepo.updateTtsSpeed(speed) }
+    fun updateSelectedTtsVoice(voiceName: String) = launchPref { prefsRepo.updateSelectedTtsVoice(voiceName) }
     fun updateCustomAiModels(models: String) = launchPref { prefsRepo.updateCustomAiModels(models) }
     fun updateActiveTheme(themeKey: String) = launchPref { prefsRepo.updateActiveTheme(themeKey) }
     fun updateCustomSystemPrompt(prompt: String) = launchPref { prefsRepo.updateCustomSystemPrompt(prompt) }

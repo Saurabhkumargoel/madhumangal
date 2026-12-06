@@ -84,13 +84,19 @@ internal class MainViewModelAiDelegate(
                         if (!webResult.isNullOrBlank()) appendLine("\nWeb Search Result:\n$webResult")
                     }
                     val assistantName = prefs.customBotName.ifBlank { "Assistant" }
+                    val baseInstruction = prefs.customSystemPrompt.ifBlank {
+                        "You are $assistantName, a warm, intelligent, concise personal assistant in Madhumangal. Answer the user helpfully in Hindi, Hinglish, or English depending on their input. Keep responses natural, direct, and conversational."
+                    }
+                    val languageDirective = when (prefs.aiLanguage.trim().lowercase(Locale.ROOT)) {
+                        "hi", "hindi" -> "\n\nCRITICAL: Reply strictly in Hindi using Devanagari script (हिंदी). Do NOT reply in English."
+                        "hinglish" -> "\n\nCRITICAL: Reply in natural Romanized Hinglish (Hindi words written in Latin/English script). Do NOT reply in pure English or Devanagari."
+                        else -> ""
+                    }
                     val geminiResult = GeminiApiService.chatWithGemini(
                         query = query,
                         apiKey = prefs.cloudApiKey,
                         model = GeminiApiService.normalizeModelName(prefs.cloudModelName),
-                        systemInstruction = prefs.customSystemPrompt.ifBlank {
-                            "You are $assistantName, a warm, intelligent, concise personal assistant in Madhumangal. Answer the user helpfully in Hindi, Hinglish, or English depending on their input. Keep responses natural, direct, and conversational."
-                        },
+                        systemInstruction = baseInstruction + languageDirective,
                         contextInfo = contextInfo
                     )
                     val text = geminiResult.getOrNull()

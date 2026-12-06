@@ -1,6 +1,9 @@
 package com.madhumangal.ui.screens
 
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +39,7 @@ import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.viewmodel.MainViewModel
+import com.madhumangal.util.TtsVoiceHelper
 import com.madhumangal.util.AppStrings
 import java.util.Locale
 
@@ -145,6 +149,73 @@ fun SettingsGeneralSection(
                     steps = 14,
                     colors = SliderDefaults.colors(thumbColor = PrimaryBlue, activeTrackColor = PrimaryBlue)
                 )
+            }
+
+            SettingsOptionCard {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var installedVoices by remember { mutableStateOf<List<Voice>>(emptyList()) }
+                var voiceMenuExpanded by remember { mutableStateOf(false) }
+
+                DisposableEffect(Unit) {
+                    var tts: TextToSpeech? = null
+                    tts = TextToSpeech(context) { status ->
+                        if (status == TextToSpeech.SUCCESS) {
+                            installedVoices = TtsVoiceHelper.listInstalledVoices(tts)
+                        }
+                    }
+                    onDispose {
+                        tts.stop()
+                        tts.shutdown()
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { voiceMenuExpanded = true },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isHindi) "TTS आवाज़ चुनें" else "TTS Voice",
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            fontSize = 12.sp
+                        )
+                        val selectedLabel = userPreferences.selectedTtsVoice.ifBlank {
+                            if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default"
+                        }
+                        Text(
+                            text = selectedLabel,
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = PrimaryBlue)
+                }
+
+                DropdownMenu(
+                    expanded = voiceMenuExpanded,
+                    onDismissRequest = { voiceMenuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default") },
+                        onClick = {
+                            viewModel.updateSelectedTtsVoice("")
+                            voiceMenuExpanded = false
+                        }
+                    )
+                    installedVoices.forEach { voice ->
+                        DropdownMenuItem(
+                            text = { Text("${voice.locale.displayName} (${voice.name})") },
+                            onClick = {
+                                viewModel.updateSelectedTtsVoice(voice.name)
+                                voiceMenuExpanded = false
+                            }
+                        )
+                    }
+                }
             }
 
             SettingsOptionCard {

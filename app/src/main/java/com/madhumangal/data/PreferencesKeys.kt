@@ -58,6 +58,7 @@ internal object PreferencesKeys {
     val CUSTOM_THEME_JSON = stringPreferencesKey("custom_theme_json")
     val CUSTOM_AI_MODELS = stringPreferencesKey("custom_ai_models")
     val TTS_SPEED = floatPreferencesKey("tts_speed")
+    val SELECTED_TTS_VOICE = stringPreferencesKey("selected_tts_voice")
     val BOT_CUSTOM_ACTIONS = stringPreferencesKey("bot_custom_actions")
     val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
     val BOT_INTERRUPTION_NOISE_GATE_DB = intPreferencesKey("bot_interruption_noise_gate_db")
@@ -164,6 +165,7 @@ internal fun mapPreferencesToUserPreferences(
         customThemeJson = preferences[PreferencesKeys.CUSTOM_THEME_JSON] ?: "",
         customAiModels = preferences[PreferencesKeys.CUSTOM_AI_MODELS] ?: "",
         ttsSpeed = preferences[PreferencesKeys.TTS_SPEED] ?: 1.0f,
+        selectedTtsVoice = preferences[PreferencesKeys.SELECTED_TTS_VOICE] ?: "",
         pinnedCategories = preferences[PreferencesKeys.PINNED_CATEGORIES] ?: setOf("Urgent", "Shopping"),
         customCategories = preferences[PreferencesKeys.CUSTOM_CATEGORIES] ?: emptySet(),
         downloadedModels = preferences[PreferencesKeys.DOWNLOADED_MODELS] ?: emptySet(),
@@ -314,6 +316,7 @@ internal fun writeUserPreferencesToMutablePrefs(
     preferences[PreferencesKeys.CUSTOM_THEME_JSON] = p.customThemeJson
     preferences[PreferencesKeys.CUSTOM_AI_MODELS] = p.customAiModels
     preferences[PreferencesKeys.TTS_SPEED] = p.ttsSpeed
+    preferences[PreferencesKeys.SELECTED_TTS_VOICE] = p.selectedTtsVoice
     preferences[PreferencesKeys.PINNED_CATEGORIES] = p.pinnedCategories
     preferences[PreferencesKeys.CUSTOM_CATEGORIES] = p.customCategories
     preferences[PreferencesKeys.LOG_FILE_EXTENSION] = p.logFileExtension

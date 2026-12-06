@@ -33,6 +33,7 @@ data class UserPreferences(
     val customThemeJson: String = "",
     val customAiModels: String = "",
     val ttsSpeed: Float = 1.0f,
+    val selectedTtsVoice: String = "",
     val pinnedCategories: Set<String> = setOf("Urgent", "Shopping"),
     val customCategories: Set<String> = emptySet(),
     val downloadedModels: Set<String> = emptySet(),

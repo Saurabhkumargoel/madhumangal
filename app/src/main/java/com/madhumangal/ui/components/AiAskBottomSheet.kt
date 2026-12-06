@@ -77,6 +77,7 @@ import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.theme.TextSecondary
 import com.madhumangal.ui.viewmodel.MainViewModel
+import com.madhumangal.util.TtsVoiceHelper
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,18 +100,15 @@ fun AiAskBottomSheet(
     val listState = rememberLazyListState()
 
     // Initialize TextToSpeech engine
-    DisposableEffect(Unit) {
+    DisposableEffect(userPreferences.selectedTtsVoice) {
         var ttsInstance: TextToSpeech? = null
         ttsInstance = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                // Try Indian English or Hindi Locale
-                val hiLocale = Locale("hi", "IN")
-                val langAvailable = ttsInstance?.isLanguageAvailable(hiLocale) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                if (langAvailable >= TextToSpeech.LANG_AVAILABLE) {
-                    ttsInstance?.language = hiLocale
-                } else {
-                    ttsInstance?.language = Locale.getDefault()
-                }
+                TtsVoiceHelper.applyVoice(
+                    tts = ttsInstance,
+                    selectedVoiceName = userPreferences.selectedTtsVoice,
+                    fallbackLocale = Locale("hi", "IN")
+                )
             }
         }
         ttsEngine = ttsInstance

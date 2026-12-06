@@ -52,6 +52,7 @@ object SettingsExportHelper {
             put("customThemeJson", prefs.customThemeJson)
             put("customAiModels", prefs.customAiModels)
             put("ttsSpeed", prefs.ttsSpeed.toDouble())
+            put("selectedTtsVoice", prefs.selectedTtsVoice)
             put("pinnedCategories", JSONArray(prefs.pinnedCategories))
             put("customCategories", JSONArray(prefs.customCategories))
             put("downloadedModels", JSONArray(prefs.downloadedModels))
@@ -129,6 +130,7 @@ object SettingsExportHelper {
                 customThemeJson = root.optString("customThemeJson", ""),
                 customAiModels = root.optString("customAiModels", ""),
                 ttsSpeed = root.optDouble("ttsSpeed", 1.0).toFloat(),
+                selectedTtsVoice = root.optString("selectedTtsVoice", ""),
                 pinnedCategories = optStringSet("pinnedCategories", setOf("Urgent", "Shopping")),
                 customCategories = optStringSet("customCategories", emptySet()),
                 downloadedModels = optStringSet("downloadedModels", emptySet()),

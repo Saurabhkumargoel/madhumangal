@@ -254,6 +254,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCustomThemeJson(json: String) = prefsDelegate.updateCustomThemeJson(json)
     fun updateAiLanguage(lang: String) = prefsDelegate.updateAiLanguage(lang)
     fun updateTtsSpeed(speed: Float) = prefsDelegate.updateTtsSpeed(speed)
+    fun updateSelectedTtsVoice(voiceName: String) = prefsDelegate.updateSelectedTtsVoice(voiceName)
     fun updateCustomAiModels(models: String) = prefsDelegate.updateCustomAiModels(models)
     fun updateActiveTheme(themeKey: String) = prefsDelegate.updateActiveTheme(themeKey)
     fun updateLastExportSourcePath(path: String) = prefsDelegate.updateLastExportSourcePath(path)

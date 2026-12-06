@@ -23,6 +23,7 @@ import com.madhumangal.data.NoteTask
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.plugins.voiceinterrupter.DynamicWakeWordMatcher
 import com.madhumangal.ui.viewmodel.MainViewModel
+import com.madhumangal.util.TtsVoiceHelper
 import com.madhumangal.util.ReminderHelper
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -252,13 +253,16 @@ fun rememberHomeVoiceController(
     }
     controller.latestPrefs = userPreferences
 
-    DisposableEffect(userPreferences.aiLanguage, userPreferences.ttsSpeed) {
+    DisposableEffect(userPreferences.aiLanguage, userPreferences.ttsSpeed, userPreferences.selectedTtsVoice) {
         var ttsInstance: TextToSpeech? = null
         ttsInstance = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 val locale = if (userPreferences.aiLanguage == "hi") Locale("hi", "IN") else Locale.ENGLISH
-                val available = ttsInstance?.isLanguageAvailable(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                ttsInstance?.language = if (available >= TextToSpeech.LANG_AVAILABLE) locale else Locale.getDefault()
+                TtsVoiceHelper.applyVoice(
+                    tts = ttsInstance,
+                    selectedVoiceName = userPreferences.selectedTtsVoice,
+                    fallbackLocale = locale
+                )
                 ttsInstance?.setSpeechRate(userPreferences.ttsSpeed)
             }
         }

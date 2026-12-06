@@ -20,6 +20,7 @@ data class FirstLaunchWizardState(
 
 data class FirstLaunchWizardCompletion(
     val appLanguage: String,
+    val aiLanguage: String,
     val speechLanguage: String,
     val assistantName: String,
     val settingsMode: SettingsMode,
@@ -104,8 +105,14 @@ object FirstLaunchWizardReducer {
         } else {
             UserPreferences.STT_MODEL_GOOGLE_SPEECH
         }
+        val resolvedAppLanguage = if (state.appLanguage.equals("hinglish", ignoreCase = true)) {
+            "en"
+        } else {
+            state.appLanguage
+        }
         return FirstLaunchWizardCompletion(
-            appLanguage = state.appLanguage,
+            appLanguage = resolvedAppLanguage,
+            aiLanguage = state.appLanguage,
             speechLanguage = speechLanguageTag(state.appLanguage),
             assistantName = cleanName,
             settingsMode = SettingsMode.SMART,

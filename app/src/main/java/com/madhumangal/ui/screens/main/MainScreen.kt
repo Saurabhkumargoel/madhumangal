@@ -345,6 +345,7 @@ fun MainScreen(
                 onCancelOfflineModelDownload = { modelId -> viewModel.cancelModelDownload(modelId) },
                 onComplete = { completion ->
                     viewModel.updateAppLanguage(completion.appLanguage)
+                    viewModel.updateAiLanguage(completion.aiLanguage)
                     viewModel.updateLanguage(completion.speechLanguage)
                     viewModel.updateCustomBotName(completion.assistantName)
                     viewModel.updateSettingsMode(completion.settingsMode)
