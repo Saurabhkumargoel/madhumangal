@@ -86,6 +86,7 @@ class AudioRecordingService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        (applicationContext as MadhumangalApplication).voiceAssistantManager
         val audioDir = AppStorageManager.getAudioDirectory(applicationContext)
 
         bufferManager = AudioBufferManager(

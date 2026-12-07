@@ -6,8 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
+import com.madhumangal.MadhumangalApplication
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -92,63 +91,23 @@ fun AiTab(
     val botName = userPreferences.customBotName.trim().ifBlank { "Assistant" }
 
     var inputQuery by remember { mutableStateOf("") }
+    val voiceAssistantManager = remember(context) {
+        (context.applicationContext as MadhumangalApplication).voiceAssistantManager
+    }
     var isVoiceOutputEnabled by remember { mutableStateOf(true) }
-    var isSpeaking by remember { mutableStateOf(false) }
-    var isPaused by remember { mutableStateOf(false) }
-    var speechSentences by remember { mutableStateOf<List<String>>(emptyList()) }
-    var currentSentenceIndex by remember { mutableIntStateOf(0) }
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    val isSpeaking by voiceAssistantManager.isBotSpeaking.collectAsState()
+    val isPaused by voiceAssistantManager.isPaused.collectAsState()
     var ttsSpeed by remember { mutableFloatStateOf(userPreferences.ttsSpeed) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showSpeedPresets by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    fun speakSentenceAt(index: Int) {
-        if (!isVoiceOutputEnabled || speechSentences.isEmpty()) return
-        if (index >= speechSentences.size) {
-            isSpeaking = false; isPaused = false; currentSentenceIndex = 0; return
-        }
-        currentSentenceIndex = index
-        ttsEngine?.setSpeechRate(ttsSpeed)
-        ttsEngine?.speak(speechSentences[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
-        isSpeaking = true; isPaused = false
-    }
-
-    DisposableEffect(userPreferences.aiLanguage, userPreferences.selectedTtsVoice) {
-        var ttsInstance: TextToSpeech? = null
-        ttsInstance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val locale = if (userPreferences.aiLanguage == "hi") Locale("hi", "IN") else Locale.ENGLISH
-                TtsVoiceHelper.applyVoice(
-                    tts = ttsInstance,
-                    selectedVoiceName = userPreferences.selectedTtsVoice,
-                    fallbackLocale = locale
-                )
-                ttsInstance?.setSpeechRate(ttsSpeed)
-            }
-        }
-        ttsInstance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) { isSpeaking = true; isPaused = false }
-            override fun onDone(utteranceId: String?) {
-                val nextIdx = (utteranceId?.toIntOrNull() ?: 0) + 1
-                if (nextIdx < speechSentences.size && isSpeaking && !isPaused) speakSentenceAt(nextIdx)
-                else { isSpeaking = false; isPaused = false; currentSentenceIndex = 0 }
-            }
-            override fun onError(utteranceId: String?) { isSpeaking = false; isPaused = false }
-        })
-        ttsEngine = ttsInstance
-        onDispose { ttsInstance.stop(); ttsInstance.shutdown() }
-    }
-
     fun startSpeech(text: String) {
         if (!isVoiceOutputEnabled) return
-        val clean = text.replace(Regex("[*•_#\\[\\]\\-]"), " ").trim()
-        val sList = clean.split(Regex("(?<=[.?!।\n])\\s+")).map { it.trim() }.filter { it.isNotBlank() }
-        speechSentences = if (sList.isNotEmpty()) sList else listOf(clean)
-        speakSentenceAt(0)
+        voiceAssistantManager.speakSentences(text, ttsSpeed)
     }
 
-    fun stopSpeaking() { ttsEngine?.stop(); isSpeaking = false; isPaused = false; currentSentenceIndex = 0 }
+    fun stopSpeaking() { voiceAssistantManager.stopSpeech() }
 
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -278,15 +237,13 @@ fun AiTab(
             onToggleMenu = { showSettingsSheet = !showSettingsSheet; if (!showSettingsSheet) showSpeedPresets = false },
             onToggleSpeedPresets = { showSpeedPresets = !showSpeedPresets },
             onSelectSpeed = { spd ->
-                ttsSpeed = spd; viewModel.updateTtsSpeed(spd); ttsEngine?.setSpeechRate(spd)
-                if (isSpeaking && !isPaused && speechSentences.isNotEmpty() && currentSentenceIndex < speechSentences.size) {
-                    ttsEngine?.stop(); speakSentenceAt(currentSentenceIndex)
-                }
+                ttsSpeed = spd
+                viewModel.updateTtsSpeed(spd)
                 showSpeedPresets = false
             },
             onPlayPause = {
-                if (isSpeaking && !isPaused) { ttsEngine?.stop(); isSpeaking = false; isPaused = true }
-                else if (isPaused && speechSentences.isNotEmpty() && currentSentenceIndex < speechSentences.size) speakSentenceAt(currentSentenceIndex)
+                if (isSpeaking && !isPaused) voiceAssistantManager.pauseSpeech()
+                else if (isPaused) voiceAssistantManager.resumeSpeech()
                 else startSpeech(chatMessages.findLast { !it.isUser }?.text ?: "No AI responses to play.")
             },
             onStop = { stopSpeaking() },

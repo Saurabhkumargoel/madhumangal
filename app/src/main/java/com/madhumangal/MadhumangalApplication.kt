@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import com.madhumangal.audio.VoiceAssistantManager
 import com.madhumangal.core.kernel.PluginRegistry
 import com.madhumangal.core.pluginapi.events.EventBus
 import com.madhumangal.core.pluginapi.security.CredentialVault
@@ -25,6 +26,9 @@ class MadhumangalApplication : Application() {
     @Inject lateinit var preferencesRepository: PreferencesRepository
 
     val database: AppDatabase by lazy { AppDatabase.getDatabase(this) }
+    val voiceAssistantManager: VoiceAssistantManager by lazy {
+        VoiceAssistantManager(this, preferencesRepository)
+    }
     val transcriptionManager: TranscriptionManager by lazy {
         TranscriptionManager(
             context = this,

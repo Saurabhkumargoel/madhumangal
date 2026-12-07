@@ -65,39 +65,22 @@ class HomeVoiceController internal constructor(
     var activeWindowSecondsRemaining by mutableIntStateOf(0)
         internal set
 
-    internal var ttsEngine: TextToSpeech? = null
-    internal var latestPrefs: UserPreferences = UserPreferences()
-
-    private val isHindi: Boolean
-        get() = latestPrefs.appLanguage == "hi"
+    private val voiceManager: com.madhumangal.audio.VoiceAssistantManager
+        get() = (context.applicationContext as com.madhumangal.MadhumangalApplication).voiceAssistantManager
 
     /** Speaks [text] through Android TTS after stripping markdown formatting characters. */
     fun speakBot(text: String) {
-        val clean = text.replace(Regex("[*•_#\\[\\]\\-]"), " ").trim()
-        if (clean.isBlank()) return
-        isExplicitlySilenced = false
-        isBotSpeaking = true
-        ttsStartTime = System.currentTimeMillis()
-        ttsEngine?.setSpeechRate(latestPrefs.ttsSpeed)
-        ttsEngine?.speak(
-            clean,
-            TextToSpeech.QUEUE_FLUSH,
-            null,
-            "assistant_speech_${System.currentTimeMillis()}"
-        )
+        voiceManager.speak(text)
     }
 
     /** Stops active TTS playback; either closes or refreshes the follow-up window. */
     fun silenceBot(stopListening: Boolean = false) {
-        ttsEngine?.stop()
-        isBotSpeaking = false
-        if (stopListening) {
-            isExplicitlySilenced = true
-            isWaitingForFollowUpQuery = false
-        } else {
-            isWaitingForFollowUpQuery = true
-            activeWindowSecondsRemaining = FOLLOW_UP_WINDOW_SECONDS
-        }
+        voiceManager.silenceBot(stopListening)
+    }
+
+    /** Dispatches a user voice/prompt query across dismissal, local utilities, reminders, or AI. */
+    fun handleQueryText(query: String) {
+        voiceManager.handleQueryText(query)
     }
 
     /** Dispatches a user voice/prompt query across dismissal, local utilities, reminders, or AI. */
@@ -251,132 +234,40 @@ fun rememberHomeVoiceController(
     val controller = remember(context, viewModel) {
         HomeVoiceController(context, viewModel) { currentOnToggle() }
     }
-    controller.latestPrefs = userPreferences
+    val voiceManager = remember(context) {
+        (context.applicationContext as com.madhumangal.MadhumangalApplication).voiceAssistantManager
+    }
 
-    DisposableEffect(userPreferences.aiLanguage, userPreferences.ttsSpeed, userPreferences.selectedTtsVoice) {
-        var ttsInstance: TextToSpeech? = null
-        ttsInstance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val locale = if (userPreferences.aiLanguage == "hi") Locale("hi", "IN") else Locale.ENGLISH
-                TtsVoiceHelper.applyVoice(
-                    tts = ttsInstance,
-                    selectedVoiceName = userPreferences.selectedTtsVoice,
-                    fallbackLocale = locale
-                )
-                ttsInstance?.setSpeechRate(userPreferences.ttsSpeed)
-            }
-        }
-        ttsInstance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                controller.isBotSpeaking = true
+    LaunchedEffect(voiceManager, viewModel) {
+        voiceManager.setDelegate(object : com.madhumangal.audio.VoiceAssistantManager.AssistantDelegate {
+            override fun onAskAi(query: String, onResponse: (String) -> Unit) {
+                viewModel.askAiAssistant(query) { response -> onResponse(response.text) }
             }
 
-            override fun onDone(utteranceId: String?) {
-                controller.isBotSpeaking = false
-                if (!controller.isExplicitlySilenced) {
-                    controller.isWaitingForFollowUpQuery = true
-                    controller.activeWindowSecondsRemaining = FOLLOW_UP_WINDOW_SECONDS
-                }
+            override fun onCreateReminder(title: String, dueMillis: Long) {
+                viewModel.createTask(title = title, dueMillis = dueMillis)
             }
 
-            override fun onError(utteranceId: String?) {
-                controller.isBotSpeaking = false
+            override fun onToggleRecording() {
+                currentOnToggle()
             }
         })
-        controller.ttsEngine = ttsInstance
-        onDispose {
-            ttsInstance.stop()
-            ttsInstance.shutdown()
-            controller.ttsEngine = null
-        }
     }
 
-    LaunchedEffect(isSpeechDetected, currentAmplitude, currentDb, controller.isBotSpeaking) {
-        if (controller.isBotSpeaking) {
-            val now = System.currentTimeMillis()
-            if (now - controller.ttsStartTime > TTS_ECHO_GRACE_MS) {
-                val noiseGate = userPreferences.botInterruptionNoiseGateDb
-                if (currentDb > noiseGate && currentAmplitude > 0.30f) {
-                    controller.silenceBot(stopListening = false)
-                }
-            }
-        }
+    LaunchedEffect(voiceManager) {
+        voiceManager.isBotSpeaking.collect { controller.isBotSpeaking = it }
     }
-
-    LaunchedEffect(controller.isWaitingForFollowUpQuery, controller.isBotSpeaking) {
-        if (controller.isWaitingForFollowUpQuery && !controller.isBotSpeaking) {
-            if (controller.activeWindowSecondsRemaining <= 0) {
-                controller.activeWindowSecondsRemaining = FOLLOW_UP_WINDOW_SECONDS
-            }
-            while (controller.activeWindowSecondsRemaining > 0 &&
-                controller.isWaitingForFollowUpQuery &&
-                !controller.isBotSpeaking
-            ) {
-                delay(1000)
-                controller.activeWindowSecondsRemaining--
-            }
-            if (controller.activeWindowSecondsRemaining <= 0 && !controller.isBotSpeaking) {
-                controller.isWaitingForFollowUpQuery = false
-            }
-        }
+    LaunchedEffect(voiceManager) {
+        voiceManager.isWaitingForFollowUpQuery.collect { controller.isWaitingForFollowUpQuery = it }
     }
-
-    val botName = remember(userPreferences.customBotName) {
-        userPreferences.customBotName.trim().ifBlank { "Assistant" }
+    LaunchedEffect(voiceManager) {
+        voiceManager.activeWindowSecondsRemaining.collect { controller.activeWindowSecondsRemaining = it }
     }
-    val wakeAliases = remember(botName, userPreferences.customWakeAliases) {
-        buildSet {
-            addAll(userPreferences.customWakeAliases)
-            add("$botName bot")
-            add("$botName बॉट")
-        }
+    LaunchedEffect(voiceManager) {
+        voiceManager.lastAiResponse.collect { controller.lastAiResponse = it }
     }
-
-    LaunchedEffect(liveTranscript, isRecording, botName, wakeAliases) {
-        if (!isRecording || controller.isAiThinking) return@LaunchedEffect
-
-        val trimmed = liveTranscript.trim()
-        val now = System.currentTimeMillis()
-        val isDifferent = trimmed != controller.lastProcessedTranscript ||
-            (now - controller.lastProcessedTime > UTTERANCE_DEDUPE_MS)
-        if (trimmed.isBlank() || !isDifferent) return@LaunchedEffect
-
-        val wakeMatch = DynamicWakeWordMatcher.matchWakeWord(trimmed, botName, wakeAliases)
-        if (wakeMatch != null) {
-            if (controller.isBotSpeaking) controller.silenceBot(stopListening = false)
-            controller.lastProcessedTranscript = trimmed
-            controller.lastProcessedTime = now
-
-            if (wakeMatch.strippedQuery.length >= 2) {
-                controller.handleQueryText(wakeMatch.strippedQuery)
-            } else {
-                controller.isWaitingForFollowUpQuery = true
-                controller.activeWindowSecondsRemaining = FOLLOW_UP_WINDOW_SECONDS
-                val ack = if (userPreferences.appLanguage == "hi") {
-                    "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
-                } else {
-                    "Yes, I'm listening! What would you like to know?"
-                }
-                controller.lastAiResponse = ack
-                controller.speakBot(ack)
-            }
-        } else {
-            val qLower = trimmed.lowercase(Locale.ROOT)
-            val isDirectUtility = isTimeQuery(qLower) ||
-                isDateQuery(qLower) ||
-                ReminderHelper.isReminderQuery(trimmed) ||
-                isBatteryQuery(qLower)
-
-            if ((isDirectUtility || controller.isWaitingForFollowUpQuery) &&
-                trimmed.length >= 2 &&
-                trimmed !in NOISE_ARTIFACTS
-            ) {
-                if (controller.isBotSpeaking) controller.silenceBot(stopListening = false)
-                controller.lastProcessedTranscript = trimmed
-                controller.lastProcessedTime = now
-                controller.handleQueryText(trimmed)
-            }
-        }
+    LaunchedEffect(voiceManager) {
+        voiceManager.isAiThinking.collect { controller.isAiThinking = it }
     }
 
     return controller

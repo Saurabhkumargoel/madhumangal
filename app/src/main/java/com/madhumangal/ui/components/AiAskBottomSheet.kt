@@ -3,7 +3,7 @@ package com.madhumangal.ui.components
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
+import com.madhumangal.MadhumangalApplication
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,33 +96,14 @@ fun AiAskBottomSheet(
 
     var inputQuery by remember { mutableStateOf("") }
     var isVoiceOutputEnabled by remember { mutableStateOf(true) }
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
-    val listState = rememberLazyListState()
-
-    // Initialize TextToSpeech engine
-    DisposableEffect(userPreferences.selectedTtsVoice) {
-        var ttsInstance: TextToSpeech? = null
-        ttsInstance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                TtsVoiceHelper.applyVoice(
-                    tts = ttsInstance,
-                    selectedVoiceName = userPreferences.selectedTtsVoice,
-                    fallbackLocale = Locale("hi", "IN")
-                )
-            }
-        }
-        ttsEngine = ttsInstance
-
-        onDispose {
-            ttsInstance.stop()
-            ttsInstance.shutdown()
-        }
+    val voiceAssistantManager = remember(context) {
+        (context.applicationContext as MadhumangalApplication).voiceAssistantManager
     }
+    val listState = rememberLazyListState()
 
     fun speakText(text: String) {
         if (!isVoiceOutputEnabled) return
-        val clean = text.replace(Regex("[*•_#\\[\\]]"), " ")
-        ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "assistant_ai_voice")
+        voiceAssistantManager.speak(text, "assistant_ai_voice")
     }
 
     // Speech-To-Text voice launcher (Default to voice query)
