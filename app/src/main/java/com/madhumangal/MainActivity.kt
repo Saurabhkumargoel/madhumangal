@@ -50,11 +50,11 @@ class MainActivity : ComponentActivity() {
                     val scanResult = ScreenQrOcrProcessor.processBitmap(bitmap)
                     ScreenQrOcrProcessor.routeToAssistant(
                         result = scanResult,
-                        voiceAssistantManager = com.madhumangal.audio.VoiceAssistantHolder.get(this)
+                        voiceAssistantManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
                     )
                 },
                 onError = { msg ->
-                    com.madhumangal.audio.VoiceAssistantHolder.get(this).speak(msg)
+                    (applicationContext as MadhumangalApplication).voiceAssistantManager.speak(msg)
                 }
             )
         }
@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
             }
             val assistText = intent.getStringExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_TEXT)
             if (!assistText.isNullOrBlank()) {
-                com.madhumangal.audio.VoiceAssistantHolder.get(this)
+                (applicationContext as MadhumangalApplication).voiceAssistantManager
                     .handleQueryText("Screen context:\n$assistText")
             }
             return
@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
                 screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
             }
             FloatingAssistBubbleService.ACTION_ASK -> {
-                com.madhumangal.audio.VoiceAssistantHolder.get(this).speak("Listening for your question.")
+                (applicationContext as MadhumangalApplication).voiceAssistantManager.speak("Listening for your question.")
             }
         }
     }
