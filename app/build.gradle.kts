@@ -244,20 +244,34 @@ tasks.register("exportFullApkToShared") {
     }
 }
 
+tasks.register("exportNormalApkToShared") {
+    description = "Exports the built normal debug APK to .shared directory in the project root"
+    doLast {
+        val versionName = android.defaultConfig.versionName ?: "unknown"
+        if (!exportFlavorDebugApk(rootDir, layout.buildDirectory.get().asFile, versionName, buildTimestamp, "normal")) {
+            println("⚠️ [EXPORT] Normal APK source not found in outputs/apk/normal/debug")
+        }
+    }
+}
+
 tasks.register("exportApkToShared") {
-    description = "Exports the built core and/or full debug APKs to .shared directory in the project root"
+    description = "Exports the built normal, core, and/or full debug APKs to .shared directory in the project root"
     doLast {
         val versionName = android.defaultConfig.versionName ?: "unknown"
         val buildDir = layout.buildDirectory.get().asFile
+        val normalExported = exportFlavorDebugApk(rootDir, buildDir, versionName, buildTimestamp, "normal")
         val coreExported = exportFlavorDebugApk(rootDir, buildDir, versionName, buildTimestamp, "core")
         val fullExported = exportFlavorDebugApk(rootDir, buildDir, versionName, buildTimestamp, "full")
-        if (!coreExported && !fullExported) {
-            println("⚠️ [EXPORT] No debug APKs found in outputs/apk/{core,full}/debug")
+        if (!normalExported && !coreExported && !fullExported) {
+            println("⚠️ [EXPORT] No debug APKs found in outputs/apk/{normal,core,full}/debug")
         }
     }
 }
 
 if (!enableAbiSplits) {
+    tasks.matching { it.name == "assembleNormalDebug" }.configureEach {
+        finalizedBy("exportNormalApkToShared")
+    }
     tasks.matching { it.name == "assembleCoreDebug" }.configureEach {
         finalizedBy("exportCoreApkToShared")
     }
