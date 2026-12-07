@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Lightweight standalone CI watcher and Telegram notifier for Madhumangal."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+DEFAULT_REPO = "Saurabhkumargoel/madhumangal"
+TARGET_APKS = ("madhumangal-dev-arm64-v8a.apk", "madhumangal-dev-universal.apk")
+
+
+def load_env_file(env_path: Path) -> dict[str, str]:
+    data: dict[str, str] = {}
+    if not env_path.exists():
+        return data
+    raw_bytes = env_path.read_bytes()
+    if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw_bytes.decode("utf-16", errors="replace")
+    else:
+        text = raw_bytes.decode("utf-8-sig", errors="replace")
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("\ufeff")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        data[k.strip().lstrip("\ufeff")] = v.strip().strip('"').strip("'")
+    return data
+
+
+def get_tg_creds(env: dict[str, str]) -> tuple[str, str]:
+    token = (
+        env.get("AG_TG_BOT_TOKEN")
+        or env.get("TELEGRAM_BOT_TOKEN")
+        or os.environ.get("AG_TG_BOT_TOKEN")
+        or os.environ.get("TELEGRAM_BOT_TOKEN")
+        or ""
+    ).strip()
+    chat_id = str(
+        env.get("AG_TG_CHAT_ID")
+        or env.get("TELEGRAM_CHAT_ID")
+        or os.environ.get("AG_TG_CHAT_ID")
+        or os.environ.get("TELEGRAM_CHAT_ID")
+        or ""
+    ).strip()
+    return token, chat_id
+
+
+def get_github_token(env: dict[str, str]) -> str:
+    token = (
+        env.get("GITHUB_TOKEN")
+        or env.get("GH_TOKEN")
+        or os.environ.get("GITHUB_TOKEN")
+        or os.environ.get("GH_TOKEN")
+        or ""
+    ).strip()
+    if token:
+        return token
+    try:
+        proc = subprocess.run(
+            ["git", "credential", "fill"],
+            input="protocol=https\nhost=github.com\n\n",
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                if line.startswith("password="):
+                    return line.split("=", 1)[1].strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def get_head_sha(repo_root: Path) -> str:
+    proc = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def redact_secrets(text: str, secrets: list[str] | None = None) -> str:
+    cleaned = text
+    for secret in secrets or []:
+        if secret:
+            cleaned = cleaned.replace(secret, "[REDACTED]")
+    cleaned = re.sub(r"gh[pousr]_[A-Za-z0-9_]{10,}", "[REDACTED]", cleaned)
+    cleaned = re.sub(r"github_pat_[A-Za-z0-9_]{10,}", "[REDACTED]", cleaned)
+    cleaned = re.sub(r"bot\d+:[A-Za-z0-9_-]{10,}", "bot[REDACTED]", cleaned)
+    return cleaned
+
+
+def github_get_json(url: str, token: str = "") -> dict[str, Any]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "madhumangal-ci-watch",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def github_get_text(url: str, token: str = "") -> str:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "madhumangal-ci-watch",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def send_telegram_message(token: str, chat_id: str, text: str) -> dict[str, Any]:
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def format_success_message(repo: str, sha: str, run: dict[str, Any], release: dict[str, Any]) -> str:
+    short_sha = sha[:7]
+    conclusion = run.get("conclusion") or "success"
+    assets = release.get("assets") or []
+    asset_urls = {
+        a.get("name"): a.get("browser_download_url")
+        for a in assets
+        if a.get("name") in TARGET_APKS and a.get("browser_download_url")
+    }
+    lines = [
+        f"CI {conclusion.upper()} ({repo})",
+        f"Commit: {short_sha}",
+        f"Run: {run.get('html_url', '')}",
+        "dev-latest APKs:",
+    ]
+    for name in TARGET_APKS:
+        url = asset_urls.get(name, "not found in dev-latest")
+        lines.append(f"- {name}: {url}")
+    return "\n".join(lines)
+
+
+def format_failure_message(
+    repo: str,
+    sha: str,
+    run: dict[str, Any],
+    jobs: list[dict[str, Any]],
+    log_excerpt: str,
+    secrets: list[str] | None = None,
+) -> str:
+    short_sha = sha[:7]
+    conclusion = run.get("conclusion") or "failure"
+    failed_steps: list[str] = []
+    for job in jobs:
+        if job.get("conclusion") == "failure":
+            job_name = job.get("name", "job")
+            steps = [
+                s.get("name", "step")
+                for s in (job.get("steps") or [])
+                if s.get("conclusion") == "failure"
+            ]
+            if steps:
+                failed_steps.append(f"{job_name}: {', '.join(steps)}")
+            else:
+                failed_steps.append(job_name)
+    lines = [
+        f"CI {conclusion.upper()} ({repo})",
+        f"Commit: {short_sha}",
+        f"Run: {run.get('html_url', '')}",
+    ]
+    if failed_steps:
+        lines.append("Failed: " + " | ".join(failed_steps))
+    if log_excerpt.strip():
+        tail_lines = log_excerpt.strip().splitlines()[-20:]
+        excerpt = redact_secrets("\n".join(tail_lines), secrets)
+        lines.append("Log excerpt:\n" + excerpt[:1500])
+    return "\n".join(lines)[:3900]
+
+
+def fetch_failure_details(
+    repo: str, run_id: int, token: str
+) -> tuple[list[dict[str, Any]], str]:
+    jobs_url = f"https://api.github.com/repos/{repo}/actions/runs/{run_id}/jobs"
+    jobs_data = github_get_json(jobs_url, token)
+    jobs = jobs_data.get("jobs") or []
+    log_excerpt = ""
+    for job in jobs:
+        if job.get("conclusion") == "failure" and job.get("id"):
+            log_url = f"https://api.github.com/repos/{repo}/actions/jobs/{job['id']}/logs"
+            try:
+                log_excerpt = github_get_text(log_url, token)
+            except urllib.error.HTTPError:
+                log_excerpt = ""
+            break
+    return jobs, log_excerpt
+
+
+def watch_and_notify(
+    repo: str,
+    sha: str,
+    poll_sec: int,
+    timeout_sec: int,
+    once: bool,
+    dry_run: bool,
+    repo_root: Path,
+) -> int:
+    env = load_env_file(repo_root / ".shared" / "notify.env")
+    tg_token, tg_chat_id = get_tg_creds(env)
+    gh_token = get_github_token(env)
+    secrets = [tg_token, gh_token]
+
+    deadline = time.monotonic() + timeout_sec
+    runs_url = (
+        f"https://api.github.com/repos/{repo}/actions/runs"
+        f"?head_sha={urllib.parse.quote(sha)}&per_page=10"
+    )
+
+    while True:
+        data = github_get_json(runs_url, gh_token)
+        runs = data.get("workflow_runs") or []
+        if runs:
+            run = runs[0]
+            status = run.get("status", "")
+            conclusion = run.get("conclusion")
+            if status == "completed":
+                if conclusion == "success":
+                    release_url = f"https://api.github.com/repos/{repo}/releases/tags/dev-latest"
+                    release = github_get_json(release_url, gh_token)
+                    msg = format_success_message(repo, sha, run, release)
+                else:
+                    jobs, log_excerpt = fetch_failure_details(repo, int(run["id"]), gh_token)
+                    msg = format_failure_message(repo, sha, run, jobs, log_excerpt, secrets)
+
+                if dry_run:
+                    print(msg)
+                    return 0
+                if not tg_token or not tg_chat_id:
+                    print("Telegram credentials not configured; skipping send.", file=sys.stderr)
+                    print(msg)
+                    return 1
+                send_telegram_message(tg_token, tg_chat_id, msg)
+                print(f"Sent Telegram notification for {sha[:7]} ({conclusion}).")
+                return 0
+
+        if once:
+            state_desc = runs[0].get("status", "unknown") if runs else "no runs found"
+            print(f"CI status for {sha[:7]}: {state_desc}")
+            return 0
+
+        if time.monotonic() >= deadline:
+            print(f"Timed out after {timeout_sec}s waiting for {sha[:7]}.", file=sys.stderr)
+            return 1
+
+        time.sleep(poll_sec)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Watch GitHub Actions CI and notify Telegram.")
+    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub owner/repo")
+    parser.add_argument("--sha", default="", help="Commit SHA (default: current HEAD)")
+    parser.add_argument("--poll-sec", type=int, default=20, help="Poll interval in seconds")
+    parser.add_argument("--timeout-sec", type=int, default=600, help="Timeout in seconds")
+    parser.add_argument("--once", action="store_true", help="Check once and exit")
+    parser.add_argument("--dry-run", action="store_true", help="Print message instead of sending")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    repo_root = Path(__file__).resolve().parent.parent
+    sha = args.sha.strip() or get_head_sha(repo_root)
+    return watch_and_notify(
+        repo=args.repo,
+        sha=sha,
+        poll_sec=args.poll_sec,
+        timeout_sec=args.timeout_sec,
+        once=args.once,
+        dry_run=args.dry_run,
+        repo_root=repo_root,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
