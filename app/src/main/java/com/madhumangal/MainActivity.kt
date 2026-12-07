@@ -1,6 +1,7 @@
 package com.madhumangal
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.madhumangal.assist.FloatingAssistBubbleService
+import com.madhumangal.assist.MadhumangalVoiceInteractionSession
+import com.madhumangal.assist.ScreenCaptureManager
+import com.madhumangal.assist.ScreenQrOcrProcessor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +36,30 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    private val screenCaptureManager by lazy { ScreenCaptureManager(this) }
+
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            screenCaptureManager.captureOnce(
+                resultCode = result.resultCode,
+                data = data,
+                onCaptured = { bitmap ->
+                    val scanResult = ScreenQrOcrProcessor.processBitmap(bitmap)
+                    ScreenQrOcrProcessor.routeToAssistant(
+                        result = scanResult,
+                        voiceAssistantManager = com.madhumangal.audio.VoiceAssistantHolder.get(this)
+                    )
+                },
+                onError = { msg ->
+                    com.madhumangal.audio.VoiceAssistantHolder.get(this).speak(msg)
+                }
+            )
+        }
+    }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -48,6 +77,7 @@ class MainActivity : ComponentActivity() {
         }
 
         checkAndRequestPermissions()
+        handleAssistOrBubbleIntent(intent)
 
         setContent {
             val userPreferences by viewModel.userPreferences.collectAsState()
@@ -125,6 +155,43 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (!com.madhumangal.audio.AudioRecordingState.isRunning.value) {
             com.madhumangal.audio.AudioRecordingService.cancelRemnantNotification(this)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAssistOrBubbleIntent(intent)
+    }
+
+    private fun handleAssistOrBubbleIntent(intent: Intent?) {
+        if (intent == null) return
+        val isAssist = intent.action == Intent.ACTION_ASSIST ||
+            intent.getBooleanExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_LAUNCH, false)
+        if (isAssist) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                viewModel.startRecordingService(this)
+            }
+            val assistText = intent.getStringExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_TEXT)
+            if (!assistText.isNullOrBlank()) {
+                com.madhumangal.audio.VoiceAssistantHolder.get(this)
+                    .handleQueryText("Screen context:\n$assistText")
+            }
+            return
+        }
+
+        when (intent.getStringExtra(FloatingAssistBubbleService.EXTRA_BUBBLE_ACTION)) {
+            FloatingAssistBubbleService.ACTION_LISTEN -> {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    viewModel.startRecordingService(this)
+                }
+            }
+            FloatingAssistBubbleService.ACTION_SCAN -> {
+                screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
+            }
+            FloatingAssistBubbleService.ACTION_ASK -> {
+                com.madhumangal.audio.VoiceAssistantHolder.get(this).speak("Listening for your question.")
+            }
         }
     }
 
