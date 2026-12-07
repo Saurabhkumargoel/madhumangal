@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Unit tests for tools/ci_autofix_daemon.py."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from unittest import mock
+
+import ci_autofix_daemon as daemon
+
+
+def test_lock_skip_when_master_ops_lock_present(tmp_path: Path) -> None:
+    shared = tmp_path / ".shared"
+    shared.mkdir(parents=True)
+    (shared / "master_ops.lock").write_text(f"{os.getpid()}\n", encoding="utf-8")
+
+    args = daemon.parse_args(["--repo-root", str(tmp_path), "--once"])
+    with mock.patch.object(daemon, "is_pid_alive", return_value=True):
+        res = daemon.run_cycle(args)
+    assert res == {"status": "skipped_locked"}
+
+
+def test_retry_cap_halts_and_notifies(tmp_path: Path) -> None:
+    state = {"attempts": {"Saurabhkumargoel/madhumangal@abc1234def": 2}, "notified_green": []}
+    run_payload = {"id": 99, "status": "completed", "conclusion": "failure", "head_sha": "abc1234def"}
+
+    with (
+        mock.patch.object(daemon, "fetch_latest_run", return_value=run_payload),
+        mock.patch.object(daemon, "notify") as mock_notify,
+        mock.patch.object(daemon, "invoke_agy") as mock_agy,
+    ):
+        res = daemon.process_repo(
+            "Saurabhkumargoel/madhumangal",
+            tmp_path,
+            "ghp_secret",
+            "tg_secret",
+            "12345",
+            state,
+            max_attempts=2,
+            py_exe="python",
+            agy_bin="agy",
+        )
+
+    assert res == "retry_cap:abc1234"
+    mock_agy.assert_not_called()
+    mock_notify.assert_called_once()
+    assert "retry cap" in mock_notify.call_args[0][2].lower()
+
+
+def test_failure_downloads_logs_invokes_agy_gates_and_pushes(tmp_path: Path) -> None:
+    state = {"attempts": {}, "notified_green": []}
+    run_payload = {"id": 42, "status": "completed", "conclusion": "failure", "head_sha": "deadbeef123"}
+
+    with (
+        mock.patch.object(daemon, "fetch_latest_run", return_value=run_payload),
+        mock.patch.object(daemon, "fetch_failed_job_logs", return_value=("build-apk", "ERROR: lint failed")),
+        mock.patch.object(daemon, "invoke_agy", return_value=0) as mock_agy,
+        mock.patch.object(daemon, "run_local_gates", return_value=(True, "ok")),
+        mock.patch.object(daemon, "git_commit_and_push", return_value=True),
+    ):
+        res = daemon.process_repo(
+            "Saurabhkumargoel/madhumangal",
+            tmp_path,
+            "gh_tok",
+            "tg_tok",
+            "999",
+            state,
+            max_attempts=2,
+            py_exe="python",
+            agy_bin="agy",
+        )
+
+    assert res == "pushed:deadbee"
+    assert state["attempts"]["Saurabhkumargoel/madhumangal@deadbeef123"] == 1
+    mock_agy.assert_called_once()
+    assert "ERROR: lint failed" in mock_agy.call_args[0][1]
+
+
+def test_green_notifies_once_per_sha(tmp_path: Path) -> None:
+    state = {"attempts": {}, "notified_green": []}
+    run_payload = {"id": 7, "status": "completed", "conclusion": "success", "head_sha": "cafe123456"}
+
+    with (
+        mock.patch.object(daemon, "fetch_latest_run", return_value=run_payload),
+        mock.patch.object(daemon, "notify") as mock_notify,
+    ):
+        first = daemon.process_repo(
+            "Saurabhkumargoel/tg-group-manager",
+            tmp_path,
+            "gh_tok",
+            "tg_tok",
+            "999",
+            state,
+            max_attempts=2,
+            py_exe="python",
+            agy_bin="agy",
+        )
+        second = daemon.process_repo(
+            "Saurabhkumargoel/tg-group-manager",
+            tmp_path,
+            "gh_tok",
+            "tg_tok",
+            "999",
+            state,
+            max_attempts=2,
+            py_exe="python",
+            agy_bin="agy",
+        )
+
+    assert first == "green:cafe123"
+    assert second == "green:cafe123"
+    mock_notify.assert_called_once()
