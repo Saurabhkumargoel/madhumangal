@@ -53,7 +53,8 @@ class FirstLaunchWizardStateTest {
         assertFalse(state.useOfflineVosk)
 
         val completion = FirstLaunchWizardReducer.buildCompletion(state, isOfflineModelReady = false)
-        assertEquals("hinglish", completion.appLanguage)
+        assertEquals("en", completion.appLanguage)
+        assertEquals("hinglish", completion.aiLanguage)
         assertEquals("hi-IN", completion.speechLanguage)
         assertEquals("Madhumangal", completion.assistantName)
         assertEquals(SettingsMode.SMART, completion.settingsMode)
