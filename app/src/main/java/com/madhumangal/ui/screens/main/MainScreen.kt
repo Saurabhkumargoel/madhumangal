@@ -1,5 +1,7 @@
 package com.madhumangal.ui.screens
 
+import com.madhumangal.ui.settings.SettingsTab
+
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler

@@ -1,11 +1,10 @@
-package com.madhumangal.ui.screens
+package com.madhumangal.ui.settings
 
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,17 +21,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Assistant
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SettingsBackupRestore
-import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +42,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,10 +60,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.data.ModelCatalog
-import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.ui.releasenotes.ReleaseNotesRegistry
 import com.madhumangal.ui.releasenotes.WhatsNewDialog
+import com.madhumangal.ui.screens.CustomThemeCreatorDialog
+import com.madhumangal.ui.screens.SettingsExportDialog
+import com.madhumangal.ui.screens.SettingsFactoryResetDialog
+import com.madhumangal.ui.screens.SettingsImportDialog
+import com.madhumangal.ui.screens.VoiceTrainingStudioDialog
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
@@ -80,7 +85,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SettingsTab(
     viewModel: MainViewModel,
@@ -90,7 +94,6 @@ fun SettingsTab(
 ) {
     val context = LocalContext.current
     val isHindi = userPreferences.appLanguage == "hi"
-    val isAdvanced = userPreferences.isAdvancedOrDev
     val botName = userPreferences.customBotName.trim().ifBlank { "Madhumangal" }
     val isIgnoringBattery = viewModel.isIgnoringBatteryOptimizations(context)
     val storageMb by viewModel.audioStorageMb.collectAsState()
@@ -98,6 +101,8 @@ fun SettingsTab(
     val isSyncingFiles by viewModel.isSyncingFiles.collectAsState()
     val modelDownloadStates by viewModel.modelDownloadStates.collectAsState()
 
+    var activeHub by remember { mutableStateOf<SettingsHubId?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var expandedSttSetupModelId by remember { mutableStateOf<String?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
@@ -114,8 +119,7 @@ fun SettingsTab(
         uri?.let {
             val resolved = AppStorageManager.resolveTreeUriToPath(context, it)
             viewModel.updateBaseStorageSelection(resolved, it.toString())
-            val label = resolved ?: it.lastPathSegment ?: "SAF folder"
-            Toast.makeText(context, "Storage folder updated: $label", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Storage folder updated", Toast.LENGTH_SHORT).show()
         }
     }
     val sourceFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -135,7 +139,7 @@ fun SettingsTab(
                 context.contentResolver.openOutputStream(uri)?.use { it.write(pendingExportJson!!.toByteArray(Charsets.UTF_8)) }
                 showExportDialog = false
                 pendingExportJson = null
-                Toast.makeText(context, "💾 Settings saved to chosen file!", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Settings saved to chosen file", Toast.LENGTH_LONG).show()
             }.onFailure { Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_SHORT).show() }
         }
     }
@@ -150,162 +154,167 @@ fun SettingsTab(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize().background(DarkBackground),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item(key = "screen_title_header") {
-            SettingsHeaderAndPersonalizationCard(
-                botName = botName,
+    val activeSttName = ModelCatalog.AVAILABLE_STT_MODELS.find { it.id == userPreferences.selectedSttModel }?.name ?: "Vosk Hindi"
+    val hubs = remember(userPreferences, activeSttName, isIgnoringBattery, storageMb, isHindi) {
+        listOf(
+            SettingsHubDescriptor(
+                id = SettingsHubId.LANGUAGE_VOICE,
+                title = if (isHindi) "1. भाषा और आवाज़" else "1. Language & Voice",
+                statusSubtitle = "${if (isHindi) "Hinglish AI" else "English"} • TTS • Wake-word",
+                icon = Icons.Default.RecordVoiceOver,
+                accentColor = PrimaryBlue,
+                keywords = listOf("language", "hinglish", "tts", "voice", "wake", "madhu", "theme", "foreground")
+            ),
+            SettingsHubDescriptor(
+                id = SettingsHubId.ASSISTANT_SCAN,
+                title = if (isHindi) "2. असिस्टेंट और स्क्रीन स्कैन" else "2. Assistant & Screen Scan",
+                statusSubtitle = "ASSIST shortcut • Floating bubble • RAM-only QR/OCR",
+                icon = Icons.Default.Assistant,
+                accentColor = AccentPurple,
+                keywords = listOf("assist", "assistant", "bubble", "overlay", "qr", "zxing", "ocr", "scan")
+            ),
+            SettingsHubDescriptor(
+                id = SettingsHubId.AI_SPEECH,
+                title = if (isHindi) "3. AI और स्पीच इंजन" else "3. AI & Speech Engines",
+                statusSubtitle = "${userPreferences.selectedAiModel.replace("_", " ")} • $activeSttName",
+                icon = Icons.Default.Psychology,
+                accentColor = Color(0xFF10B981),
+                keywords = listOf("ai", "llm", "lan", "colibri", "byok", "stt", "qwen", "sherpa", "hotwords", "eres2net", "voiceprint")
+            ),
+            SettingsHubDescriptor(
+                id = SettingsHubId.PLUGINS_AUTOMATION,
+                title = if (isHindi) "4. प्लगइन और ऑटोमेशन" else "4. Plugins & Automation",
+                statusSubtitle = "Alarm • Calendar • Geofence • Intent packs • Webhooks",
+                icon = Icons.Default.Extension,
+                accentColor = Color(0xFF06B6D4),
+                keywords = listOf("plugin", "alarm", "calendar", "geofence", "intent", "webhook", "bridge", "ideas")
+            ),
+            SettingsHubDescriptor(
+                id = SettingsHubId.PRIVACY_PERMISSIONS,
+                title = if (isHindi) "5. प्राइवेसी, अनुमतियाँ और समुदाय" else "5. Privacy, Permissions & Community",
+                statusSubtitle = "${if (isIgnoringBattery) "Battery OK" else "Battery Fix"} • Bhiksha • Correction Dataset",
+                icon = Icons.Default.Security,
+                accentColor = Color(0xFFF59E0B),
+                keywords = listOf("privacy", "permission", "mic", "notification", "overlay", "battery", "bhiksha", "dataset")
+            ),
+            SettingsHubDescriptor(
+                id = SettingsHubId.ADVANCED_ABOUT,
+                title = if (isHindi) "6. एडवांस्ड, सहायता और परिचय" else "6. Advanced, Support & About",
+                statusSubtitle = "v${AppConstants.APP_VERSION} • Tuning • Backup • ${String.format(Locale.US, "%.1f", storageMb)} MB",
+                icon = Icons.Default.Tune,
+                accentColor = Color(0xFFEC4899),
+                keywords = listOf("advanced", "vad", "cosine", "backup", "restore", "support", "about", "license", "developer", "dev")
+            )
+        )
+    }
+
+    val filteredHubs = remember(hubs, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) hubs
+        else hubs.filter { hub ->
+            hub.title.lowercase(Locale.ROOT).contains(q) ||
+                hub.statusSubtitle.lowercase(Locale.ROOT).contains(q) ||
+                hub.keywords.any { it.contains(q) }
+        }
+    }
+
+    Surface(modifier = modifier.fillMaxSize(), color = DarkBackground) {
+        when (activeHub) {
+            SettingsHubId.LANGUAGE_VOICE -> LanguageAndVoiceHubScreen(
+                viewModel = viewModel,
                 userPreferences = userPreferences,
                 isHindi = isHindi,
-                onOpenWhatsNew = { showWhatsNewDialog = true },
-                onTogglePersonalized = { viewModel.updatePersonalizedModeEnabled(it) },
-                onResetAdaptations = {
-                    viewModel.resetPersonalizedAdaptations { _, msg ->
-                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                onOpenCustomThemeDialog = { showCustomThemeDialog = true },
+                onBack = { activeHub = null }
+            )
+            SettingsHubId.ASSISTANT_SCAN -> AssistantAndScanHubScreen(
+                isHindi = isHindi,
+                onBack = { activeHub = null }
+            )
+            SettingsHubId.AI_SPEECH -> AiAndSpeechHubScreen(
+                viewModel = viewModel,
+                userPreferences = userPreferences,
+                modelDownloadStates = modelDownloadStates,
+                expandedSttSetupModelId = expandedSttSetupModelId,
+                onExpandedSttSetupChange = { expandedSttSetupModelId = it },
+                onOpenVoiceTraining = { showVoiceTrainingDialog = true },
+                onRequestDeleteModel = { modelToDelete = it },
+                onLaunchZipImport = { targetImportModelId = it; zipPickerLauncher.launch("application/zip") },
+                isHindi = isHindi,
+                onBack = { activeHub = null }
+            )
+            SettingsHubId.PLUGINS_AUTOMATION -> PluginsAndAutomationHubScreen(
+                viewModel = viewModel,
+                userPreferences = userPreferences,
+                isHindi = isHindi,
+                onBack = { activeHub = null }
+            )
+            SettingsHubId.PRIVACY_PERMISSIONS -> PrivacyPermissionsHubScreen(
+                viewModel = viewModel,
+                isIgnoringBattery = isIgnoringBattery,
+                isHindi = isHindi,
+                onBack = { activeHub = null }
+            )
+            SettingsHubId.ADVANCED_ABOUT -> AdvancedSupportAboutHubScreen(
+                viewModel = viewModel,
+                userPreferences = userPreferences,
+                storageMb = storageMb,
+                isExporting = isExporting,
+                isSyncingFiles = isSyncingFiles,
+                isIgnoringBattery = isIgnoringBattery,
+                isHindi = isHindi,
+                onPickTargetFolder = { targetFolderPicker.launch(null) },
+                onPickSourceFolder = { sourceFolderPicker.launch(null) },
+                onOpenExportDialog = { showExportDialog = true },
+                onOpenImportDialog = { importJsonInput = viewModel.exportSettingsToJson(); showImportDialog = true },
+                onRequestFactoryReset = { showResetConfirmDialog = true },
+                onBack = { activeHub = null }
+            )
+            null -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "header") {
+                        SettingsOverviewHeader(
+                            botName = botName,
+                            userPreferences = userPreferences,
+                            isHindi = isHindi,
+                            onOpenWhatsNew = { showWhatsNewDialog = true },
+                            onTogglePersonalized = { viewModel.updatePersonalizedModeEnabled(it) },
+                            onResetAdaptations = {
+                                viewModel.resetPersonalizedAdaptations { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                            }
+                        )
+                    }
+                    item(key = "search_bar") {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(if (isHindi) "सेटिंग्स खोजें..." else "Search settings hubs...", fontSize = 13.sp) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    items(filteredHubs, key = { it.id.name }) { hub ->
+                        SettingsHubCard(hub = hub, onClick = { activeHub = hub.id })
+                    }
+                    item(key = "bottom_spacer") {
+                        Spacer(modifier = Modifier.height(80.dp))
                     }
                 }
-            )
-        }
-
-        stickyHeader(key = "header_section_0") {
-            SettingsStickyHeader(
-                title = if (isAdvanced) "0. General & System Settings" else (if (isHindi) "0. सामान्य एवं आवाज़ सेटिंग्स" else "0. General & Voice Settings"),
-                summaryBadge = userPreferences.settingsMode.label,
-                badgeColor = PrimaryBlue,
-                icon = Icons.Default.Tune,
-                isExpanded = viewModel.isSettingsGeneralExpanded,
-                onToggle = { viewModel.isSettingsGeneralExpanded = !viewModel.isSettingsGeneralExpanded }
-            )
-        }
-        if (viewModel.isSettingsGeneralExpanded) {
-            item(key = "content_section_0") { SettingsGeneralSection(viewModel, userPreferences, isHindi) }
-        }
-
-        if (isAdvanced) {
-            stickyHeader(key = "header_storage") {
-                SettingsStickyHeader(
-                    title = AppStrings.get("section_storage", isHindi),
-                    summaryBadge = if (userPreferences.baseFolderPath.isNotBlank() || userPreferences.baseTreeUri.isNotBlank()) "Custom Path" else "Downloads",
-                    badgeColor = PrimaryBlue,
-                    icon = Icons.Default.Folder,
-                    isExpanded = viewModel.isSettingsStorageExpanded,
-                    onToggle = { viewModel.isSettingsStorageExpanded = !viewModel.isSettingsStorageExpanded }
-                )
-            }
-            if (viewModel.isSettingsStorageExpanded) {
-                item(key = "content_storage") {
-                    SettingsStorageSection(viewModel, userPreferences, storageMb, isExporting, isSyncingFiles, { targetFolderPicker.launch(null) }, { sourceFolderPicker.launch(null) })
-                }
             }
         }
-
-        stickyHeader(key = "header_themes") {
-            SettingsStickyHeader(
-                title = if (isAdvanced) "2. Themes & Typography" else (if (isHindi) "1. थीम और रूप-रंग" else "1. Themes & Appearance"),
-                summaryBadge = userPreferences.activeTheme.replace("_", " "),
-                badgeColor = AccentPurple,
-                icon = Icons.Default.Palette,
-                isExpanded = viewModel.isSettingsThemesExpanded,
-                onToggle = { viewModel.isSettingsThemesExpanded = !viewModel.isSettingsThemesExpanded }
-            )
-        }
-        if (viewModel.isSettingsThemesExpanded) {
-            item(key = "content_themes") { SettingsThemeAndAppearanceSection(viewModel, userPreferences, isHindi) { showCustomThemeDialog = true } }
-        }
-
-        if (isAdvanced) {
-            stickyHeader(key = "header_audio") {
-                SettingsStickyHeader(
-                    title = AppStrings.get("section_audio", isHindi),
-                    summaryBadge = "${userPreferences.sampleRate / 1000} kHz • ${userPreferences.bufferLengthSeconds}s",
-                    badgeColor = Color(0xFFF59E0B),
-                    icon = Icons.Default.GraphicEq,
-                    isExpanded = viewModel.isSettingsAudioExpanded,
-                    onToggle = { viewModel.isSettingsAudioExpanded = !viewModel.isSettingsAudioExpanded }
-                )
-            }
-            if (viewModel.isSettingsAudioExpanded) {
-                item(key = "content_audio") { SettingsAudioSection(viewModel, userPreferences, isIgnoringBattery, isHindi) }
-            }
-
-            stickyHeader(key = "header_stt") {
-                val activeStt = ModelCatalog.AVAILABLE_STT_MODELS.find { it.id == userPreferences.selectedSttModel }
-                SettingsStickyHeader(
-                    title = AppStrings.get("section_stt", isHindi),
-                    summaryBadge = activeStt?.name ?: "Vosk Hindi",
-                    badgeColor = Color(0xFF10B981),
-                    icon = Icons.Default.SmartToy,
-                    isExpanded = viewModel.isSettingsSttExpanded,
-                    onToggle = { viewModel.isSettingsSttExpanded = !viewModel.isSettingsSttExpanded }
-                )
-            }
-            if (viewModel.isSettingsSttExpanded) {
-                item(key = "content_stt") {
-                    SettingsSttModelsSection(
-                        viewModel = viewModel,
-                        userPreferences = userPreferences,
-                        modelDownloadStates = modelDownloadStates,
-                        expandedSttSetupModelId = expandedSttSetupModelId,
-                        onExpandedSttSetupChange = { expandedSttSetupModelId = it },
-                        onOpenVoiceTraining = { showVoiceTrainingDialog = true },
-                        onRequestDeleteModel = { modelToDelete = it },
-                        onLaunchZipImport = { targetImportModelId = it; zipPickerLauncher.launch("application/zip") },
-                        isHindi = isHindi
-                    )
-                }
-            }
-
-            stickyHeader(key = "header_ai") {
-                SettingsStickyHeader(
-                    title = AppStrings.get("section_ai", isHindi),
-                    summaryBadge = userPreferences.selectedAiModel.replace("_", " "),
-                    badgeColor = Color(0xFF06B6D4),
-                    icon = Icons.Default.Psychology,
-                    isExpanded = viewModel.isSettingsAiExpanded,
-                    onToggle = { viewModel.isSettingsAiExpanded = !viewModel.isSettingsAiExpanded }
-                )
-            }
-            if (viewModel.isSettingsAiExpanded) {
-                item(key = "content_ai") { SettingsAiAndLanSection(viewModel, userPreferences, isHindi) }
-            }
-
-            stickyHeader(key = "header_backup") {
-                SettingsStickyHeader(
-                    title = AppStrings.get("section_backup", isHindi),
-                    summaryBadge = "JSON Export / Import",
-                    badgeColor = Color(0xFFF59E0B),
-                    icon = Icons.Default.SettingsBackupRestore,
-                    isExpanded = viewModel.isSettingsBackupExpanded,
-                    onToggle = { viewModel.isSettingsBackupExpanded = !viewModel.isSettingsBackupExpanded }
-                )
-            }
-            if (viewModel.isSettingsBackupExpanded) {
-                item(key = "content_backup") {
-                    SettingsBackupSection(
-                        userPreferences = userPreferences,
-                        isHindi = isHindi,
-                        onOpenExportDialog = { showExportDialog = true },
-                        onOpenImportDialog = { importJsonInput = viewModel.exportSettingsToJson(); showImportDialog = true },
-                        onRequestFactoryReset = { showResetConfirmDialog = true }
-                    )
-                }
-            }
-        }
-
-        item(key = "content_ideas") { SettingsIdeasSection(viewModel, userPreferences, isHindi) }
-        item(key = "content_privacy_telemetry") { SettingsPrivacyTelemetrySection(viewModel, isHindi) }
-        item(key = "content_support") { SettingsSupportSection(isHindi) }
-        item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
     }
 
     modelToDelete?.let { mid ->
         AlertDialog(
             onDismissRequest = { modelToDelete = null },
-            title = { Text("🗑️ Delete Model?", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            title = { Text("Delete Model?", fontWeight = FontWeight.Bold, color = TextPrimary) },
             text = { Text("Delete '$mid' from storage? You can re-download it later.", color = TextSecondary) },
             confirmButton = { Button(onClick = { viewModel.deleteModel(mid); modelToDelete = null }, colors = ButtonDefaults.buttonColors(containerColor = ActiveRed)) { Text("Delete", color = Color.White) } },
             dismissButton = { TextButton(onClick = { modelToDelete = null }) { Text(AppStrings.get("cancel", isHindi), color = TextMuted) } },
@@ -329,7 +338,7 @@ fun SettingsTab(
 }
 
 @Composable
-private fun SettingsHeaderAndPersonalizationCard(
+private fun SettingsOverviewHeader(
     botName: String,
     userPreferences: UserPreferences,
     isHindi: Boolean,
