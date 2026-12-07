@@ -182,3 +182,61 @@ def test_main_resolves_head_sha_when_passed_head() -> None:
     assert rc == 0
     mock_head.assert_called_once()
     assert mock_watch.call_args.kwargs["sha"] == "deadbeef12345678"
+
+
+def test_watch_and_notify_short_sha_prefix_matches_completed_run(tmp_path: Path, monkeypatch) -> None:
+    shared = tmp_path / ".shared"
+    shared.mkdir()
+    (shared / "notify.env").write_text(
+        "AG_TG_BOT_TOKEN=12345:secret_tg_token\nAG_TG_CHAT_ID=99999\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_secret1234567890")
+
+    sent_messages: list[tuple[str, str, str]] = []
+
+    def fake_get_json(url: str, token: str = "") -> dict:
+        if "/actions/runs?per_page=30" in url:
+            return {
+                "workflow_runs": [
+                    {
+                        "id": 500,
+                        "head_sha": "0000000000000000000000000000000000000000",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "html_url": "https://github.com/Saurabhkumargoel/madhumangal/actions/runs/500",
+                    },
+                    {
+                        "id": 501,
+                        "head_sha": "167ea3a13d8670b4e1e0ba322090e1ac24029d04",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "html_url": "https://github.com/Saurabhkumargoel/madhumangal/actions/runs/501",
+                    },
+                ]
+            }
+        if "/releases/tags/dev-latest" in url:
+            return {"assets": []}
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    def fake_send_tg(token: str, chat_id: str, text: str) -> dict:
+        sent_messages.append((token, chat_id, text))
+        return {"ok": True}
+
+    with patch.object(mod, "github_get_json", side_effect=fake_get_json), patch.object(
+        mod, "send_telegram_message", side_effect=fake_send_tg
+    ):
+        rc = mod.watch_and_notify(
+            repo="Saurabhkumargoel/madhumangal",
+            sha="167ea3a",
+            poll_sec=1,
+            timeout_sec=10,
+            once=False,
+            dry_run=False,
+            repo_root=tmp_path,
+        )
+
+    assert rc == 0
+    assert len(sent_messages) == 1
+    assert "167ea3a" in sent_messages[0][2]
+    assert "SUCCESS" in sent_messages[0][2]

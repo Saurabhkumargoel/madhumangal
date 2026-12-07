@@ -235,14 +235,27 @@ def watch_and_notify(
     secrets = [tg_token, gh_token]
 
     deadline = time.monotonic() + timeout_sec
+    is_full_sha = len(sha) >= 40
     runs_url = (
         f"https://api.github.com/repos/{repo}/actions/runs"
         f"?head_sha={urllib.parse.quote(sha)}&per_page=10"
+        if is_full_sha
+        else f"https://api.github.com/repos/{repo}/actions/runs?per_page=30"
     )
 
     while True:
         data = github_get_json(runs_url, gh_token)
-        runs = data.get("workflow_runs") or []
+        raw_runs = data.get("workflow_runs") or []
+        if is_full_sha:
+            runs = raw_runs
+        else:
+            sha_prefix = sha.lower()
+            runs = [
+                r
+                for r in raw_runs
+                if not r.get("head_sha")
+                or str(r.get("head_sha")).lower().startswith(sha_prefix)
+            ]
         if runs:
             run = runs[0]
             status = run.get("status", "")

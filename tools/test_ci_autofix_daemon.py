@@ -111,3 +111,13 @@ def test_green_notifies_once_per_sha(tmp_path: Path) -> None:
     assert first == "green:cafe123"
     assert second == "green:cafe123"
     mock_notify.assert_called_once()
+
+
+def test_resolve_tg_repo_root_finds_madhu_subdir(tmp_path: Path) -> None:
+    transcribe_dir = tmp_path / "transcribe"
+    transcribe_dir.mkdir()
+    tg_dir = tmp_path / "madhu" / "tg-group-manager"
+    tg_dir.mkdir(parents=True)
+
+    resolved = daemon.resolve_tg_repo_root(transcribe_dir)
+    assert resolved == tg_dir.resolve()

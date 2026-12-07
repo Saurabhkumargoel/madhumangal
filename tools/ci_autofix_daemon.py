@@ -74,6 +74,9 @@ def is_master_ops_active(repo_root: Path) -> bool:
     for name in ("master_ops.lock", "agy.lock", "ci_autofix.lock"):
         if is_lock_active(shared_dir / name):
             return True
+    master_lock = Path.home() / ".madhu_master" / "master_ops.lock"
+    if is_lock_active(master_lock):
+        return True
     if os.name == "nt":
         proc = subprocess.run(
             ["wmic", "process", "where", "name='python.exe' or name='agy.exe'", "get", "CommandLine"],
@@ -248,6 +251,21 @@ def process_repo(
     return f"pushed:{sha[:7]}" if pushed else f"no_changes:{sha[:7]}"
 
 
+def resolve_tg_repo_root(repo_root: Path, explicit_tg_root: str = "") -> Path:
+    if explicit_tg_root:
+        explicit_path = Path(explicit_tg_root).resolve()
+        if explicit_path.exists():
+            return explicit_path
+    candidates = (
+        repo_root.parent / "madhu" / "tg-group-manager",
+        repo_root.parent / "tg-group-manager",
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate.resolve()
+    return candidates[0].resolve()
+
+
 def run_cycle(args: argparse.Namespace) -> dict[str, str]:
     repo_root = Path(args.repo_root).resolve()
     lock_path = repo_root / ".shared" / "ci_autofix.lock"
@@ -262,7 +280,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, str]:
         state = load_state(state_path)
         repo_dirs = {
             "Saurabhkumargoel/madhumangal": repo_root,
-            "Saurabhkumargoel/tg-group-manager": Path(args.tg_repo_root).resolve(),
+            "Saurabhkumargoel/tg-group-manager": resolve_tg_repo_root(repo_root, args.tg_repo_root),
         }
         results: dict[str, str] = {}
         for repo in args.repos:
@@ -285,7 +303,7 @@ def run_cycle(args: argparse.Namespace) -> dict[str, str]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Lock-guarded CI auto-fix daemon")
     parser.add_argument("--repo-root", default=str(TOOLS_DIR.parent))
-    parser.add_argument("--tg-repo-root", default=str(TOOLS_DIR.parent.parent / "tg-group-manager"))
+    parser.add_argument("--tg-repo-root", default="")
     parser.add_argument("--repos", nargs="+", default=list(DEFAULT_REPOS))
     parser.add_argument("--max-attempts", type=int, default=DEFAULT_MAX_ATTEMPTS)
     parser.add_argument("--interval", type=int, default=DEFAULT_POLL_SECONDS)
