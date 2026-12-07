@@ -99,7 +99,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Gradle unit test gate
-        run: ./gradlew testCoreDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest --no-daemon
+        run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -139,7 +139,7 @@ jobs:
           rm -rf dist
           mkdir -p dist
 
-          CORE_OUT_DIR="app/build/outputs/apk/core/release"
+          CORE_OUT_DIR="app/build/outputs/apk/normal/release"
           CORE_COUNT=0
           for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
             SRC="$(find "$CORE_OUT_DIR" -maxdepth 2 -type f -name "*-${ABI}-*.apk" | head -n 1 || true)"
