@@ -24,7 +24,7 @@ class FirstLaunchWizardStateTest {
     }
 
     @Test(timeout = 15_000)
-    fun `wizard step transitions advance and rewind across all 3 steps`() {
+    fun `wizard step transitions advance and rewind across all 4 steps`() {
         val step1 = FirstLaunchWizardReducer.initial()
         assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, step1.step)
         assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, FirstLaunchWizardReducer.goBack(step1).step)
@@ -35,8 +35,12 @@ class FirstLaunchWizardStateTest {
 
         val step3 = FirstLaunchWizardReducer.goNext(step2)
         assertEquals(FirstLaunchStep.READY_AND_MODE, step3.step)
-        assertEquals(FirstLaunchStep.READY_AND_MODE, FirstLaunchWizardReducer.goNext(step3).step)
         assertEquals(FirstLaunchStep.OFFLINE_MODEL, FirstLaunchWizardReducer.goBack(step3).step)
+
+        val step4 = FirstLaunchWizardReducer.goNext(step3)
+        assertEquals(FirstLaunchStep.COMMUNITY_BHIKSHA, step4.step)
+        assertEquals(FirstLaunchStep.COMMUNITY_BHIKSHA, FirstLaunchWizardReducer.goNext(step4).step)
+        assertEquals(FirstLaunchStep.READY_AND_MODE, FirstLaunchWizardReducer.goBack(step4).step)
     }
 
     @Test(timeout = 15_000)
