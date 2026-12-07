@@ -45,7 +45,7 @@ import java.util.Locale
 fun AdvancedSupportAboutHubScreen(
     viewModel: MainViewModel,
     userPreferences: UserPreferences,
-    storageMb: Double,
+    storageMb: Float,
     isExporting: Boolean,
     isSyncingFiles: Boolean,
     isIgnoringBattery: Boolean,

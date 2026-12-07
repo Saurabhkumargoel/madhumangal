@@ -26,8 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.madhumangal.data.ModelDownloadProgress
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.viewmodel.ModelDownloadProgress
 import com.madhumangal.ui.screens.SettingsAiAndLanSection
 import com.madhumangal.ui.screens.SettingsOptionCard
 import com.madhumangal.ui.screens.SettingsSttModelsSection

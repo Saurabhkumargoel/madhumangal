@@ -209,7 +209,7 @@ private fun BhikshaMonkBowlIllustration(modifier: Modifier = Modifier) {
         // Monk robe shoulders
         val robePath = Path().apply {
             moveTo(w * 0.28f, h * 0.64f)
-            quadraticTo(w * 0.5f, h * 0.40f, w * 0.72f, h * 0.64f)
+            quadraticBezierTo(w * 0.5f, h * 0.40f, w * 0.72f, h * 0.64f)
         }
         drawPath(path = robePath, color = saffron, style = stroke)
 
