@@ -20,8 +20,17 @@ val versionProps = Properties().apply {
 }
 val defaultVersionCode = versionProps.getProperty("VERSION_CODE")?.trim()?.toIntOrNull()
     ?: error("Missing or invalid VERSION_CODE in version.properties")
+val majorVersion = versionProps.getProperty("MAJOR")?.trim()?.toIntOrNull() ?: 0
+val minorVersion = versionProps.getProperty("MINOR")?.trim()?.toIntOrNull() ?: 1
+val patchVersion = versionProps.getProperty("PATCH")?.trim()?.toIntOrNull() ?: 0
+val preRelease = versionProps.getProperty("PRE_RELEASE")?.trim().orEmpty()
+val computedVersionName = if (preRelease.isNotEmpty()) {
+    "$majorVersion.$minorVersion.$patchVersion-$preRelease"
+} else {
+    "$majorVersion.$minorVersion.$patchVersion"
+}
 val defaultVersionName = versionProps.getProperty("VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
-    ?: error("Missing or invalid VERSION_NAME in version.properties")
+    ?: computedVersionName
 
 val buildTimestamp = SimpleDateFormat("yyyy.MM.dd.HHmm", Locale.US).format(Date())
 val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
@@ -55,18 +64,24 @@ android {
         }
     }
 
-    flavorDimensions += "distribution"
+    flavorDimensions += "channel"
     productFlavors {
-        create("core") {
-            dimension = "distribution"
-            isDefault = true
-            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"core\"")
-            buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "false")
-        }
-        create("full") {
-            dimension = "distribution"
-            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"full\"")
+        create("dev") {
+            dimension = "channel"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-alpha"
+            buildConfigField("boolean", "IS_DEV_FLAVOR", "true")
+            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"dev\"")
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "true")
+            resValue("string", "app_name", "Madhumangal Dev")
+        }
+        create("normal") {
+            dimension = "channel"
+            isDefault = true
+            buildConfigField("boolean", "IS_DEV_FLAVOR", "false")
+            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"normal\"")
+            buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "false")
+            resValue("string", "app_name", "Madhumangal")
         }
     }
 

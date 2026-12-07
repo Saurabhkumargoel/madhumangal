@@ -4,10 +4,19 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -54,8 +63,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run Gradle core unit tests and build Core + Shizuku Debug APKs
-        run: ./gradlew testCoreDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest assembleCoreDebug :shizuku-addon:assembleDebug --no-daemon
+      - name: Run Gradle unit tests and build Normal + Shizuku Debug APKs
+        run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest assembleNormalDebug :shizuku-addon:assembleDebug --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -143,3 +152,35 @@ jobs:
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
+
+      - name: Build Dev Release APKs (main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: ./gradlew assembleDevRelease -PenableAbiSplits=true --no-daemon
+
+      - name: Publish rolling dev-latest pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/dev-release
+          ARM64_APK="$(find app/build/outputs/apk/dev/release -type f -name '*arm64-v8a*.apk' | head -n 1 || true)"
+          UNIV_APK="$(find app/build/outputs/apk/dev/release -type f -name '*universal*.apk' | head -n 1 || true)"
+          test -n "$ARM64_APK" && test -s "$ARM64_APK"
+          test -n "$UNIV_APK" && test -s "$UNIV_APK"
+          cp "$ARM64_APK" build/dev-release/madhumangal-dev-arm64-v8a.apk
+          cp "$UNIV_APK" build/dev-release/madhumangal-dev-universal.apk
+          if gh release view dev-latest >/dev/null 2>&1; then
+            gh release upload dev-latest \
+              build/dev-release/madhumangal-dev-arm64-v8a.apk \
+              build/dev-release/madhumangal-dev-universal.apk \
+              --clobber
+          else
+            gh release create dev-latest \
+              build/dev-release/madhumangal-dev-arm64-v8a.apk \
+              build/dev-release/madhumangal-dev-universal.apk \
+              --prerelease \
+              --title "Madhumangal Dev (Rolling)" \
+              --notes "Rolling dev build from main (${GITHUB_SHA::7})."
+          fi

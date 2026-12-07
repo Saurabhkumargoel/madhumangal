@@ -1,0 +1,3 @@
+- Hoist TTS and wake-word listener to persistent foreground service
+- Add Dev and Normal build flavors for side-by-side testing
+- Gate developer/debug panels behind Dev flavor

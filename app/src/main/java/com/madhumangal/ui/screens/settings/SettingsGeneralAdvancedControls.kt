@@ -48,7 +48,7 @@ internal fun CalendarTargetCard(viewModel: MainViewModel, userPreferences: UserP
     SettingsOptionCard {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (userPreferences.isDeveloperMode) {
+                if (com.madhumangal.util.AppConstants.IS_DEV_FLAVOR && userPreferences.isDeveloperMode) {
                     DevModeVisibilityCheckbox(
                         settingKey = "sec_calendar_config",
                         isCurrentlyActive = true,
@@ -79,7 +79,7 @@ internal fun CalendarTargetCard(viewModel: MainViewModel, userPreferences: UserP
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             calendarOptions.forEach { (calKey, label) ->
                 val isSel = userPreferences.selectedCalendarApp == calKey
-                if (userPreferences.isDeveloperMode || userPreferences.devAdvancedVisibleSettings.contains("cal_$calKey") || isSel) {
+                if ((com.madhumangal.util.AppConstants.IS_DEV_FLAVOR && userPreferences.isDeveloperMode) || userPreferences.devAdvancedVisibleSettings.contains("cal_$calKey") || isSel) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (isSel) Color(0xFF10B981).copy(alpha = 0.2f) else Color.Transparent,
@@ -90,7 +90,7 @@ internal fun CalendarTargetCard(viewModel: MainViewModel, userPreferences: UserP
                         }
                     ) {
                         Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                            if (userPreferences.isDeveloperMode) {
+                            if (com.madhumangal.util.AppConstants.IS_DEV_FLAVOR && userPreferences.isDeveloperMode) {
                                 DevModeVisibilityCheckbox(
                                     settingKey = "cal_$calKey",
                                     isCurrentlyActive = isSel,

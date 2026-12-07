@@ -7,4 +7,5 @@ object AppConstants {
     val VERSION_CODE: Int get() = BuildConfig.VERSION_CODE
     val DISTRIBUTION_FLAVOR: String get() = BuildConfig.DISTRIBUTION_FLAVOR
     val PRE_ENABLE_ALL_PLUGINS: Boolean get() = BuildConfig.PRE_ENABLE_ALL_PLUGINS
+    val IS_DEV_FLAVOR: Boolean get() = BuildConfig.IS_DEV_FLAVOR
 }

@@ -83,84 +83,13 @@ class HomeVoiceController internal constructor(
         voiceManager.handleQueryText(query)
     }
 
-    /** Dispatches a user voice/prompt query across dismissal, local utilities, reminders, or AI. */
-    fun handleQueryText(query: String) {
-        val qLower = query.lowercase(Locale.ROOT).trim()
-
-        AudioRecordingState.liveTranscript.value = ""
-        lastProcessedTranscript = query
-        lastProcessedTime = System.currentTimeMillis()
-
-        if (isDismissalQuery(query, qLower)) {
-            val farewell = if (isHindi) {
-                "धन्यवाद! जब भी जरूरत हो, बुला लीजिएगा।"
-            } else {
-                "You're welcome! Just call me if you need anything."
-            }
-            lastAiResponse = farewell
-            isWaitingForFollowUpQuery = false
-            speakBot(farewell)
-            return
-        }
-
-        if (ReminderHelper.isReminderQuery(query)) {
-            val reminder = ReminderHelper.parseReminder(query)
-            viewModel.createTask(
-                title = reminder.title,
-                categoryGroup = "Reminders",
-                priority = NoteTask.PRIORITY_HIGH,
-                isLowHangingFruit = false,
-                dueText = reminder.formattedTime,
-                parentId = null,
-                autoCompleteOnSubtasksDone = false
-            )
-            ReminderHelper.launchCalendarReminder(
-                context = context,
-                reminder = reminder,
-                targetCalendarApp = latestPrefs.selectedCalendarApp
-            )
-            val answer = if (isHindi) {
-                "मैंने ${reminder.formattedTime} पर '${reminder.title}' के लिए कैलेंडर रिमाइंडर खोल दिया है।"
-            } else {
-                "I've opened the calendar reminder for '${reminder.title}' at ${reminder.formattedTime}."
-            }
-            announceAndListen(answer)
-            return
-        }
-
-        val hasTime = isTimeQuery(qLower)
-        val hasDate = isDateQuery(qLower)
-        val isBattery = isBatteryQuery(qLower)
-
-        when {
-            hasTime && hasDate -> speakCurrentTimeAndDate()
-            hasTime -> speakCurrentTime()
-            hasDate -> speakCurrentDate()
-            isBattery -> speakBatteryLevel()
-            else -> {
-                isAiThinking = true
-                viewModel.askAiAssistant(query) { response ->
-                    isAiThinking = false
-                    announceAndListen(response.text)
-                }
-            }
-        }
-    }
-
     /** Executes a user-configured Studio action button. */
     fun executeCustomAction(action: BotCustomAction) {
         when (action.actionType) {
-            BotActionType.SPEAK_TIME -> speakCurrentTime()
-            BotActionType.SPEAK_DATE -> speakCurrentDate()
-            BotActionType.SPEAK_BATTERY -> speakBatteryLevel()
-            BotActionType.WAKE_BOT -> {
-                val ack = if (isHindi) {
-                    "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
-                } else {
-                    "Yes, I'm listening! What would you like to know?"
-                }
-                announceAndListen(ack)
-            }
+            BotActionType.SPEAK_TIME -> handleQueryText("what is the time")
+            BotActionType.SPEAK_DATE -> handleQueryText("what is the date")
+            BotActionType.SPEAK_BATTERY -> handleQueryText("what is the battery")
+            BotActionType.WAKE_BOT -> speakBot("Yes, I'm listening! What would you like to know?")
             BotActionType.TOGGLE_RECORD -> onToggleRecording()
             BotActionType.ASK_AI_PROMPT -> {
                 if (action.promptText.isNotBlank()) {
@@ -171,49 +100,6 @@ class HomeVoiceController internal constructor(
                 AudioRecordingState.liveTranscript.value = ""
             }
         }
-    }
-
-    private fun announceAndListen(answer: String, windowSeconds: Int = FOLLOW_UP_WINDOW_SECONDS) {
-        lastAiResponse = answer
-        speakBot(answer)
-        isWaitingForFollowUpQuery = true
-        activeWindowSecondsRemaining = windowSeconds
-    }
-
-    private fun speakCurrentTime() {
-        val timeStr = SimpleDateFormat("hh:mm a", Locale.US).format(Date())
-        val answer = if (isHindi) "अभी समय $timeStr हुआ है।" else "The current time is $timeStr."
-        announceAndListen(answer)
-    }
-
-    private fun speakCurrentDate() {
-        val locale = if (isHindi) Locale("hi", "IN") else Locale.US
-        val dateStr = SimpleDateFormat("EEEE, d MMMM yyyy", locale).format(Date())
-        val answer = if (isHindi) "आज $dateStr है।" else "Today is $dateStr."
-        announceAndListen(answer)
-    }
-
-    private fun speakCurrentTimeAndDate() {
-        val timeStr = SimpleDateFormat("hh:mm a", Locale.US).format(Date())
-        val locale = if (isHindi) Locale("hi", "IN") else Locale.US
-        val dateStr = SimpleDateFormat("EEEE, d MMMM yyyy", locale).format(Date())
-        val answer = if (isHindi) {
-            "अभी समय $timeStr हुआ है और आज $dateStr है।"
-        } else {
-            "The current time is $timeStr and today is $dateStr."
-        }
-        announceAndListen(answer)
-    }
-
-    private fun speakBatteryLevel() {
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-        val answer = if (level >= 0) {
-            if (isHindi) "डिवाइस की बैटरी $level प्रतिशत है।" else "The device battery is at $level percent."
-        } else {
-            if (isHindi) "बैटरी स्तर उपलब्ध नहीं है।" else "Battery level is unavailable."
-        }
-        announceAndListen(answer, BATTERY_WINDOW_SECONDS)
     }
 }
 
@@ -244,8 +130,16 @@ fun rememberHomeVoiceController(
                 viewModel.askAiAssistant(query) { response -> onResponse(response.text) }
             }
 
-            override fun onCreateReminder(title: String, dueMillis: Long) {
-                viewModel.createTask(title = title, dueMillis = dueMillis)
+            override fun onCreateReminder(title: String, dueText: String) {
+                viewModel.createTask(
+                    title = title,
+                    categoryGroup = "Reminders",
+                    priority = NoteTask.PRIORITY_HIGH,
+                    isLowHangingFruit = false,
+                    dueText = dueText,
+                    parentId = null,
+                    autoCompleteOnSubtasksDone = false
+                )
             }
 
             override fun onToggleRecording() {

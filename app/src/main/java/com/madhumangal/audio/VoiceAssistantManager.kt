@@ -36,7 +36,7 @@ class VoiceAssistantManager(
 ) {
     interface AssistantDelegate {
         fun onAskAi(query: String, onResponse: (String) -> Unit)
-        fun onCreateReminder(title: String, dueMillis: Long)
+        fun onCreateReminder(title: String, dueText: String)
         fun onToggleRecording()
     }
 
@@ -326,10 +326,13 @@ class VoiceAssistantManager(
         }
 
         if (ReminderHelper.isReminderQuery(query)) {
-            val parsed = ReminderHelper.parseReminder(query, isHindi)
-            delegate?.onCreateReminder(parsed.title, parsed.dueMillis)
-            _lastAiResponse.value = parsed.confirmationSpeech
-            speak(parsed.confirmationSpeech)
+            val parsed = ReminderHelper.parseReminder(query)
+            delegate?.onCreateReminder(parsed.title, parsed.formattedTime)
+            ReminderHelper.launchCalendarReminder(context, parsed, latestPrefs.selectedCalendarApp)
+            val answer = if (isHindi) "मैंने ${parsed.formattedTime} पर '${parsed.title}' के लिए कैलेंडर रिमाइंडर खोल दिया है।"
+            else "I've opened the calendar reminder for '${parsed.title}' at ${parsed.formattedTime}."
+            _lastAiResponse.value = answer
+            speak(answer)
             return
         }
 
@@ -375,11 +378,7 @@ class VoiceAssistantManager(
     }
 
     private fun isDismissalQuery(raw: String, lower: String): Boolean =
-        lower in setOf(
-            "thank you", "thanks", "thanks a lot", "thank u",
-            "bye", "goodbye", "good bye", "okay bye", "ok bye",
-            "that's all", "nothing else", "no thanks", "nevermind", "never mind"
-        ) || raw.contains("धन्यवाद") || raw.contains("शुक्रिया") || raw.contains("बाय") ||
+        lower in DISMISSAL_PHRASES || raw.contains("धन्यवाद") || raw.contains("शुक्रिया") || raw.contains("बाय") ||
             lower.contains("shukriya") || lower.contains("dhanyawad") || lower.contains("bas itna hi")
 
     private fun isTimeQuery(lower: String) =
@@ -393,5 +392,9 @@ class VoiceAssistantManager(
         const val TTS_ECHO_GRACE_MS = 1200L
         const val UTTERANCE_DEDUPE_MS = 3500L
         val NOISE_ARTIFACTS = setOf(".", ",", "?", "!", "uh", "um", "hmm", "the", "a")
+        val DISMISSAL_PHRASES = setOf(
+            "thank you", "thanks", "thanks a lot", "thank u", "bye", "goodbye", "good bye",
+            "okay bye", "ok bye", "that's all", "nothing else", "no thanks", "nevermind", "never mind"
+        )
     }
 }

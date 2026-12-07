@@ -128,7 +128,7 @@ fun SettingsThemeAndAppearanceSection(
                     Column(modifier = Modifier.padding(12.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                if (userPreferences.isDeveloperMode) {
+                                if (com.madhumangal.util.AppConstants.IS_DEV_FLAVOR && userPreferences.isDeveloperMode) {
                                     DevModeVisibilityCheckbox(
                                         settingKey = "theme_${themeOption.id}",
                                         isCurrentlyActive = isSelected,
