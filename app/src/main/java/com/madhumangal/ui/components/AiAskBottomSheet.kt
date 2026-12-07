@@ -201,7 +201,7 @@ fun AiAskBottomSheet(
                         onClick = {
                             isVoiceOutputEnabled = !isVoiceOutputEnabled
                             if (!isVoiceOutputEnabled) {
-                                ttsEngine?.stop()
+                                voiceAssistantManager.stopSpeech()
                             }
                             Toast.makeText(
                                 context,
