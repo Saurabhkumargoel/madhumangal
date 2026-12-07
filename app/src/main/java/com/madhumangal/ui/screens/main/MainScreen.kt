@@ -25,7 +25,10 @@ import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.ui.components.AbortSessionDialog
 import com.madhumangal.ui.components.AiAskBottomSheet
+import com.madhumangal.ui.components.CommunityEngagementSheet
 import com.madhumangal.ui.components.SpeakerNamingSheet
+import com.madhumangal.util.CommunityEngagementManager
+import com.madhumangal.util.EngagementPromptType
 import com.madhumangal.ui.releasenotes.ReleaseEntry
 import com.madhumangal.ui.releasenotes.ReleaseNotesRegistry
 import com.madhumangal.ui.releasenotes.WhatsNewDialog
@@ -336,6 +339,39 @@ fun MainScreen(
                 jobs = pendingLanJobs, isFlushing = isFlushingLanJobs,
                 onFlushNow = { viewModel.flushPendingLanJobs { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } },
                 onDismiss = { showPendingLanJobsSheet = false }
+            )
+        }
+        val engagementManager = remember(context) { CommunityEngagementManager(context) }
+        var activeEngagementPrompt by remember { mutableStateOf(EngagementPromptType.NONE) }
+        LaunchedEffect(userPreferences.hasCompletedOnboarding, isServiceRunning) {
+            if (userPreferences.hasCompletedOnboarding && !isServiceRunning) {
+                activeEngagementPrompt = engagementManager.evaluatePrompt(
+                    isOnboardingActive = false,
+                    isVoiceOrRecordingActive = false
+                )
+            } else {
+                activeEngagementPrompt = EngagementPromptType.NONE
+            }
+        }
+        if (activeEngagementPrompt != EngagementPromptType.NONE) {
+            CommunityEngagementSheet(
+                promptType = activeEngagementPrompt,
+                onDismissMaybeLater = {
+                    if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) {
+                        engagementManager.deferFeedbackMaybeLater()
+                    } else {
+                        engagementManager.dismissSupportPermanently()
+                    }
+                    activeEngagementPrompt = EngagementPromptType.NONE
+                },
+                onDismissPermanently = {
+                    if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) {
+                        engagementManager.dismissFeedbackPermanently()
+                    } else {
+                        engagementManager.dismissSupportPermanently()
+                    }
+                    activeEngagementPrompt = EngagementPromptType.NONE
+                }
             )
         }
         if (!userPreferences.hasCompletedOnboarding) {

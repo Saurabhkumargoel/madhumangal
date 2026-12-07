@@ -293,7 +293,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
-    sha = args.sha.strip() or get_head_sha(repo_root)
+    raw_sha = args.sha.strip()
+    sha = get_head_sha(repo_root) if (not raw_sha or raw_sha.upper() == "HEAD") else raw_sha
     return watch_and_notify(
         repo=args.repo,
         sha=sha,

@@ -171,3 +171,14 @@ def test_once_in_progress_exits_without_sending(tmp_path: Path, capsys) -> None:
     assert rc == 0
     mock_tg.assert_not_called()
     assert "in_progress" in capsys.readouterr().out
+
+
+def test_main_resolves_head_sha_when_passed_head() -> None:
+    with patch.object(mod, "get_head_sha", return_value="deadbeef12345678") as mock_head, patch.object(
+        mod, "watch_and_notify", return_value=0
+    ) as mock_watch:
+        rc = mod.main(["--sha", "HEAD", "--once"])
+
+    assert rc == 0
+    mock_head.assert_called_once()
+    assert mock_watch.call_args.kwargs["sha"] == "deadbeef12345678"

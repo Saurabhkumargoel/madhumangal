@@ -15,10 +15,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +66,15 @@ fun FirstLaunchWizardDialog(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
         )
+    }
+    LaunchedEffect(Unit) {
+        isMicGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+    LifecycleResumeEffect(Unit) {
+        isMicGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        onPauseOrDispose { }
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -117,8 +128,21 @@ fun FirstLaunchWizardDialog(
                         onSelectMode = { state = FirstLaunchWizardReducer.selectOperatingMode(state, it) },
                         onRequestMic = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                         onBack = { state = FirstLaunchWizardReducer.goBack(state) },
-                        onFinish = {
-                            onComplete(FirstLaunchWizardReducer.buildCompletion(state, isVoskInstalledOnDisk))
+                        onFinish = { state = FirstLaunchWizardReducer.goNext(state) }
+                    )
+                    FirstLaunchStep.COMMUNITY_BHIKSHA -> WizardStepBhiksha(
+                        state = state,
+                        onToggleShare = { enabled ->
+                            state = FirstLaunchWizardReducer.setShareCommunityPatterns(state, enabled)
+                        },
+                        onBack = { state = FirstLaunchWizardReducer.goBack(state) },
+                        onFinishOffline = {
+                            val offlineState = FirstLaunchWizardReducer.setShareCommunityPatterns(state, false)
+                            onComplete(FirstLaunchWizardReducer.buildCompletion(offlineState, isVoskInstalledOnDisk))
+                        },
+                        onFinishShare = {
+                            val shareState = FirstLaunchWizardReducer.setShareCommunityPatterns(state, true)
+                            onComplete(FirstLaunchWizardReducer.buildCompletion(shareState, isVoskInstalledOnDisk))
                         }
                     )
                 }

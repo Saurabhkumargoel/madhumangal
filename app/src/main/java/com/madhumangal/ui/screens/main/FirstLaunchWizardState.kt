@@ -6,7 +6,8 @@ import com.madhumangal.data.UserPreferences
 enum class FirstLaunchStep(val index: Int) {
     LANGUAGE_AND_NAME(0),
     OFFLINE_MODEL(1),
-    READY_AND_MODE(2)
+    READY_AND_MODE(2),
+    COMMUNITY_BHIKSHA(3)
 }
 
 data class FirstLaunchWizardState(
@@ -15,7 +16,8 @@ data class FirstLaunchWizardState(
     val assistantName: String = FirstLaunchWizardReducer.DEFAULT_ASSISTANT_NAME,
     val useOfflineVosk: Boolean = false,
     val skippedOfflineDownload: Boolean = false,
-    val operatingMode: String = FirstLaunchWizardReducer.DEFAULT_OPERATING_MODE
+    val operatingMode: String = FirstLaunchWizardReducer.DEFAULT_OPERATING_MODE,
+    val shareCommunityPatterns: Boolean = false
 )
 
 data class FirstLaunchWizardCompletion(
@@ -25,7 +27,8 @@ data class FirstLaunchWizardCompletion(
     val assistantName: String,
     val settingsMode: SettingsMode,
     val operatingMode: String,
-    val selectedSttModel: String
+    val selectedSttModel: String,
+    val shareCommunityPatterns: Boolean = false
 )
 
 /**
@@ -76,11 +79,15 @@ object FirstLaunchWizardReducer {
         return state.copy(operatingMode = normalized)
     }
 
+    fun setShareCommunityPatterns(state: FirstLaunchWizardState, enabled: Boolean): FirstLaunchWizardState =
+        state.copy(shareCommunityPatterns = enabled)
+
     fun goNext(state: FirstLaunchWizardState): FirstLaunchWizardState {
         val nextStep = when (state.step) {
             FirstLaunchStep.LANGUAGE_AND_NAME -> FirstLaunchStep.OFFLINE_MODEL
             FirstLaunchStep.OFFLINE_MODEL -> FirstLaunchStep.READY_AND_MODE
-            FirstLaunchStep.READY_AND_MODE -> FirstLaunchStep.READY_AND_MODE
+            FirstLaunchStep.READY_AND_MODE -> FirstLaunchStep.COMMUNITY_BHIKSHA
+            FirstLaunchStep.COMMUNITY_BHIKSHA -> FirstLaunchStep.COMMUNITY_BHIKSHA
         }
         return state.copy(step = nextStep)
     }
@@ -90,6 +97,7 @@ object FirstLaunchWizardReducer {
             FirstLaunchStep.LANGUAGE_AND_NAME -> FirstLaunchStep.LANGUAGE_AND_NAME
             FirstLaunchStep.OFFLINE_MODEL -> FirstLaunchStep.LANGUAGE_AND_NAME
             FirstLaunchStep.READY_AND_MODE -> FirstLaunchStep.OFFLINE_MODEL
+            FirstLaunchStep.COMMUNITY_BHIKSHA -> FirstLaunchStep.READY_AND_MODE
         }
         return state.copy(step = prevStep)
     }
@@ -117,7 +125,8 @@ object FirstLaunchWizardReducer {
             assistantName = cleanName,
             settingsMode = SettingsMode.SMART,
             operatingMode = state.operatingMode,
-            selectedSttModel = sttModel
+            selectedSttModel = sttModel,
+            shareCommunityPatterns = state.shareCommunityPatterns
         )
     }
 }

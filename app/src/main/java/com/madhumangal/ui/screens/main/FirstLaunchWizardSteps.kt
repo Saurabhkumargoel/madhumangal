@@ -64,7 +64,7 @@ internal fun WizardStepHeader(step: FirstLaunchStep, isHindi: Boolean) {
             Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
-                    text = if (isHindi) "मधुमंगल सेटअप (${step.index + 1}/3)" else "Madhumangal Setup (${step.index + 1}/3)",
+                    text = if (isHindi) "मधुमंगल सेटअप (${step.index + 1}/4)" else "Madhumangal Setup (${step.index + 1}/4)",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = WizardTextPrimary
@@ -73,6 +73,7 @@ internal fun WizardStepHeader(step: FirstLaunchStep, isHindi: Boolean) {
                     FirstLaunchStep.LANGUAGE_AND_NAME -> if (isHindi) "भाषा और असिस्टेंट नाम चुनें" else "Language & Wake Name"
                     FirstLaunchStep.OFFLINE_MODEL -> if (isHindi) "ऑफ़लाइन वॉइस मॉडल (वैकल्पिक)" else "Open-Source Offline Voice Model"
                     FirstLaunchStep.READY_AND_MODE -> if (isHindi) "स्मार्ट मोड और अनुमतियाँ" else "Ready & Mode Pick"
+                    FirstLaunchStep.COMMUNITY_BHIKSHA -> if (isHindi) "सामुदायिक डेटा भिक्षा (वैकल्पिक)" else "Community Bhiksha (Optional)"
                 }
                 Text(subtitle, fontSize = 11.sp, color = WizardTextSecondary)
             }
@@ -334,20 +335,22 @@ internal fun WizardStepReadyAndMode(
             }
         }
 
-        OutlinedButton(
-            onClick = onRequestMic,
-            border = BorderStroke(1.dp, if (isMicGranted) WizardEmerald else WizardAccent),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-        ) {
-            Icon(Icons.Default.Mic, contentDescription = null, tint = if (isMicGranted) WizardEmerald else WizardAccent, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = if (isMicGranted) "Microphone Permission Granted ✓" else "Grant Microphone Permission (Optional)",
-                fontSize = 11.sp,
-                color = if (isMicGranted) WizardEmerald else WizardAccent,
-                fontWeight = FontWeight.SemiBold
-            )
+        if (!isMicGranted) {
+            OutlinedButton(
+                onClick = onRequestMic,
+                border = BorderStroke(1.dp, WizardAccent),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+            ) {
+                Icon(Icons.Default.Mic, contentDescription = null, tint = WizardAccent, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Grant Microphone Permission (Optional)",
+                    fontSize = 11.sp,
+                    color = WizardAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         Text(
@@ -366,7 +369,7 @@ internal fun WizardStepReadyAndMode(
                 colors = ButtonDefaults.buttonColors(containerColor = WizardAccent),
                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
             ) {
-                Text("Start Using Madhumangal", fontWeight = FontWeight.Bold, color = Color(0xFF07090E), fontSize = 12.sp)
+                Text("Next →", fontWeight = FontWeight.Bold, color = Color(0xFF07090E), fontSize = 12.sp)
             }
         }
     }

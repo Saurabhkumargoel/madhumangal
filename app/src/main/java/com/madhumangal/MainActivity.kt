@@ -76,7 +76,9 @@ class MainActivity : ComponentActivity() {
             com.madhumangal.util.AppLogger.startNewSession(this)
         }
 
-        checkAndRequestPermissions()
+        if (viewModel.userPreferences.value.hasCompletedOnboarding) {
+            checkAndRequestPermissions()
+        }
         handleAssistOrBubbleIntent(intent)
 
         setContent {
