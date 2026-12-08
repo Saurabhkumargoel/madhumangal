@@ -161,17 +161,6 @@ internal object AudioLivePipelineHelper {
         return null
     }
 
-    fun attachAcousticEchoCanceler(audioSessionId: Int): AcousticEchoCanceler? {
-        if (!AcousticEchoCanceler.isAvailable()) return null
-        return runCatching {
-            AcousticEchoCanceler.create(audioSessionId)?.apply {
-                enabled = true
-            }
-        }.onFailure { e ->
-            AppLogger.w("AUDIO", "Unable to attach AcousticEchoCanceler: ${e.message}")
-        }.getOrNull()
-    }
-
     fun resolveVoskModelDir(context: Context): File? {
         val modelsRoot = AppStorageManager.getModelsDirectory(context)
         VoskModelLocator.resolvePreferredModelDir(modelsRoot.absolutePath)?.let { return it }
@@ -187,17 +176,6 @@ internal object AudioLivePipelineHelper {
             }
         }
         return null
-    }
-
-    fun attachAcousticEchoCanceler(audioSessionId: Int): AcousticEchoCanceler? {
-        if (!AcousticEchoCanceler.isAvailable()) return null
-        return runCatching {
-            AcousticEchoCanceler.create(audioSessionId)?.apply {
-                enabled = true
-            }
-        }.onFailure { e ->
-            AppLogger.w("AUDIO", "Unable to attach AcousticEchoCanceler: ${e.message}")
-        }.getOrNull()
     }
 
     fun updateLevelMeters(audioBuffer: ByteArray, length: Int) {
