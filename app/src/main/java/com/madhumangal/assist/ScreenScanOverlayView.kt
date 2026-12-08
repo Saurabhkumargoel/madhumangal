@@ -4,13 +4,18 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import kotlin.math.roundToInt
 
 /**
@@ -29,6 +34,7 @@ internal class ScreenScanOverlayView(
     private val onSpeakAll: () -> Unit,
     private val onCopyAll: () -> Unit,
     private val onOpenAccessibilitySettings: () -> Unit,
+    private val onScreenRecord: (() -> Unit)? = null,
     private val onClose: () -> Unit
 ) : FrameLayout(context) {
 
@@ -38,10 +44,14 @@ internal class ScreenScanOverlayView(
     private val actionLayer = FrameLayout(context)
     private var selectedTextView: TextView? = null
     private var layoutPopulated = false
+    private var backCallback: OnBackInvokedCallback? = null
 
     init {
         setBackgroundColor(Color.parseColor("#52090D16"))
         isClickable = true
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
         addView(textLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(qrLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(actionLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -258,9 +268,17 @@ internal class ScreenScanOverlayView(
             })
             bar.addView(horizontalSpacer(6))
         }
+        if (onScreenRecord != null) {
+            bar.addView(pillButton(if (isHindi) "स्क्रीन रिकॉर्ड" else "Screen Record", "#7C3AED") {
+                onScreenRecord.invoke()
+            })
+            bar.addView(horizontalSpacer(6))
+        }
         bar.addView(pillButton(if (isHindi) "✕ बंद करें" else "✕ Close", "#DC2626") { onClose() })
 
-        return bar.apply {
+        return HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(bar)
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 topMargin = dp(42)
@@ -268,6 +286,39 @@ internal class ScreenScanOverlayView(
                 rightMargin = dp(8)
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                onClose()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestFocus()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cb = OnBackInvokedCallback { onClose() }
+            backCallback = cb
+            findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb
+            )
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { cb ->
+                runCatching { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
+            }
+            backCallback = null
+        }
+        super.onDetachedFromWindow()
     }
 
     private fun pillButton(label: String, bgHex: String, onClick: () -> Unit): TextView =

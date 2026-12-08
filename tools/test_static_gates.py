@@ -93,6 +93,45 @@ class StaticGatesTests(unittest.TestCase):
             self.assertTrue(any("recognitionService" in f for f in failures))
             self.assertTrue(any("RecognitionService" in f for f in failures))
 
+    def test_authorities_gate_detects_hardcoded_manifest_and_kotlin_authorities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest_dir = root / "app" / "src" / "main"
+            kt_dir = manifest_dir / "java" / "com" / "madhumangal"
+            kt_dir.mkdir(parents=True)
+            (manifest_dir / "AndroidManifest.xml").write_text(
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                '    <application>\n'
+                '        <provider android:name="androidx.core.content.FileProvider"\n'
+                '            android:authorities="com.madhumangal.fileprovider" />\n'
+                '    </application>\n'
+                '</manifest>\n',
+                encoding="utf-8",
+            )
+            (kt_dir / "BadShare.kt").write_text(
+                'val a = "com.madhumangal.fileprovider"\n',
+                encoding="utf-8",
+            )
+            failures = csg.run_static_gates(root)
+            gate11 = [f for f in failures if "[11/11]" in f]
+            self.assertGreaterEqual(len(gate11), 2)
+
+            (manifest_dir / "AndroidManifest.xml").write_text(
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                '    <application>\n'
+                '        <provider android:name="androidx.core.content.FileProvider"\n'
+                '            android:authorities="${applicationId}.fileprovider" />\n'
+                '    </application>\n'
+                '</manifest>\n',
+                encoding="utf-8",
+            )
+            (kt_dir / "BadShare.kt").write_text(
+                'val a = "${BuildConfig.APPLICATION_ID}.fileprovider"\n',
+                encoding="utf-8",
+            )
+            failures_clean = [f for f in csg.run_static_gates(root) if "[11/11]" in f]
+            self.assertEqual([], failures_clean)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,11 +70,18 @@ enum class ScreenScanAction {
     READ_AND_OVERLAY
 }
 
+enum class ScreenScanCaptureMode {
+    AUTO,
+    ACCESSIBILITY_ONLY,
+    MEDIA_PROJECTION_PIXEL
+}
+
 data class ScreenScanIntent(
     val action: ScreenScanAction,
     val shouldSpeakSummary: Boolean,
     val prioritizeQr: Boolean,
-    val matchedPhrase: String = ""
+    val matchedPhrase: String = "",
+    val captureMode: ScreenScanCaptureMode = ScreenScanCaptureMode.AUTO
 )
 
 internal fun isActionableQrLink(payload: String): Boolean {

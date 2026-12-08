@@ -4,12 +4,17 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 internal class VoiceInteractionSessionOverlay(
     val root: View,
@@ -17,17 +22,62 @@ internal class VoiceInteractionSessionOverlay(
     val statusView: TextView,
     val previewView: TextView
 ) {
+    private class BackDismissFrameLayout(
+        context: Context,
+        private val onBackDismiss: () -> Unit
+    ) : FrameLayout(context) {
+        private var backCallback: OnBackInvokedCallback? = null
+
+        init {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                    onBackDismiss()
+                }
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            requestFocus()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val cb = OnBackInvokedCallback { onBackDismiss() }
+                backCallback = cb
+                findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    cb
+                )
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                backCallback?.let { cb ->
+                    runCatching { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
+                }
+                backCallback = null
+            }
+            super.onDetachedFromWindow()
+        }
+    }
+
     companion object {
         fun build(
             context: Context,
             initialTitle: String,
             onClose: () -> Unit,
-            onScanScreen: () -> Unit,
-            onReadScreen: () -> Unit,
+            onScreenCapture: () -> Unit,
+            onScreenRecord: () -> Unit,
             onOpenApp: () -> Unit
         ): VoiceInteractionSessionOverlay {
             val density = context.resources.displayMetrics.density
-            val root = FrameLayout(context).apply {
+            val root = BackDismissFrameLayout(context, onClose).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
@@ -99,11 +149,15 @@ internal class VoiceInteractionSessionOverlay(
             val actions = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.START
-                addView(actionChip(context, "Scan Screen", density, onScanScreen))
-                addView(actionChip(context, "Read Screen", density, onReadScreen))
+                addView(actionChip(context, "Screen Capture", density, onScreenCapture))
+                addView(actionChip(context, "Screen Record", density, onScreenRecord))
                 addView(actionChip(context, "Open App", density, onOpenApp))
             }
-            card.addView(actions)
+            val actionScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(actions)
+            }
+            card.addView(actionScroll)
             root.addView(card)
 
             return VoiceInteractionSessionOverlay(root, title, status, preview)

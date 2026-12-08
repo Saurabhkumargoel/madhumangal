@@ -39,6 +39,7 @@ import com.madhumangal.MadhumangalApplication
 import com.madhumangal.assist.FloatingAssistBubbleService
 import com.madhumangal.assist.MadhumangalAccessibilityService
 import com.madhumangal.assist.ScreenScanAction
+import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
 import com.madhumangal.data.UserPreferences
@@ -154,29 +155,30 @@ fun AssistantAndScanHubScreen(
         }
 
         SettingsOptionCard {
-            Text("Screen Text Reader & Hands-Free Scan", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+            Text("Quick Screen Scan Trial", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
             Text(
                 text = if (isAccessibilityEnabled) {
-                    "FOSS Screen Text Reader is active — voice scan captures BOTH screen text bounds and ZXing QR overlays simultaneously."
+                    "Screen Capture reads Accessibility/Assist text & nodes (no consent prompt). Screen Record runs MediaProjection pixel scan for OCR/QR on canvas & images."
                 } else {
-                    "Enable Accessibility Screen Text Reader for hands-free cross-app text + QR overlays (100% FOSS, zero ML Kit)."
+                    "Enable Accessibility Text Reader for prompt-free Screen Capture, or use Screen Record for MediaProjection pixel OCR/QR."
                 },
                 fontSize = 11.sp,
                 color = if (isAccessibilityEnabled) Color(0xFF10B981) else TextMuted
             )
             Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isAccessibilityEnabled) "Accessibility Active" else "Enable Text Reader", fontSize = 11.sp, color = Color.White)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (isAccessibilityEnabled) "Accessibility Active" else "Enable Text Reader", fontSize = 11.sp, color = Color.White)
-                }
                 OutlinedButton(
                     onClick = {
                         val vm = (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager
@@ -187,7 +189,8 @@ fun AssistantAndScanHubScreen(
                                     action = ScreenScanAction.READ_AND_OVERLAY,
                                     shouldSpeakSummary = true,
                                     prioritizeQr = false,
-                                    matchedPhrase = "settings_test_scan"
+                                    matchedPhrase = "quick_screen_capture",
+                                    captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY
                                 ),
                                 voiceAssistantManager = vm,
                                 isHindi = isHindi
@@ -196,7 +199,29 @@ fun AssistantAndScanHubScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Scan Screen Now", fontSize = 11.sp, color = PrimaryBlue)
+                    Text("Screen Capture", fontSize = 11.sp, color = PrimaryBlue)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val vm = (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+                        if (vm != null) {
+                            ScreenScanCoordinator.triggerHandsFreeScan(
+                                context = context.applicationContext,
+                                scanIntent = ScreenScanIntent(
+                                    action = ScreenScanAction.SCAN_AND_OVERLAY,
+                                    shouldSpeakSummary = false,
+                                    prioritizeQr = true,
+                                    matchedPhrase = "quick_screen_record",
+                                    captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
+                                ),
+                                voiceAssistantManager = vm,
+                                isHindi = isHindi
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Screen Record", fontSize = 11.sp, color = PrimaryBlue)
                 }
             }
         }

@@ -22,6 +22,7 @@ RE_RETIRED_GEMINI = re.compile(r"gemini-1\.5-flash")
 RE_LEGACY_BRAND = re.compile(r"GoodEcho|com\.echo")
 RE_HARDCODED_MADHU = re.compile(r"(^|[^a-zA-Z])madhu([^a-zA-Z]|$)|मधु", re.IGNORECASE)
 RE_DEPRECATED_QUADRATIC_TO = re.compile(r"\bquadraticTo\s*\(")
+RE_HARDCODED_AUTHORITY = re.compile(r'"com\.madhumangal\.(?:fileprovider|shizuku\.shizuku)"')
 
 
 def count_lines_exact(path: Path) -> int:
@@ -116,6 +117,7 @@ def run_static_gates(repo_root: Path) -> list[str]:
                 failures.append(f"[9/9] FAIL (orphaned Settings hub screen): {rel} is not wired in SettingsTab.kt")
 
     failures.extend(_check_voice_interaction_gate(repo_root))
+    failures.extend(_check_authorities_gate(repo_root, main_kt))
 
     return failures
 
@@ -204,6 +206,43 @@ def _check_voice_interaction_gate(repo_root: Path) -> list[str]:
     return failures
 
 
+def _check_authorities_gate(repo_root: Path, main_kt: list[Path]) -> list[str]:
+    """Verify all AndroidManifest.xml and Kotlin authorities use ${applicationId} / BuildConfig.APPLICATION_ID."""
+    android_ns = "{http://schemas.android.com/apk/res/android}"
+    failures: list[str] = []
+
+    for manifest_path in sorted(repo_root.rglob("AndroidManifest.xml")):
+        parts = manifest_path.relative_to(repo_root).parts
+        if "build" in parts or ".git" in parts or "src" not in parts:
+            continue
+        rel = manifest_path.relative_to(repo_root).as_posix()
+        try:
+            root = ET.fromstring(manifest_path.read_text(encoding="utf-8"))
+        except ET.ParseError as exc:
+            failures.append(f"[11/11] FAIL (invalid {rel}): {exc}")
+            continue
+        for provider in root.findall(".//provider"):
+            auth = provider.attrib.get(f"{android_ns}authorities", "")
+            if auth and "${applicationId}" not in auth:
+                failures.append(
+                    f"[11/11] FAIL ({rel} provider android:authorities must use ${{applicationId}}): '{auth}'"
+                )
+
+    for hit in _find_matches(main_kt, repo_root, lambda l: bool(RE_HARDCODED_AUTHORITY.search(l))):
+        failures.append(f"[11/11] FAIL (hardcoded authority in src/main; use BuildConfig.APPLICATION_ID): {hit}")
+
+    for kt_path in main_kt:
+        rel = kt_path.relative_to(repo_root).as_posix()
+        text = kt_path.read_text(encoding="utf-8", errors="replace")
+        for idx, line in enumerate(text.splitlines(), 1):
+            if ".fileprovider" in line and "BuildConfig.APPLICATION_ID" not in line and "authority" not in line:
+                failures.append(
+                    f"[11/11] FAIL (Kotlin .fileprovider authority must use BuildConfig.APPLICATION_ID): {rel}:{idx}: {line.strip()}"
+                )
+
+    return failures
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Madhumangal static quality gates.")
     parser.add_argument(
@@ -219,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
             print(item, file=sys.stderr)
         print(f"STATIC GATES FAILED ({len(failures)} violation(s))", file=sys.stderr)
         return 1
-    print("ALL 10/10 STATIC GATES PASSED")
+    print("ALL 11/11 STATIC GATES PASSED")
     return 0
 
 

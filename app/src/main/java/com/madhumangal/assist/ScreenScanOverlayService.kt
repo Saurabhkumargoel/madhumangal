@@ -190,6 +190,24 @@ class ScreenScanOverlayService : Service() {
                 }
                 stopSelf()
             },
+            onScreenRecord = {
+                removeOverlayView()
+                if (vm != null) {
+                    ScreenScanCoordinator.triggerHandsFreeScan(
+                        context = applicationContext,
+                        scanIntent = ScreenScanIntent(
+                            action = ScreenScanAction.SCAN_AND_OVERLAY,
+                            shouldSpeakSummary = false,
+                            prioritizeQr = true,
+                            matchedPhrase = "overlay_screen_record",
+                            captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
+                        ),
+                        voiceAssistantManager = vm,
+                        isHindi = isHindi
+                    )
+                }
+                stopSelf()
+            },
             onClose = {
                 vm?.stopSpeech()
                 removeOverlayView()
@@ -201,7 +219,7 @@ class ScreenScanOverlayService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START

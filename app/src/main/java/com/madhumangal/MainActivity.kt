@@ -13,6 +13,7 @@ import androidx.activity.viewModels
 import com.madhumangal.assist.FloatingAssistBubbleService
 import com.madhumangal.assist.MadhumangalVoiceInteractionSession
 import com.madhumangal.assist.ScreenScanAction
+import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
 import androidx.compose.foundation.layout.Box
@@ -212,15 +213,24 @@ class MainActivity : ComponentActivity() {
                     viewModel.startRecordingService(this)
                 }
             }
-            FloatingAssistBubbleService.ACTION_SCAN -> {
+            FloatingAssistBubbleService.ACTION_SCAN,
+            FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE,
+            FloatingAssistBubbleService.ACTION_SCREEN_RECORD -> {
+                val action = intent.getStringExtra(FloatingAssistBubbleService.EXTRA_BUBBLE_ACTION)
+                val captureMode = when (action) {
+                    FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE -> ScreenScanCaptureMode.ACCESSIBILITY_ONLY
+                    FloatingAssistBubbleService.ACTION_SCREEN_RECORD -> ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
+                    else -> ScreenScanCaptureMode.AUTO
+                }
                 val voiceManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
                 ScreenScanCoordinator.triggerHandsFreeScan(
                     context = applicationContext,
                     scanIntent = ScreenScanIntent(
-                        action = ScreenScanAction.SCAN_AND_OVERLAY,
-                        shouldSpeakSummary = false,
-                        prioritizeQr = true,
-                        matchedPhrase = "bubble_scan"
+                        action = if (action == FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE) ScreenScanAction.READ_AND_OVERLAY else ScreenScanAction.SCAN_AND_OVERLAY,
+                        shouldSpeakSummary = action == FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE,
+                        prioritizeQr = action != FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE,
+                        matchedPhrase = "bubble_$action",
+                        captureMode = captureMode
                     ),
                     voiceAssistantManager = voiceManager
                 )

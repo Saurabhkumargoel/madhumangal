@@ -3,6 +3,7 @@ package com.madhumangal.util
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.madhumangal.BuildConfig
 import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
 import org.json.JSONArray
@@ -171,7 +172,7 @@ object SettingsExportHelper {
             val exportFile = File(exportDir, "madhumangal_settings_$dateStamp.json")
             exportFile.writeText(jsonString)
 
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", exportFile)
+            val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", exportFile)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/json"
                 putExtra(Intent.EXTRA_SUBJECT, "Madhumangal Settings Export ($dateStamp)")

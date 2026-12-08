@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.madhumangal.BuildConfig
 import com.madhumangal.util.AppLogger
 import com.madhumangal.util.LogEntry
 import java.io.File
@@ -19,7 +20,7 @@ internal fun shareLogFiles(context: Context, files: List<File>, isHindi: Boolean
         return
     }
     try {
-        val authority = "${context.packageName}.fileprovider"
+        val authority = "${BuildConfig.APPLICATION_ID}.fileprovider"
         if (existing.size == 1) {
             val file = existing.first()
             val uri = FileProvider.getUriForFile(context, authority, file)

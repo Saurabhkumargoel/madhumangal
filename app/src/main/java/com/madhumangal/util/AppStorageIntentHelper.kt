@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.madhumangal.BuildConfig
 import java.io.File
 import java.util.Locale
 
@@ -19,7 +20,7 @@ internal object AppStorageIntentHelper {
             copyPathToClipboard(context, folder.absolutePath)
 
             val contentUri = runCatching {
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", folder)
+                FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", folder)
             }.getOrNull()
             val relativePath = if (folder.absolutePath.contains("/storage/emulated/0/")) {
                 folder.absolutePath.substringAfter("/storage/emulated/0/")
@@ -66,7 +67,7 @@ internal object AppStorageIntentHelper {
         return try {
             if (!file.exists()) return false
             if (file.isDirectory) return openFolderWithIntent(context, file)
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
             val mimeType = when (file.extension.lowercase(Locale.ROOT)) {
                 "md", "txt", "log", "srt", "vtt" -> "text/plain"
                 "html" -> "text/html"

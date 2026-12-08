@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.madhumangal.BuildConfig
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
 import com.madhumangal.ui.theme.DarkBackground
@@ -236,7 +237,7 @@ private fun shareTelemetryJsonFile(context: Context, json: String) {
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val exportFile = File(exportDir, "madhumangal_telemetry_$stamp.json")
         exportFile.writeText(json, Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", exportFile)
+        val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", exportFile)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/json"
             putExtra(Intent.EXTRA_SUBJECT, "Madhumangal Opt-In Telemetry ($stamp)")

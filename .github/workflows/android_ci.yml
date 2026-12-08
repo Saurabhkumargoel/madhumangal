@@ -155,11 +155,24 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Resolve Dev Beta Stamp (main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAMP_CORE="$(date -u +%Y%m%d_%H%M)"
+          BETA_STAMP="d${STAMP_CORE}"
+          DEV_TAG="dev-${STAMP_CORE/_/-}"
+          {
+            echo "BETA_STAMP=$BETA_STAMP"
+            echo "DEV_TAG=$DEV_TAG"
+          } >> "$GITHUB_ENV"
+
       - name: Build Dev Release APKs (main push)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: ./gradlew assembleDevRelease -PenableAbiSplits=true --no-daemon
+        run: ./gradlew assembleDevRelease -PenableAbiSplits=true -PbetaStamp="${{ env.BETA_STAMP }}" --no-daemon
 
-      - name: Publish rolling dev-latest pre-release
+      - name: Publish rolling dev-YYYYMMDD-HHMM and refresh dev-latest pre-releases
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
@@ -171,6 +184,31 @@ jobs:
           UNIV_APK="$(find app/build/outputs/apk/dev/release -type f -name '*universal*.apk' | head -n 1 || true)"
           test -n "$ARM64_APK" && test -s "$ARM64_APK"
           test -n "$UNIV_APK" && test -s "$UNIV_APK"
+
+          cp "$ARM64_APK" "build/dev-release/madhumangal-${DEV_TAG}-arm64-v8a.apk"
+          cp "$UNIV_APK" "build/dev-release/madhumangal-${DEV_TAG}-universal.apk"
+          if gh release view "$DEV_TAG" >/dev/null 2>&1; then
+            gh release upload "$DEV_TAG" \
+              "build/dev-release/madhumangal-${DEV_TAG}-arm64-v8a.apk" \
+              "build/dev-release/madhumangal-${DEV_TAG}-universal.apk" \
+              --clobber
+          else
+            gh release create "$DEV_TAG" \
+              "build/dev-release/madhumangal-${DEV_TAG}-arm64-v8a.apk" \
+              "build/dev-release/madhumangal-${DEV_TAG}-universal.apk" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "Madhumangal Dev (${DEV_TAG})" \
+              --notes "Rolling dev beta build (${BETA_STAMP}) from main (${GITHUB_SHA::7})."
+          fi
+
+          # Prune older dev-YYYYMMDD-HHMM pre-releases, keeping the latest 15
+          OLD_DEV_TAGS="$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^dev-[0-9]{8}-[0-9]{4}$' | sort -r | tail -n +16 || true)"
+          for old_tag in $OLD_DEV_TAGS; do
+            echo "Pruning old dev pre-release: $old_tag"
+            gh release delete "$old_tag" --yes --cleanup-tag || true
+          done
+
           cp "$ARM64_APK" build/dev-release/madhumangal-dev-arm64-v8a.apk
           cp "$UNIV_APK" build/dev-release/madhumangal-dev-universal.apk
           if gh release view dev-latest >/dev/null 2>&1; then
@@ -183,6 +221,7 @@ jobs:
               build/dev-release/madhumangal-dev-arm64-v8a.apk \
               build/dev-release/madhumangal-dev-universal.apk \
               --prerelease \
+              --target "$GITHUB_SHA" \
               --title "Madhumangal Dev (Rolling)" \
               --notes "Rolling dev build from main (${GITHUB_SHA::7})."
           fi

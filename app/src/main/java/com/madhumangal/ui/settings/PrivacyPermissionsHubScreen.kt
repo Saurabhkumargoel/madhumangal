@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.madhumangal.BuildConfig
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.plugins.stt.vosk.VoiceCorrectionLogger
 import com.madhumangal.ui.permissions.PermissionsQuickChecklistContent
@@ -110,7 +111,7 @@ fun PrivacyPermissionsHubScreen(
                                 val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
                                 val copy = File(exportDir, VoiceCorrectionLogger.DATASET_FILENAME)
                                 correctionFile.copyTo(copy, overwrite = true)
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", copy)
+                                val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", copy)
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "application/jsonl"
                                     putExtra(Intent.EXTRA_STREAM, uri)

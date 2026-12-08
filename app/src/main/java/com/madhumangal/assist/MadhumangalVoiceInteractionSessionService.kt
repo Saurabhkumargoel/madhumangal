@@ -57,17 +57,37 @@ class MadhumangalVoiceInteractionSession(
         val created = VoiceInteractionSessionOverlay.build(
             context = context,
             initialTitle = "${resolveFallbackName()} Assistant",
-            onClose = { finish() },
-            onScanScreen = {
-                triggerScreenAction(ScreenScanAction.SCAN_AND_OVERLAY, prioritizeQr = true, speakSummary = false)
+            onClose = { dismissSessionCleanly() },
+            onScreenCapture = {
+                triggerScreenAction(
+                    action = ScreenScanAction.READ_AND_OVERLAY,
+                    prioritizeQr = false,
+                    speakSummary = true,
+                    captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY
+                )
             },
-            onReadScreen = {
-                triggerScreenAction(ScreenScanAction.READ_AND_OVERLAY, prioritizeQr = false, speakSummary = true)
+            onScreenRecord = {
+                triggerScreenAction(
+                    action = ScreenScanAction.SCAN_AND_OVERLAY,
+                    prioritizeQr = true,
+                    speakSummary = false,
+                    captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
+                )
             },
             onOpenApp = { launchAssistActivity() }
         )
         overlay = created
         return created.root
+    }
+
+    override fun onBackPressed() {
+        dismissSessionCleanly()
+    }
+
+    private fun dismissSessionCleanly() {
+        val app = context.applicationContext as? MadhumangalApplication
+        app?.voiceAssistantManager?.stopSpeech()
+        finish()
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
@@ -208,7 +228,8 @@ class MadhumangalVoiceInteractionSession(
     private fun triggerScreenAction(
         action: ScreenScanAction,
         prioritizeQr: Boolean,
-        speakSummary: Boolean
+        speakSummary: Boolean,
+        captureMode: ScreenScanCaptureMode = ScreenScanCaptureMode.AUTO
     ) {
         val app = context.applicationContext as? MadhumangalApplication
         val voiceManager = app?.voiceAssistantManager
@@ -216,10 +237,13 @@ class MadhumangalVoiceInteractionSession(
             action = action,
             shouldSpeakSummary = speakSummary,
             prioritizeQr = prioritizeQr,
-            matchedPhrase = "assist_session"
+            matchedPhrase = "assist_session",
+            captureMode = captureMode
         )
         val cached = latestFusedResult
-        if (cached != null && !cached.isEmpty && voiceManager != null) {
+        if (captureMode != ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL &&
+            cached != null && !cached.isEmpty && voiceManager != null
+        ) {
             ScreenScanCoordinator.presentScanResult(
                 context = context.applicationContext,
                 result = cached,

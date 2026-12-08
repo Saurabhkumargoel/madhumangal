@@ -6,21 +6,25 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.MainActivity
 import kotlin.math.abs
 
 /**
  * Floating collapsible overlay bubble (SYSTEM_ALERT_WINDOW, opt-in via Settings).
- * Expands on tap into Listen, Scan Screen, and Ask actions.
+ * Expands on tap into Listen, Screen Capture, Screen Record, and Ask actions.
  */
 class FloatingAssistBubbleService : Service() {
 
@@ -28,6 +32,7 @@ class FloatingAssistBubbleService : Service() {
     private var rootView: LinearLayout? = null
     private var expandedMenu: LinearLayout? = null
     private var isExpanded = false
+    private var backCallback: OnBackInvokedCallback? = null
     private lateinit var layoutParams: WindowManager.LayoutParams
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -55,6 +60,7 @@ class FloatingAssistBubbleService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterBackCallback()
         rootView?.let { runCatching { windowManager?.removeView(it) } }
         rootView = null
         expandedMenu = null
@@ -64,9 +70,21 @@ class FloatingAssistBubbleService : Service() {
     private fun buildBubbleView(): LinearLayout {
         val density = resources.displayMetrics.density
         val pad = (12 * density).toInt()
-        val container = LinearLayout(this).apply {
+        val container = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (isExpanded && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                        setExpanded(false)
+                    }
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E6141820"))
                 cornerRadius = 28 * density
@@ -89,7 +107,8 @@ class FloatingAssistBubbleService : Service() {
             visibility = View.GONE
         }
         menu.addView(actionButton("Listen") { triggerAction(ACTION_LISTEN) })
-        menu.addView(actionButton("Scan Screen") { triggerAction(ACTION_SCAN) })
+        menu.addView(actionButton("Screen Capture") { triggerAction(ACTION_SCREEN_CAPTURE) })
+        menu.addView(actionButton("Screen Record") { triggerAction(ACTION_SCREEN_RECORD) })
         menu.addView(actionButton("Ask") { triggerAction(ACTION_ASK) })
         expandedMenu = menu
         container.addView(menu)
@@ -143,23 +162,64 @@ class FloatingAssistBubbleService : Service() {
     }
 
     private fun toggleExpanded() {
-        isExpanded = !isExpanded
-        expandedMenu?.visibility = if (isExpanded) View.VISIBLE else View.GONE
+        setExpanded(!isExpanded)
+    }
+
+    private fun setExpanded(expanded: Boolean) {
+        isExpanded = expanded
+        expandedMenu?.visibility = if (expanded) View.VISIBLE else View.GONE
+        if (expanded) {
+            layoutParams.flags = layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            rootView?.let {
+                runCatching { windowManager?.updateViewLayout(it, layoutParams) }
+                it.requestFocus()
+            }
+            registerBackCallback()
+        } else {
+            unregisterBackCallback()
+            layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            rootView?.let { runCatching { windowManager?.updateViewLayout(it, layoutParams) } }
+        }
+    }
+
+    private fun registerBackCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
+            val cb = OnBackInvokedCallback { setExpanded(false) }
+            backCallback = cb
+            rootView?.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                cb
+            )
+        }
+    }
+
+    private fun unregisterBackCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { cb ->
+                runCatching { rootView?.findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
+            }
+            backCallback = null
+        }
     }
 
     private fun triggerAction(action: String) {
-        isExpanded = false
-        expandedMenu?.visibility = View.GONE
-        if (action == ACTION_SCAN) {
+        setExpanded(false)
+        if (action == ACTION_SCREEN_CAPTURE || action == ACTION_SCREEN_RECORD || action == ACTION_SCAN) {
             val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
             if (vm != null) {
+                val captureMode = when (action) {
+                    ACTION_SCREEN_CAPTURE -> ScreenScanCaptureMode.ACCESSIBILITY_ONLY
+                    ACTION_SCREEN_RECORD -> ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
+                    else -> ScreenScanCaptureMode.AUTO
+                }
                 ScreenScanCoordinator.triggerHandsFreeScan(
                     context = applicationContext,
                     scanIntent = ScreenScanIntent(
-                        action = ScreenScanAction.SCAN_AND_OVERLAY,
-                        shouldSpeakSummary = false,
-                        prioritizeQr = true,
-                        matchedPhrase = "bubble_scan"
+                        action = if (action == ACTION_SCREEN_CAPTURE) ScreenScanAction.READ_AND_OVERLAY else ScreenScanAction.SCAN_AND_OVERLAY,
+                        shouldSpeakSummary = action == ACTION_SCREEN_CAPTURE,
+                        prioritizeQr = action != ACTION_SCREEN_CAPTURE,
+                        matchedPhrase = "bubble_$action",
+                        captureMode = captureMode
                     ),
                     voiceAssistantManager = vm
                 )
@@ -177,6 +237,8 @@ class FloatingAssistBubbleService : Service() {
         const val EXTRA_BUBBLE_ACTION = "com.madhumangal.EXTRA_BUBBLE_ACTION"
         const val ACTION_LISTEN = "listen"
         const val ACTION_SCAN = "scan"
+        const val ACTION_SCREEN_CAPTURE = "screen_capture"
+        const val ACTION_SCREEN_RECORD = "screen_record"
         const val ACTION_ASK = "ask"
 
         fun start(context: Context) {

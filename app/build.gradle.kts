@@ -36,6 +36,15 @@ val buildTimestamp = SimpleDateFormat("yyyy.MM.dd.HHmm", Locale.US).format(Date(
 val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
 val versionCodeOverride = project.findProperty("versionCodeOverride")?.toString()?.trim()?.toIntOrNull()
 val versionNameOverride = project.findProperty("versionNameOverride")?.toString()?.takeIf { it.isNotBlank() }
+val rawBetaStamp = project.findProperty("betaStamp")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+val betaStamp = rawBetaStamp?.also { stamp ->
+    require(stamp.matches(Regex("^d\\d{8}_\\d{4}$"))) {
+        "betaStamp must match dYYYYMMDD_HHMM (got '$stamp')"
+    }
+}
+val betaAppLabel = betaStamp?.let { stamp ->
+    "Madhu ${stamp.substring(5, 9)}-${stamp.substring(10, 14)}"
+}
 
 val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
@@ -57,6 +66,7 @@ android {
         targetSdk = 36
         versionCode = versionCodeOverride ?: defaultVersionCode
         versionName = versionNameOverride ?: defaultVersionName
+        manifestPlaceholders["appLabel"] = "@string/app_name"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -68,12 +78,13 @@ android {
     productFlavors {
         create("dev") {
             dimension = "channel"
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-alpha"
+            applicationIdSuffix = if (betaStamp != null) ".dev.$betaStamp" else ".dev"
+            versionNameSuffix = if (betaStamp != null) "-alpha-$betaStamp" else "-alpha"
             buildConfigField("boolean", "IS_DEV_FLAVOR", "true")
             buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"dev\"")
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "true")
-            resValue("string", "app_name", "Madhumangal Dev")
+            resValue("string", "app_name", betaAppLabel ?: "Madhumangal Dev")
+            manifestPlaceholders["appLabel"] = betaAppLabel ?: "Madhumangal Dev"
         }
         create("normal") {
             dimension = "channel"
@@ -82,6 +93,7 @@ android {
             buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"normal\"")
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "false")
             resValue("string", "app_name", "Madhumangal")
+            manifestPlaceholders["appLabel"] = "@string/app_name"
         }
     }
 
