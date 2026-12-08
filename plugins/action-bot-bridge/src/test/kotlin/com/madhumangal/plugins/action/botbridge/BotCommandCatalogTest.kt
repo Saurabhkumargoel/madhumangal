@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -25,6 +26,7 @@ import java.net.ServerSocket
 import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class BotCommandCatalogTest {
 
     @Test(timeout = 15_000)
