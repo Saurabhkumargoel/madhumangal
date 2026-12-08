@@ -7,6 +7,7 @@ import json
 import os
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -38,6 +39,30 @@ def build_ssl_contexts(allow_unverified_fallback: bool | None = None) -> list[ss
     return contexts
 
 
+class CrossHostAuthStripRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip Authorization headers whenever a 3xx redirect changes hostname."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        old_host = (urllib.parse.urlparse(req.full_url).hostname or "").lower()
+        new_host = (urllib.parse.urlparse(new_req.full_url).hostname or "").lower()
+        if old_host != new_host:
+            for hdr_map in (new_req.headers, new_req.unredirected_hdrs):
+                for key in [k for k in hdr_map if k.lower() == "authorization"]:
+                    del hdr_map[key]
+        return new_req
+
+
 def urlopen_with_tls_fallback(
     req: urllib.request.Request,
     timeout: int | float = 30,
@@ -48,7 +73,11 @@ def urlopen_with_tls_fallback(
     last_exc: Exception | None = None
     for ctx in ctx_list:
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            opener = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=ctx),
+                CrossHostAuthStripRedirectHandler(),
+            )
+            with opener.open(req, timeout=timeout) as resp:
                 return resp.read()
         except urllib.error.HTTPError:
             raise

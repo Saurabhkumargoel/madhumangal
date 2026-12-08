@@ -78,23 +78,23 @@ def run_static_gates(repo_root: Path) -> list[str]:
         line_count = count_lines_exact(kt_file)
         if line_count > MAX_KOTLIN_LINES:
             rel = kt_file.relative_to(repo_root).as_posix()
-            failures.append(f"[1/7] FAIL (>{MAX_KOTLIN_LINES} lines): {rel} ({line_count} lines)")
+            failures.append(f"[1/9] FAIL (>{MAX_KOTLIN_LINES} lines): {rel} ({line_count} lines)")
 
     for hit in _find_matches(main_kt, repo_root, lambda l: bool(RE_RUN_BLOCKING.search(l))):
-        failures.append(f"[2/7] FAIL (runBlocking in src/main): {hit}")
+        failures.append(f"[2/9] FAIL (runBlocking in src/main): {hit}")
 
     for hit in _find_matches(all_kt, repo_root, lambda l: bool(RE_FALLBACK_MIGRATION.search(l))):
-        failures.append(f"[3/7] FAIL (fallbackToDestructiveMigration): {hit}")
+        failures.append(f"[3/9] FAIL (fallbackToDestructiveMigration): {hit}")
 
     for hit in _find_matches(all_kt, repo_root, lambda l: bool(RE_RETIRED_GEMINI.search(l))):
-        failures.append(f"[4/7] FAIL (gemini-1.5-flash): {hit}")
+        failures.append(f"[4/9] FAIL (gemini-1.5-flash): {hit}")
 
     for hit in _find_matches(all_kt, repo_root, lambda l: "?key=" in l):
-        failures.append(f"[5/7] FAIL (?key= query param): {hit}")
+        failures.append(f"[5/9] FAIL (?key= query param): {hit}")
 
     build_and_src = iter_build_and_manifest_files(repo_root)
     for hit in _find_matches(build_and_src, repo_root, lambda l: bool(RE_LEGACY_BRAND.search(l))):
-        failures.append(f"[6/7] FAIL (legacy GoodEcho/com.echo): {hit}")
+        failures.append(f"[6/9] FAIL (legacy GoodEcho/com.echo): {hit}")
 
     interrupter_main = repo_root / "plugins" / "voice-interrupter" / "src" / "main"
     if interrupter_main.is_dir():

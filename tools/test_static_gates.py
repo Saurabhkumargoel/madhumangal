@@ -59,10 +59,10 @@ class StaticGatesTests(unittest.TestCase):
             )
             (wake_dir / "Wake.kt").write_text('const val W = "madhu"\n', encoding="utf-8")
             failures = csg.run_static_gates(root)
-            self.assertTrue(any("[2/7]" in f for f in failures))
-            self.assertTrue(any("[4/7]" in f for f in failures))
-            self.assertTrue(any("[5/7]" in f for f in failures))
-            self.assertTrue(any("[7/7]" in f for f in failures))
+            self.assertTrue(any("[2/9]" in f for f in failures))
+            self.assertTrue(any("[4/9]" in f for f in failures))
+            self.assertTrue(any("[5/9]" in f for f in failures))
+            self.assertTrue(any("[7/9]" in f for f in failures))
 
     def test_repository_passes_all_7_static_gates(self) -> None:
         repo_root = TOOLS_DIR.parent

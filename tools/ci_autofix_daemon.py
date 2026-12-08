@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +260,13 @@ def resolve_tg_repo_root(repo_root: Path, explicit_tg_root: str = "") -> Path:
     return candidates[0].resolve()
 
 
+def format_http_error(exc: urllib.error.HTTPError) -> str:
+    """Format HTTPError with status code and host for actionable diagnostics."""
+    url = exc.geturl() or getattr(exc, "url", "") or ""
+    host = urllib.parse.urlparse(url).hostname or "unknown-host"
+    return f"error:HTTPError:{exc.code}:{host}"
+
+
 def run_cycle(args: argparse.Namespace) -> dict[str, str]:
     repo_root = Path(args.repo_root).resolve()
     lock_path = repo_root / ".shared" / "ci_autofix.lock"
@@ -285,6 +293,8 @@ def run_cycle(args: argparse.Namespace) -> dict[str, str]:
                 results[repo] = process_repo(
                     repo, rdir, gh_token, tg_token, tg_chat_id, state, args.max_attempts, args.python_exe, args.agy_bin
                 )
+            except urllib.error.HTTPError as exc:
+                results[repo] = format_http_error(exc)
             except (urllib.error.URLError, subprocess.SubprocessError, OSError) as exc:
                 results[repo] = f"error:{type(exc).__name__}"
         save_state(state_path, state)

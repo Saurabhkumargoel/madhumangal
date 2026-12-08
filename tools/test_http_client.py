@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import io
+import os
 import ssl
 import sys
+import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import http_client as mod
+import http_client as mod  # noqa: E402
 
 
 class _FakeResp:
@@ -28,56 +28,116 @@ class _FakeResp:
         return None
 
 
-def test_build_ssl_contexts_order_and_env_override(monkeypatch) -> None:
-    monkeypatch.delenv("AG_ALLOW_INSECURE_TLS", raising=False)
-    ctxs = mod.build_ssl_contexts()
-    assert len(ctxs) == 3
-    if hasattr(ssl, "VERIFY_X509_STRICT"):
-        assert (ctxs[1].verify_flags & ssl.VERIFY_X509_STRICT) == 0
-    assert ctxs[2].verify_mode == ssl.CERT_NONE
+class HttpClientTests(unittest.TestCase):
+    def test_build_ssl_contexts_order_and_env_override(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AG_ALLOW_INSECURE_TLS", None)
+            ctxs = mod.build_ssl_contexts()
+            self.assertEqual(len(ctxs), 3)
+            if hasattr(ssl, "VERIFY_X509_STRICT"):
+                self.assertEqual(ctxs[1].verify_flags & ssl.VERIFY_X509_STRICT, 0)
+            self.assertEqual(ctxs[2].verify_mode, ssl.CERT_NONE)
 
-    monkeypatch.setenv("AG_ALLOW_INSECURE_TLS", "0")
-    strict_only = mod.build_ssl_contexts()
-    assert len(strict_only) == 2
+        with patch.dict(os.environ, {"AG_ALLOW_INSECURE_TLS": "0"}):
+            strict_only = mod.build_ssl_contexts()
+            self.assertEqual(len(strict_only), 2)
 
+    def test_urlopen_with_tls_fallback_retries_on_ssl_error(self) -> None:
+        seen_contexts: list[ssl.SSLContext] = []
+        seen_handlers: list[object] = []
+        c1, c2, c3 = mod.build_ssl_contexts(allow_unverified_fallback=True)
 
-def test_urlopen_with_tls_fallback_retries_on_ssl_error() -> None:
-    seen_contexts: list[ssl.SSLContext] = []
-    c1, c2, c3 = mod.build_ssl_contexts(allow_unverified_fallback=True)
+        def fake_build_opener(*handlers):
+            seen_handlers.extend(handlers)
+            ctx = next(h._context for h in handlers if isinstance(h, urllib.request.HTTPSHandler))
 
-    def fake_urlopen(req, timeout=30, context=None):
-        seen_contexts.append(context)
-        if context is c1:
-            raise urllib.error.URLError(ssl.SSLCertVerificationError("cert failed"))
-        if context is c2:
-            raise ssl.SSLError("strict failed")
-        return _FakeResp(b'{"ok": true}')
+            class _FakeOpener:
+                def open(self, req, timeout=30):
+                    seen_contexts.append(ctx)
+                    if ctx is c1:
+                        raise urllib.error.URLError(ssl.SSLCertVerificationError("cert failed"))
+                    if ctx is c2:
+                        raise ssl.SSLError("strict failed")
+                    return _FakeResp(b'{"ok": true}')
 
-    req = urllib.request.Request("https://api.telegram.org/bot123/sendMessage", method="POST")
-    with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
-        data = mod.request_json(
-            "https://api.telegram.org/bot123/sendMessage",
-            method="POST",
-            payload={"chat_id": "1", "text": "hi"},
-            contexts=[c1, c2, c3],
+            return _FakeOpener()
+
+        with patch.object(urllib.request, "build_opener", side_effect=fake_build_opener):
+            data = mod.request_json(
+                "https://api.telegram.org/bot123/sendMessage",
+                method="POST",
+                payload={"chat_id": "1", "text": "hi"},
+                contexts=[c1, c2, c3],
+            )
+
+        self.assertEqual(data, {"ok": True})
+        self.assertEqual(seen_contexts, [c1, c2, c3])
+        self.assertTrue(any(isinstance(h, mod.CrossHostAuthStripRedirectHandler) for h in seen_handlers))
+
+    def test_urlopen_with_tls_fallback_does_not_retry_http_error(self) -> None:
+        c1, c2, c3 = mod.build_ssl_contexts(allow_unverified_fallback=True)
+        calls = 0
+
+        def fake_build_opener(*handlers):
+            class _FakeOpener:
+                def open(self, req, timeout=30):
+                    nonlocal calls
+                    calls += 1
+                    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+
+            return _FakeOpener()
+
+        req = urllib.request.Request("https://api.github.com/repos/x/y", method="GET")
+        with patch.object(urllib.request, "build_opener", side_effect=fake_build_opener):
+            with self.assertRaises(urllib.error.HTTPError):
+                mod.urlopen_with_tls_fallback(req, contexts=[c1, c2, c3])
+
+        self.assertEqual(calls, 1)
+
+    def test_cross_host_redirect_strips_authorization_header(self) -> None:
+        handler = mod.CrossHostAuthStripRedirectHandler()
+        req = urllib.request.Request(
+            "https://api.github.com/repos/Saurabhkumargoel/madhumangal/actions/jobs/1/logs",
+            headers={
+                "Authorization": "Bearer ghp_secret123",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "madhumangal-ci-watch",
+            },
         )
+        req.add_unredirected_header("Authorization", "Bearer ghp_secret123")
+        new_req = handler.redirect_request(
+            req,
+            io.BytesIO(b""),
+            302,
+            "Found",
+            {},
+            "https://pipelinesghubeus23.actions.githubusercontent.com/logs?sig=abc",
+        )
+        self.assertIsNotNone(new_req)
+        assert new_req is not None
+        self.assertNotIn("Authorization", new_req.headers)
+        self.assertNotIn("authorization", {k.lower() for k in new_req.headers})
+        self.assertNotIn("authorization", {k.lower() for k in new_req.unredirected_hdrs})
+        self.assertEqual(new_req.headers.get("User-agent"), "madhumangal-ci-watch")
 
-    assert data == {"ok": True}
-    assert seen_contexts == [c1, c2, c3]
+    def test_same_host_redirect_preserves_authorization_header(self) -> None:
+        handler = mod.CrossHostAuthStripRedirectHandler()
+        req = urllib.request.Request(
+            "https://api.github.com/repos/old/name",
+            headers={"Authorization": "Bearer ghp_secret123"},
+        )
+        new_req = handler.redirect_request(
+            req,
+            io.BytesIO(b""),
+            301,
+            "Moved Permanently",
+            {},
+            "https://api.github.com/repos/new/name",
+        )
+        self.assertIsNotNone(new_req)
+        assert new_req is not None
+        self.assertEqual(new_req.headers.get("Authorization"), "Bearer ghp_secret123")
 
 
-def test_urlopen_with_tls_fallback_does_not_retry_http_error() -> None:
-    c1, c2, c3 = mod.build_ssl_contexts(allow_unverified_fallback=True)
-    calls = 0
-
-    def fake_urlopen(req, timeout=30, context=None):
-        nonlocal calls
-        calls += 1
-        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
-
-    req = urllib.request.Request("https://api.github.com/repos/x/y", method="GET")
-    with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
-        with pytest.raises(urllib.error.HTTPError):
-            mod.urlopen_with_tls_fallback(req, contexts=[c1, c2, c3])
-
-    assert calls == 1
+if __name__ == "__main__":
+    unittest.main()
