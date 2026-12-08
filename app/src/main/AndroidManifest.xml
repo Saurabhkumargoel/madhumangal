@@ -39,6 +39,10 @@
         android:theme="@style/Theme.Madhumangal"
         tools:targetApi="36">
 
+        <meta-data
+            android:name="com.madhumangal.BUILD_CREATED_AT"
+            android:value="${buildCreatedAt}" />
+
         <activity
             android:name="com.madhumangal.MainActivity"
             android:exported="true"

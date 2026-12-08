@@ -222,16 +222,46 @@ def build_release_notes(
     highlights_block: ReleaseHighlightsBlock | None = None,
     prev_tag: str | None = None,
     commits: list[str] | None = None,
+    channel: str = "standard",
+    build_created_at: str = "",
 ) -> str:
     version_display = tag[1:] if tag.startswith("v") else tag
     signing_badge = format_signing_badge(signed_mode)
+    channel_norm = (channel or "standard").strip().lower()
+
+    meta_parts = [
+        f"**Version:** `{version_display}`",
+        f"**Channel:** `{channel_norm}`",
+        f"**Signing:** `{signing_badge}`",
+        f"**APKs:** `{len(artifacts)}`",
+    ]
+    if build_created_at and build_created_at.strip():
+        meta_parts.append(f"**Built:** `{build_created_at.strip()}`")
 
     lines: list[str] = [
         f"# Madhumangal {tag}",
         "",
-        f"**Version:** `{version_display}` | **Signing:** `{signing_badge}` | **APKs:** `{len(artifacts)}`",
+        " | ".join(meta_parts),
         "",
     ]
+
+    if channel_norm == "beta":
+        lines.extend([
+            "## Upgradable Beta Channel & Obtainium",
+            "",
+            "- **Package ID:** `com.madhumangal.beta` (installs side-by-side with F-Droid `com.madhumangal`).",
+            "- **In-Place Upgrades:** Fixed package ID and beta keystore preserve your Room database, Tink keys, Accessibility unlock, and Default Digital Assistant role across updates.",
+            "- **Obtainium / Direct Update:** Track `https://github.com/Saurabhkumargoel/madhumangal` with pre-releases enabled (or install `Madhumangal-Beta-*-arm64-v8a.apk` directly over your existing Beta install).",
+            "",
+        ])
+    elif channel_norm == "dev":
+        lines.extend([
+            "## Rolling Dev Channel",
+            "",
+            "- **Package ID:** `com.madhumangal.dev.<stamp>` (side-by-side snapshot from `main`).",
+            "- Use the `arm64-v8a` APK for modern phones or `universal` for any Android device.",
+            "",
+        ])
 
     if custom_notes and custom_notes.strip():
         lines.extend([
@@ -326,6 +356,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-checksums", required=True, type=Path, help="Output path for SHA256SUMS.txt")
     parser.add_argument("--custom-notes", default="", help="Optional custom release notes text")
     parser.add_argument("--signed-mode", default="debug", help="Signing mode badge (release or debug)")
+    parser.add_argument("--channel", default="standard", help="Release channel (standard, beta, dev)")
+    parser.add_argument("--build-created-at", default="", help="UTC ISO-8601 build creation timestamp")
     parser.add_argument(
         "--release-notes-kt",
         type=Path,
@@ -354,6 +386,8 @@ def main(argv: list[str] | None = None) -> int:
         highlights_block=highlights_block,
         prev_tag=prev_tag,
         commits=commits,
+        channel=args.channel,
+        build_created_at=args.build_created_at,
     )
 
     args.out_notes.parent.mkdir(parents=True, exist_ok=True)

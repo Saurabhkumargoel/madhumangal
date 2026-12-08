@@ -121,6 +121,7 @@ fun AdvancedSupportAboutHubScreen(
         SettingsOptionCard {
             Text("About Madhumangal", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
             Text("Version ${AppConstants.APP_VERSION} (Build ${AppConstants.VERSION_CODE} • ${AppConstants.DISTRIBUTION_FLAVOR})", fontSize = 11.sp, color = TextMuted)
+            Text("Built: ${AppConstants.BUILD_CREATED_AT}", fontSize = 11.sp, color = TextMuted)
             Text("License: GNU AGPLv3 (100% FOSS F-Droid Compliant)", fontSize = 11.sp, color = TextMuted)
         }
 

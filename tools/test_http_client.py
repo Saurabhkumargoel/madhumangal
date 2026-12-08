@@ -138,6 +138,84 @@ class HttpClientTests(unittest.TestCase):
         assert new_req is not None
         self.assertEqual(new_req.headers.get("Authorization"), "Bearer ghp_secret123")
 
+    def test_curl_fallback_runs_on_all_urllib_ssl_failures(self) -> None:
+        c1, c2 = mod.build_ssl_contexts(allow_unverified_fallback=False)
+
+        def fail_opener(*handlers):
+            class _FailOpener:
+                def open(self, req, timeout=30):
+                    raise urllib.error.URLError(ssl.SSLError("schannel failed"))
+
+            return _FailOpener()
+
+        captured: dict[str, object] = {}
+
+        class _FakeProc:
+            returncode = 0
+            stdout = b'{"ok": true, "via": "curl"}'
+            stderr = b""
+
+        def fake_run(argv, **kwargs):
+            captured["argv"] = argv
+            captured["input"] = kwargs.get("input")
+            return _FakeProc()
+
+        with (
+            patch.object(urllib.request, "build_opener", side_effect=fail_opener),
+            patch.object(mod, "_find_curl_bin", return_value="curl.exe"),
+            patch.object(mod.subprocess, "run", side_effect=fake_run),
+        ):
+            data = mod.request_json(
+                "https://api.github.com/repos/Saurabhkumargoel/madhumangal/actions/runs",
+                headers={"Authorization": "Bearer ghp_secret"},
+                contexts=[c1, c2],
+            )
+
+        self.assertEqual(data, {"ok": True, "via": "curl"})
+        self.assertEqual(captured["argv"], ["curl.exe", "-K", "-"])
+        cfg = captured["input"].decode("utf-8")
+        self.assertIn('url = "https://api.github.com/repos/Saurabhkumargoel/madhumangal/actions/runs"', cfg)
+        self.assertIn('header = "Authorization: Bearer ghp_secret"', cfg)
+
+    def test_curl_fallback_retries_insecure_on_tls_exit_code(self) -> None:
+        c1 = mod.build_ssl_contexts(allow_unverified_fallback=False)[0]
+
+        def fail_opener(*handlers):
+            class _FailOpener:
+                def open(self, req, timeout=30):
+                    raise urllib.error.URLError("tls error")
+
+            return _FailOpener()
+
+        calls: list[str] = []
+
+        class _FailTls:
+            returncode = 60
+            stdout = b""
+            stderr = b"SSL certificate problem"
+
+        class _Ok:
+            returncode = 0
+            stdout = b"ok-body"
+            stderr = b""
+
+        def fake_run(argv, **kwargs):
+            calls.append(kwargs["input"].decode("utf-8"))
+            return _FailTls() if len(calls) == 1 else _Ok()
+
+        with (
+            patch.dict(os.environ, {"AG_ALLOW_INSECURE_TLS": "1"}),
+            patch.object(urllib.request, "build_opener", side_effect=fail_opener),
+            patch.object(mod, "_find_curl_bin", return_value="curl.exe"),
+            patch.object(mod.subprocess, "run", side_effect=fake_run),
+        ):
+            text = mod.request_text("https://example.com/test", contexts=[c1])
+
+        self.assertEqual(text, "ok-body")
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("insecure", calls[0])
+        self.assertIn("insecure", calls[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -118,6 +119,8 @@ def run_static_gates(repo_root: Path) -> list[str]:
 
     failures.extend(_check_voice_interaction_gate(repo_root))
     failures.extend(_check_authorities_gate(repo_root, main_kt))
+    failures.extend(_check_secret_leak_gate(repo_root))
+    failures.extend(_check_beta_track_gate(repo_root))
 
     return failures
 
@@ -243,6 +246,101 @@ def _check_authorities_gate(repo_root: Path, main_kt: list[Path]) -> list[str]:
     return failures
 
 
+def _iter_tracked_or_repo_files(repo_root: Path) -> list[Path]:
+    if (repo_root / ".git").exists():
+        try:
+            proc = subprocess.run(
+                ["git", "ls-files", "-z"],
+                cwd=str(repo_root),
+                capture_output=True,
+                timeout=15,
+                check=True,
+            )
+            files: list[Path] = []
+            for raw in proc.stdout.split(b"\x00"):
+                if not raw:
+                    continue
+                p = repo_root / raw.decode("utf-8", errors="replace")
+                if p.is_file():
+                    files.append(p)
+            return files
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return [
+        p
+        for p in sorted(repo_root.rglob("*"))
+        if p.is_file() and ".git" not in p.relative_to(repo_root).parts and "build" not in p.relative_to(repo_root).parts
+    ]
+
+
+def _check_secret_leak_gate(repo_root: Path) -> list[str]:
+    failures: list[str] = []
+    banned_exts = {".jks", ".keystore", ".p12"}
+    pk_marker = "BEGIN " + "PRIVATE KEY"
+    beta_ks_marker = "BETA_KEYSTORE_" + "BASE64="
+
+    for path in _iter_tracked_or_repo_files(repo_root):
+        rel = path.relative_to(repo_root).as_posix()
+        if path.suffix.lower() in banned_exts:
+            failures.append(f"[12/13] FAIL (tracked keystore/cert file forbidden): {rel}")
+            continue
+        if rel in ("tools/check_static_gates.py", "tools/test_static_gates.py"):
+            continue
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in raw[:4096]:
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        for idx, line in enumerate(text.splitlines(), 1):
+            if pk_marker in line or beta_ks_marker in line:
+                failures.append(f"[12/13] FAIL (secret/keystore literal in tracked file): {rel}:{idx}")
+    return failures
+
+
+def _check_beta_track_gate(repo_root: Path) -> list[str]:
+    failures: list[str] = []
+    app_gradle = repo_root / "app" / "build.gradle.kts"
+    if app_gradle.is_file():
+        gradle_text = app_gradle.read_text(encoding="utf-8", errors="replace")
+        beta_block = re.search(
+            r'create\("beta"\)\s*\{\s*dimension\s*=\s*"channel"(.*?)\n\s{8}\}',
+            gradle_text,
+            flags=re.DOTALL,
+        )
+        if not beta_block or not re.search(r'applicationIdSuffix\s*=\s*"\.beta"', beta_block.group(1)):
+            failures.append('[13/13] FAIL (app/build.gradle.kts beta flavor must use fixed applicationIdSuffix = ".beta")')
+
+    manifest_path = repo_root / "app" / "src" / "main" / "AndroidManifest.xml"
+    if manifest_path.is_file():
+        try:
+            manifest = ET.fromstring(manifest_path.read_text(encoding="utf-8"))
+            android_ns = "{http://schemas.android.com/apk/res/android}"
+            metas = [
+                m.attrib.get(f"{android_ns}name", "")
+                for m in manifest.findall("./application/meta-data")
+            ]
+            if "com.madhumangal.BUILD_CREATED_AT" not in metas:
+                failures.append("[13/13] FAIL (AndroidManifest.xml missing com.madhumangal.BUILD_CREATED_AT meta-data)")
+        except ET.ParseError:
+            pass
+
+    fdroid_wf = repo_root / ".github" / "workflows" / "fdroid_repo.yml"
+    if fdroid_wf.is_file():
+        fdroid_text = fdroid_wf.read_text(encoding="utf-8", errors="replace")
+        if "!contains(github.event.release.tag_name, '-beta')" not in fdroid_text and '!contains(github.event.release.tag_name, "-beta")' not in fdroid_text:
+            failures.append("[13/13] FAIL (fdroid_repo.yml must exclude -beta tags)")
+
+    release_wf = repo_root / ".github" / "workflows" / "release_apk.yml"
+    if release_wf.is_file():
+        release_text = release_wf.read_text(encoding="utf-8", errors="replace")
+        if "!v0.*-beta*" not in release_text or ("!contains(github.ref_name, '-beta')" not in release_text and '!contains(github.ref_name, "-beta")' not in release_text):
+            failures.append("[13/13] FAIL (release_apk.yml must exclude -beta tags)")
+
+    return failures
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Madhumangal static quality gates.")
     parser.add_argument(
@@ -258,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
             print(item, file=sys.stderr)
         print(f"STATIC GATES FAILED ({len(failures)} violation(s))", file=sys.stderr)
         return 1
-    print("ALL 11/11 STATIC GATES PASSED")
+    print("ALL 13/13 STATIC GATES PASSED")
     return 0
 
 

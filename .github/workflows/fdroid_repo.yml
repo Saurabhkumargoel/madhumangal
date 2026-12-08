@@ -21,7 +21,7 @@ concurrency:
 jobs:
   publish-fdroid-repo:
     name: Build & Publish F-Droid Repo (gh-pages)
-    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v0.')
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v0.') && !contains(github.event.release.tag_name, '-beta'))
     runs-on: ubuntu-latest
 
     steps:
@@ -94,7 +94,7 @@ jobs:
           elif [ -n "$INPUT_TAG" ]; then
             TARGET_TAG="$INPUT_TAG"
           else
-            TARGET_TAG="$(gh release list --limit 50 --json tagName --jq '[.[].tagName | select(startswith("v0."))][0] // empty')"
+            TARGET_TAG="$(gh release list --limit 50 --json tagName --jq '[.[].tagName | select(startswith("v0.") and (contains("-beta") | not))][0] // empty')"
           fi
           if [ -z "$TARGET_TAG" ]; then
             echo "::notice::No GitHub Release found yet; skipping F-Droid repo update."

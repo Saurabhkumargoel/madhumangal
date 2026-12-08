@@ -1,0 +1,189 @@
+name: Beta Release
+
+on:
+  push:
+    tags:
+      - "v*-beta.*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Beta release tag (e.g. v0.1.0-beta.1)"
+        required: false
+        type: string
+        default: ""
+      custom_notes:
+        description: "Optional custom release notes markdown"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  beta-release:
+    name: Build & Publish Upgradable Beta Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Accept Android SDK licenses and ensure SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDKMANAGER" ]; then
+            (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK_ROOT/platforms/android-36" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+              "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+            fi
+          fi
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Resolve beta release metadata
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_CUSTOM_NOTES: ${{ inputs.custom_notes }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG:-v0.1.0-beta.${GITHUB_RUN_NUMBER}}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "Beta release tag cannot be empty"
+            exit 1
+          fi
+          VERSION_CODE=$((1000 + ${{ github.run_number }}))
+          VERSION_NAME="${TAG#v}"
+          BUILD_CREATED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          {
+            echo "TAG=$TAG"
+            echo "VERSION_CODE=$VERSION_CODE"
+            echo "VERSION_NAME=$VERSION_NAME"
+            echo "BUILD_CREATED_AT=$BUILD_CREATED_AT"
+          } >> "$GITHUB_ENV"
+          {
+            echo "CUSTOM_NOTES<<__EOF_CUSTOM_NOTES__"
+            printf "%s\n" "$INPUT_CUSTOM_NOTES"
+            echo "__EOF_CUSTOM_NOTES__"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure beta keystore signing
+        shell: bash
+        env:
+          BETA_KS_B64: ${{ secrets.BETA_KEYSTORE_BASE64 }}
+          BETA_KS_PASSWORD: ${{ secrets.BETA_KEYSTORE_PASSWORD }}
+          BETA_KS_ALIAS: ${{ secrets.BETA_KEY_ALIAS }}
+          BETA_K_PASSWORD: ${{ secrets.BETA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BETA_KS_B64" ] && [ -n "$BETA_KS_PASSWORD" ] && [ -n "$BETA_KS_ALIAS" ] && [ -n "$BETA_K_PASSWORD" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/beta-release.jks"
+            printf "%s" "$BETA_KS_B64" | base64 --decode > "$KEYSTORE_FILE"
+            chmod 600 "$KEYSTORE_FILE"
+            {
+              echo "BETA_KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "BETA_KEYSTORE_PASSWORD=$BETA_KS_PASSWORD"
+              echo "BETA_KEY_ALIAS=$BETA_KS_ALIAS"
+              echo "BETA_KEY_PASSWORD=$BETA_K_PASSWORD"
+              echo "SIGNED_MODE=release"
+            } >> "$GITHUB_ENV"
+            echo "Configured beta keystore signing."
+          else
+            echo "SIGNED_MODE=debug" >> "$GITHUB_ENV"
+            echo "Beta keystore secrets not set; using debug signing fallback."
+          fi
+
+      - name: Build multi-ABI Beta Release APKs
+        run: ./gradlew assembleBetaRelease -PenableAbiSplits=true -PversionCodeOverride="${{ env.VERSION_CODE }}" -PversionNameOverride="${{ env.VERSION_NAME }}" -PbuildCreatedAt="${{ env.BUILD_CREATED_AT }}" --no-daemon
+
+      - name: Stage Beta APKs into dist/
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          BETA_OUT_DIR="app/build/outputs/apk/beta/release"
+          COUNT=0
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
+            SRC="$(find "$BETA_OUT_DIR" -maxdepth 2 -type f -name "*-${ABI}-*.apk" | head -n 1 || true)"
+            if [ -z "$SRC" ] || [ ! -s "$SRC" ]; then
+              echo "Missing or empty Beta APK for ABI: $ABI in $BETA_OUT_DIR"
+              ls -la "$BETA_OUT_DIR" || true
+              exit 1
+            fi
+            cp "$SRC" "dist/Madhumangal-Beta-${VERSION_NAME}-${ABI}.apk"
+            COUNT=$((COUNT + 1))
+          done
+          if [ "$COUNT" -ne 5 ]; then
+            echo "Expected 5 Beta APKs, found $COUNT"
+            exit 1
+          fi
+          ls -lh dist/
+
+      - name: Generate SHA-256 checksums and Beta release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/generate_release_notes.py \
+            --tag "$TAG" \
+            --apk-dir dist \
+            --out-notes dist/RELEASE_NOTES.md \
+            --out-checksums dist/SHA256SUMS.txt \
+            --signed-mode "$SIGNED_MODE" \
+            --channel beta \
+            --build-created-at "$BUILD_CREATED_AT" \
+            --custom-notes "$CUSTOM_NOTES"
+
+      - name: Clean up temporary beta keystore
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/beta-release.jks"
+
+      - name: Upload beta release dist artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: madhumangal-beta-${{ env.VERSION_NAME }}
+          path: dist/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Beta Pre-Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Madhumangal Beta ${{ env.TAG }}
+          body_path: dist/RELEASE_NOTES.md
+          prerelease: true
+          files: |
+            dist/*.apk
+            dist/*.sha256
+            dist/SHA256SUMS.txt

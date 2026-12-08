@@ -11,6 +11,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.Properties
+import java.util.TimeZone
 
 val versionProps = Properties().apply {
     val propsFile = rootProject.file("version.properties")
@@ -33,6 +34,11 @@ val defaultVersionName = versionProps.getProperty("VERSION_NAME")?.trim()?.takeI
     ?: computedVersionName
 
 val buildTimestamp = SimpleDateFormat("yyyy.MM.dd.HHmm", Locale.US).format(Date())
+val buildCreatedAt = project.findProperty("buildCreatedAt")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    ?: SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date())
+val escapedBuildCreatedAt = buildCreatedAt.replace("\\", "\\\\").replace("\"", "\\\"")
 val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
 val versionCodeOverride = project.findProperty("versionCodeOverride")?.toString()?.trim()?.toIntOrNull()
 val versionNameOverride = project.findProperty("versionNameOverride")?.toString()?.takeIf { it.isNotBlank() }
@@ -56,6 +62,16 @@ val hasReleaseSigning = releaseKeystorePath != null &&
     releaseKeyAlias != null &&
     !releaseKeyPassword.isNullOrEmpty()
 
+val betaKeystorePath = System.getenv("BETA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val betaKeystorePassword = System.getenv("BETA_KEYSTORE_PASSWORD")
+val betaKeyAlias = System.getenv("BETA_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val betaKeyPassword = System.getenv("BETA_KEY_PASSWORD")
+val hasBetaSigning = betaKeystorePath != null &&
+    file(betaKeystorePath).exists() &&
+    !betaKeystorePassword.isNullOrEmpty() &&
+    betaKeyAlias != null &&
+    !betaKeyPassword.isNullOrEmpty()
+
 android {
     namespace = "com.madhumangal"
     compileSdk = 36
@@ -67,10 +83,31 @@ android {
         versionCode = versionCodeOverride ?: defaultVersionCode
         versionName = versionNameOverride ?: defaultVersionName
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["buildCreatedAt"] = buildCreatedAt
+        buildConfigField("String", "BUILD_CREATED_AT", "\"$escapedBuildCreatedAt\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+        if (hasBetaSigning) {
+            create("beta") {
+                storeFile = file(betaKeystorePath!!)
+                storePassword = betaKeystorePassword
+                keyAlias = betaKeyAlias
+                keyPassword = betaKeyPassword
+            }
         }
     }
 
@@ -86,6 +123,20 @@ android {
             resValue("string", "app_name", betaAppLabel ?: "Madhumangal Dev")
             manifestPlaceholders["appLabel"] = betaAppLabel ?: "Madhumangal Dev"
         }
+        create("beta") {
+            dimension = "channel"
+            applicationIdSuffix = ".beta"
+            buildConfigField("boolean", "IS_DEV_FLAVOR", "true")
+            buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"beta\"")
+            buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "true")
+            resValue("string", "app_name", "Madhumangal Beta")
+            manifestPlaceholders["appLabel"] = "Madhumangal Beta"
+            signingConfig = if (hasBetaSigning) {
+                signingConfigs.getByName("beta")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
         create("normal") {
             dimension = "channel"
             isDefault = true
@@ -94,17 +145,6 @@ android {
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "false")
             resValue("string", "app_name", "Madhumangal")
             manifestPlaceholders["appLabel"] = "@string/app_name"
-        }
-    }
-
-    signingConfigs {
-        if (hasReleaseSigning) {
-            create("release") {
-                storeFile = file(releaseKeystorePath!!)
-                storePassword = releaseKeystorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
         }
     }
 

@@ -3,12 +3,17 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import shutil
 import ssl
+import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 
@@ -63,12 +68,96 @@ class CrossHostAuthStripRedirectHandler(urllib.request.HTTPRedirectHandler):
         return new_req
 
 
+def _curl_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "")
+
+
+def _find_curl_bin() -> str | None:
+    return shutil.which("curl.exe") or shutil.which("curl")
+
+
+def _curl_fallback(
+    req: urllib.request.Request,
+    timeout: int | float = 30,
+    last_exc: Exception | None = None,
+) -> bytes:
+    """Fallback to UTF-8 `curl -K -` when Python urllib hits Windows SSL/URLError."""
+    curl_bin = _find_curl_bin()
+    if not curl_bin:
+        if last_exc is not None:
+            raise last_exc
+        raise urllib.error.URLError("curl executable not found for TLS fallback")
+
+    max_time = max(1, int(timeout))
+    connect_time = min(15, max_time)
+    method = (req.get_method() or "GET").upper()
+    config_lines = [
+        f'url = "{_curl_escape(req.full_url)}"',
+        f'request = "{_curl_escape(method)}"',
+        "silent",
+        "show-error",
+        "fail",
+        "location",
+        f"connect-timeout = {connect_time}",
+        f"max-time = {max_time}",
+    ]
+    for k, v in req.header_items():
+        config_lines.append(f'header = "{_curl_escape(f"{k}: {v}")}"')
+
+    tmp_body: Path | None = None
+    try:
+        if req.data is not None:
+            fd, tmp_name = tempfile.mkstemp(prefix="ag_curl_", suffix=".bin")
+            os.close(fd)
+            tmp_body = Path(tmp_name)
+            raw_data = req.data if isinstance(req.data, (bytes, bytearray)) else str(req.data).encode("utf-8")
+            tmp_body.write_bytes(bytes(raw_data))
+            config_lines.append(f'data-binary = "@{_curl_escape(str(tmp_body))}"')
+
+        attempts = [False]
+        if _env_allows_insecure_fallback():
+            attempts.append(True)
+
+        last_err = ""
+        for idx, insecure in enumerate(attempts):
+            lines = list(config_lines)
+            if insecure:
+                lines.append("insecure")
+            cfg_bytes = ("\n".join(lines) + "\n").encode("utf-8")
+            proc = subprocess.run(
+                [curl_bin, "-K", "-"],
+                input=cfg_bytes,
+                capture_output=True,
+                timeout=max_time + 5,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return proc.stdout
+            last_err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+            if proc.returncode == 22:
+                raise urllib.error.HTTPError(
+                    req.full_url,
+                    502,
+                    last_err or "curl HTTP error (22)",
+                    {},
+                    io.BytesIO(proc.stdout or b""),
+                )
+            # Only retry with insecure on TLS/cert curl exit codes (35, 51, 60, 77)
+            if idx == 0 and proc.returncode not in (35, 51, 60, 77):
+                break
+
+        raise urllib.error.URLError(last_err or "curl fallback failed")
+    finally:
+        if tmp_body is not None:
+            tmp_body.unlink(missing_ok=True)
+
+
 def urlopen_with_tls_fallback(
     req: urllib.request.Request,
     timeout: int | float = 30,
     contexts: list[ssl.SSLContext] | None = None,
 ) -> bytes:
-    """Open URL with ordered TLS contexts, retrying only on transport/SSL errors."""
+    """Open URL with ordered TLS contexts, falling back to UTF-8 curl -K - on transport/SSL errors."""
     ctx_list = contexts if contexts is not None else build_ssl_contexts()
     last_exc: Exception | None = None
     for ctx in ctx_list:
@@ -85,7 +174,7 @@ def urlopen_with_tls_fallback(
             last_exc = exc
             continue
     if last_exc is not None:
-        raise last_exc
+        return _curl_fallback(req, timeout=timeout, last_exc=last_exc)
     raise RuntimeError("No SSL contexts available for urlopen_with_tls_fallback")
 
 

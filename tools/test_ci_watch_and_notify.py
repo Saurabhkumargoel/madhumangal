@@ -254,6 +254,25 @@ class CiWatchAndNotifyTests(unittest.TestCase):
             self.assertIn("167ea3a", sent_messages[0][2])
             self.assertIn("SUCCESS", sent_messages[0][2])
 
+    def test_get_github_token_zero_args_defaults_to_notify_env_and_git_credential(self) -> None:
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(mod, "load_env_file", return_value={"GITHUB_TOKEN": "ghp_from_notify_env"}) as mock_load,
+        ):
+            self.assertEqual(mod.get_github_token(), "ghp_from_notify_env")
+            mock_load.assert_called_once()
+
+        class _FakeProc:
+            returncode = 0
+            stdout = "protocol=https\nhost=github.com\nusername=x\npassword=ghp_from_git_cred\n"
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(mod, "load_env_file", return_value={}),
+            patch.object(mod.subprocess, "run", return_value=_FakeProc()),
+        ):
+            self.assertEqual(mod.get_github_token(), "ghp_from_git_cred")
+
 
 if __name__ == "__main__":
     unittest.main()

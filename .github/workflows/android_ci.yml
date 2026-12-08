@@ -163,14 +163,16 @@ jobs:
           STAMP_CORE="$(date -u +%Y%m%d_%H%M)"
           BETA_STAMP="d${STAMP_CORE}"
           DEV_TAG="dev-${STAMP_CORE/_/-}"
+          BUILD_CREATED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
           {
             echo "BETA_STAMP=$BETA_STAMP"
             echo "DEV_TAG=$DEV_TAG"
+            echo "BUILD_CREATED_AT=$BUILD_CREATED_AT"
           } >> "$GITHUB_ENV"
 
       - name: Build Dev Release APKs (main push)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: ./gradlew assembleDevRelease -PenableAbiSplits=true -PbetaStamp="${{ env.BETA_STAMP }}" --no-daemon
+        run: ./gradlew assembleDevRelease -PenableAbiSplits=true -PbetaStamp="${{ env.BETA_STAMP }}" -PbuildCreatedAt="${{ env.BUILD_CREATED_AT }}" --no-daemon
 
       - name: Publish rolling dev-YYYYMMDD-HHMM and refresh dev-latest pre-releases
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -179,7 +181,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p build/dev-release
+          rm -rf build/dev-release build/dev-latest
+          mkdir -p build/dev-release build/dev-latest
           ARM64_APK="$(find app/build/outputs/apk/dev/release -type f -name '*arm64-v8a*.apk' | head -n 1 || true)"
           UNIV_APK="$(find app/build/outputs/apk/dev/release -type f -name '*universal*.apk' | head -n 1 || true)"
           test -n "$ARM64_APK" && test -s "$ARM64_APK"
@@ -187,41 +190,67 @@ jobs:
 
           cp "$ARM64_APK" "build/dev-release/madhumangal-${DEV_TAG}-arm64-v8a.apk"
           cp "$UNIV_APK" "build/dev-release/madhumangal-${DEV_TAG}-universal.apk"
+          python tools/generate_release_notes.py \
+            --tag "$DEV_TAG" \
+            --apk-dir build/dev-release \
+            --out-notes build/dev-release/RELEASE_NOTES.md \
+            --out-checksums build/dev-release/SHA256SUMS.txt \
+            --signed-mode debug \
+            --channel dev \
+            --build-created-at "$BUILD_CREATED_AT" \
+            --custom-notes "Rolling dev snapshot (${BETA_STAMP}) from main (${GITHUB_SHA::7})."
+
           if gh release view "$DEV_TAG" >/dev/null 2>&1; then
             gh release upload "$DEV_TAG" \
               "build/dev-release/madhumangal-${DEV_TAG}-arm64-v8a.apk" \
               "build/dev-release/madhumangal-${DEV_TAG}-universal.apk" \
+              "build/dev-release/SHA256SUMS.txt" \
               --clobber
+            gh release edit "$DEV_TAG" --notes-file build/dev-release/RELEASE_NOTES.md
           else
             gh release create "$DEV_TAG" \
               "build/dev-release/madhumangal-${DEV_TAG}-arm64-v8a.apk" \
               "build/dev-release/madhumangal-${DEV_TAG}-universal.apk" \
+              "build/dev-release/SHA256SUMS.txt" \
               --prerelease \
               --target "$GITHUB_SHA" \
               --title "Madhumangal Dev (${DEV_TAG})" \
-              --notes "Rolling dev beta build (${BETA_STAMP}) from main (${GITHUB_SHA::7})."
+              --notes-file build/dev-release/RELEASE_NOTES.md
           fi
 
-          # Prune older dev-YYYYMMDD-HHMM pre-releases, keeping the latest 15
+          # Prune older dev-YYYYMMDD-HHMM pre-releases, keeping the latest 15 (never touches v* tags)
           OLD_DEV_TAGS="$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^dev-[0-9]{8}-[0-9]{4}$' | sort -r | tail -n +16 || true)"
           for old_tag in $OLD_DEV_TAGS; do
             echo "Pruning old dev pre-release: $old_tag"
             gh release delete "$old_tag" --yes --cleanup-tag || true
           done
 
-          cp "$ARM64_APK" build/dev-release/madhumangal-dev-arm64-v8a.apk
-          cp "$UNIV_APK" build/dev-release/madhumangal-dev-universal.apk
+          cp "$ARM64_APK" build/dev-latest/madhumangal-dev-arm64-v8a.apk
+          cp "$UNIV_APK" build/dev-latest/madhumangal-dev-universal.apk
+          python tools/generate_release_notes.py \
+            --tag "dev-latest" \
+            --apk-dir build/dev-latest \
+            --out-notes build/dev-latest/RELEASE_NOTES.md \
+            --out-checksums build/dev-latest/SHA256SUMS.txt \
+            --signed-mode debug \
+            --channel dev \
+            --build-created-at "$BUILD_CREATED_AT" \
+            --custom-notes "Rolling dev-latest snapshot (${BETA_STAMP}) from main (${GITHUB_SHA::7})."
+
           if gh release view dev-latest >/dev/null 2>&1; then
             gh release upload dev-latest \
-              build/dev-release/madhumangal-dev-arm64-v8a.apk \
-              build/dev-release/madhumangal-dev-universal.apk \
+              build/dev-latest/madhumangal-dev-arm64-v8a.apk \
+              build/dev-latest/madhumangal-dev-universal.apk \
+              build/dev-latest/SHA256SUMS.txt \
               --clobber
+            gh release edit dev-latest --notes-file build/dev-latest/RELEASE_NOTES.md
           else
             gh release create dev-latest \
-              build/dev-release/madhumangal-dev-arm64-v8a.apk \
-              build/dev-release/madhumangal-dev-universal.apk \
+              build/dev-latest/madhumangal-dev-arm64-v8a.apk \
+              build/dev-latest/madhumangal-dev-universal.apk \
+              build/dev-latest/SHA256SUMS.txt \
               --prerelease \
               --target "$GITHUB_SHA" \
               --title "Madhumangal Dev (Rolling)" \
-              --notes "Rolling dev build from main (${GITHUB_SHA::7})."
+              --notes-file build/dev-latest/RELEASE_NOTES.md
           fi

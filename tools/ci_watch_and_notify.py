@@ -61,7 +61,10 @@ def get_tg_creds(env: dict[str, str]) -> tuple[str, str]:
     return token, chat_id
 
 
-def get_github_token(env: dict[str, str]) -> str:
+def get_github_token(env: dict[str, str] | None = None) -> str:
+    if env is None:
+        repo_root = Path(__file__).resolve().parent.parent
+        env = load_env_file(repo_root / ".shared" / "notify.env")
     token = (
         env.get("GITHUB_TOKEN")
         or env.get("GH_TOKEN")

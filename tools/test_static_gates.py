@@ -132,6 +132,15 @@ class StaticGatesTests(unittest.TestCase):
             failures_clean = [f for f in csg.run_static_gates(root) if "[11/11]" in f]
             self.assertEqual([], failures_clean)
 
+    def test_secret_leak_gate_detects_keystore_and_private_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "leak.jks").write_bytes(b"secret")
+            (root / "notes.txt").write_text("-----" + "BEGIN " + "PRIVATE KEY-----\n", encoding="utf-8")
+            failures = csg._check_secret_leak_gate(root)
+            self.assertEqual(2, len(failures))
+            self.assertTrue(all("[12/13]" in f for f in failures))
+
 
 if __name__ == "__main__":
     unittest.main()

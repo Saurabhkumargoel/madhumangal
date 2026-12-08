@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v0.*"
+      - "!v0.*-beta*"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -27,6 +28,7 @@ permissions:
 jobs:
   release:
     name: Build & Publish Multi-ABI Release
+    if: github.event_name != 'push' || !contains(github.ref_name, '-beta')
     runs-on: ubuntu-latest
 
     steps:
