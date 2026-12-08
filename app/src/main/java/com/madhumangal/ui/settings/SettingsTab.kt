@@ -2,23 +2,15 @@ package com.madhumangal.ui.settings
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -27,21 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assistant
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -70,7 +55,6 @@ import com.madhumangal.ui.screens.SettingsImportDialog
 import com.madhumangal.ui.screens.VoiceTrainingStudioDialog
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.ActiveRed
-import com.madhumangal.ui.theme.CardBorder
 import com.madhumangal.ui.theme.DarkBackground
 import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.SurfaceDark
@@ -115,6 +99,8 @@ fun SettingsTab(
     var targetImportModelId by remember { mutableStateOf<String?>(null) }
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
 
+    BackHandler(enabled = activeHub != null) { activeHub = null }
+
     val targetFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         uri?.let {
             val resolved = AppStorageManager.resolveTreeUriToPath(context, it)
@@ -137,20 +123,18 @@ fun SettingsTab(
         if (uri != null && pendingExportJson != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(pendingExportJson!!.toByteArray(Charsets.UTF_8)) }
-                showExportDialog = false
-                pendingExportJson = null
+                showExportDialog = false; pendingExportJson = null
                 Toast.makeText(context, "Settings saved to chosen file", Toast.LENGTH_LONG).show()
             }.onFailure { Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_SHORT).show() }
         }
     }
     val jsonImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
-            runCatching {
-                context.contentResolver.openInputStream(it)?.use { s -> s.bufferedReader().readText() }
-            }.getOrNull()?.takeIf { txt -> txt.isNotBlank() }?.let { content ->
-                importJsonInput = content
-                Toast.makeText(context, "Loaded JSON from file", Toast.LENGTH_SHORT).show()
-            }
+            runCatching { context.contentResolver.openInputStream(it)?.use { s -> s.bufferedReader().readText() } }
+                .getOrNull()?.takeIf { txt -> txt.isNotBlank() }?.let { content ->
+                    importJsonInput = content
+                    Toast.makeText(context, "Loaded JSON from file", Toast.LENGTH_SHORT).show()
+                }
         }
     }
 
@@ -159,19 +143,19 @@ fun SettingsTab(
         listOf(
             SettingsHubDescriptor(
                 id = SettingsHubId.LANGUAGE_VOICE,
-                title = if (isHindi) "1. भाषा और आवाज़" else "1. Language & Voice",
-                statusSubtitle = "${if (isHindi) "Hinglish AI" else "English"} • TTS • Wake-word",
+                title = if (isHindi) "1. भाषा, थीम और आवाज़" else "1. Language, Theme & Voice",
+                statusSubtitle = "${userPreferences.activeTheme.replace("_", " ")} • ${userPreferences.ttsSpeed}x TTS • Tabs",
                 icon = Icons.Default.RecordVoiceOver,
                 accentColor = PrimaryBlue,
-                keywords = listOf("language", "hinglish", "tts", "voice", "wake", "madhu", "theme", "foreground")
+                keywords = listOf("language", "hinglish", "tts", "voice", "wake", "theme", "font", "tabs", "home", "foreground")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.ASSISTANT_SCAN,
-                title = if (isHindi) "2. असिस्टेंट और स्क्रीन स्कैन" else "2. Assistant & Screen Scan",
-                statusSubtitle = "ASSIST shortcut • Floating bubble • RAM-only QR/OCR",
+                title = if (isHindi) "2. असिस्टेंट और पेयरिंग स्कैन" else "2. Assistant & QR Pairing",
+                statusSubtitle = "ASSIST shortcut • Floating bubble • Zero-Firewall QR",
                 icon = Icons.Default.Assistant,
                 accentColor = AccentPurple,
-                keywords = listOf("assist", "assistant", "bubble", "overlay", "qr", "zxing", "ocr", "scan")
+                keywords = listOf("assist", "assistant", "bubble", "overlay", "qr", "zxing", "ocr", "scan", "pair", "wake")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.AI_SPEECH,
@@ -179,31 +163,31 @@ fun SettingsTab(
                 statusSubtitle = "${userPreferences.selectedAiModel.replace("_", " ")} • $activeSttName",
                 icon = Icons.Default.Psychology,
                 accentColor = Color(0xFF10B981),
-                keywords = listOf("ai", "llm", "lan", "colibri", "byok", "stt", "qwen", "sherpa", "hotwords", "eres2net", "voiceprint")
+                keywords = listOf("ai", "llm", "lan", "byok", "gemini", "stt", "vosk", "hotwords", "voiceprint", "prompt")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.PLUGINS_AUTOMATION,
                 title = if (isHindi) "4. प्लगइन और ऑटोमेशन" else "4. Plugins & Automation",
-                statusSubtitle = "Alarm • Calendar • Geofence • Intent packs • Webhooks",
+                statusSubtitle = "Plugins Health • Calendar • LAN Outbox • Bot Bridge",
                 icon = Icons.Default.Extension,
                 accentColor = Color(0xFF06B6D4),
-                keywords = listOf("plugin", "alarm", "calendar", "geofence", "intent", "webhook", "bridge", "ideas")
+                keywords = listOf("plugin", "alarm", "calendar", "geofence", "bridge", "ideas", "outbox", "automation")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.PRIVACY_PERMISSIONS,
-                title = if (isHindi) "5. प्राइवेसी, अनुमतियाँ और समुदाय" else "5. Privacy, Permissions & Community",
-                statusSubtitle = "${if (isIgnoringBattery) "Battery OK" else "Battery Fix"} • Bhiksha • Correction Dataset",
+                title = if (isHindi) "5. प्राइवेसी, अनुमतियाँ और डेटा" else "5. Privacy, Permissions & Data",
+                statusSubtitle = "${if (isIgnoringBattery) "Battery OK" else "Battery Fix"} • Telemetry • Correction Dataset",
                 icon = Icons.Default.Security,
                 accentColor = Color(0xFFF59E0B),
-                keywords = listOf("privacy", "permission", "mic", "notification", "overlay", "battery", "bhiksha", "dataset")
+                keywords = listOf("privacy", "permission", "mic", "notification", "overlay", "battery", "telemetry", "dataset")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.ADVANCED_ABOUT,
-                title = if (isHindi) "6. एडवांस्ड, सहायता और परिचय" else "6. Advanced, Support & About",
-                statusSubtitle = "v${AppConstants.APP_VERSION} • Tuning • Backup • ${String.format(Locale.US, "%.1f", storageMb)} MB",
+                title = if (isHindi) "6. एडवांस्ड, डेव टूल्स और बैकअप" else "6. Advanced, Dev Tools & Backup",
+                statusSubtitle = "v${AppConstants.APP_VERSION} • Audio/VAD • Tabs • Storage (${String.format(Locale.US, "%.1f", storageMb)} MB)",
                 icon = Icons.Default.Tune,
                 accentColor = Color(0xFFEC4899),
-                keywords = listOf("advanced", "vad", "cosine", "backup", "restore", "support", "about", "license", "developer", "dev")
+                keywords = listOf("advanced", "audio", "vad", "noise", "tabs", "reorder", "calendar", "backup", "restore", "support", "about", "developer", "dev", "shizuku", "logs")
             )
         )
     }
@@ -228,6 +212,8 @@ fun SettingsTab(
                 onBack = { activeHub = null }
             )
             SettingsHubId.ASSISTANT_SCAN -> AssistantAndScanHubScreen(
+                viewModel = viewModel,
+                userPreferences = userPreferences,
                 isHindi = isHindi,
                 onBack = { activeHub = null }
             )
@@ -251,6 +237,7 @@ fun SettingsTab(
             )
             SettingsHubId.PRIVACY_PERMISSIONS -> PrivacyPermissionsHubScreen(
                 viewModel = viewModel,
+                userPreferences = userPreferences,
                 isIgnoringBattery = isIgnoringBattery,
                 isHindi = isHindi,
                 onBack = { activeHub = null }
@@ -289,6 +276,9 @@ fun SettingsTab(
                             }
                         )
                     }
+                    item(key = "mode_selector") {
+                        SettingsModeSelectorCard(viewModel = viewModel, userPreferences = userPreferences, isHindi = isHindi)
+                    }
                     item(key = "search_bar") {
                         OutlinedTextField(
                             value = searchQuery,
@@ -303,9 +293,7 @@ fun SettingsTab(
                     items(filteredHubs, key = { it.id.name }) { hub ->
                         SettingsHubCard(hub = hub, onClick = { activeHub = hub.id })
                     }
-                    item(key = "bottom_spacer") {
-                        Spacer(modifier = Modifier.height(80.dp))
-                    }
+                    item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(80.dp)) }
                 }
             }
         }
@@ -328,62 +316,9 @@ fun SettingsTab(
             jsonExportLauncher.launch("madhumangal_settings_backup_$stamp.json")
         }) { showExportDialog = false }
     }
-    if (showImportDialog) {
-        SettingsImportDialog(viewModel, importJsonInput, { importJsonInput = it }, { jsonImportLauncher.launch("*/*") }) { showImportDialog = false }
-    }
+    if (showImportDialog) SettingsImportDialog(viewModel, importJsonInput, { importJsonInput = it }, { jsonImportLauncher.launch("*/*") }) { showImportDialog = false }
     if (showCustomThemeDialog) CustomThemeCreatorDialog(viewModel, isHindi) { showCustomThemeDialog = false }
     if (showResetConfirmDialog) SettingsFactoryResetDialog(viewModel, isHindi) { showResetConfirmDialog = false }
     if (showWhatsNewDialog) WhatsNewDialog(ReleaseNotesRegistry.getAllReleases(), showAllHistoryOption = false) { showWhatsNewDialog = false }
     if (showVoiceTrainingDialog) VoiceTrainingStudioDialog(userPreferences, viewModel, isHindi) { showVoiceTrainingDialog = false }
-}
-
-@Composable
-private fun SettingsOverviewHeader(
-    botName: String,
-    userPreferences: UserPreferences,
-    isHindi: Boolean,
-    onOpenWhatsNew: () -> Unit,
-    onTogglePersonalized: (Boolean) -> Unit,
-    onResetAdaptations: () -> Unit
-) {
-    val activeAccent = Color(0xFF10B981)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text(AppStrings.get("settings_title", isHindi), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = TextPrimary)
-                val devTag = if (userPreferences.hasDeveloperAccess) " • DEV" else ""
-                Text("$botName • ${userPreferences.operatingMode} Mode • v${AppConstants.APP_VERSION} (${AppConstants.DISTRIBUTION_FLAVOR}$devTag)", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            }
-            Surface(shape = RoundedCornerShape(8.dp), color = PrimaryBlue.copy(alpha = 0.15f), border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.4f)), modifier = Modifier.clickable { onOpenWhatsNew() }) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    Text("v${AppConstants.APP_VERSION}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(Icons.Default.NewReleases, contentDescription = "Release Notes", tint = PrimaryBlue, modifier = Modifier.size(12.dp))
-                }
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF111824), border = BorderStroke(1.dp, Color(0xFF222F3E)), modifier = Modifier.fillMaxWidth()) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).clickable { onTogglePersonalized(!userPreferences.isPersonalizedModeEnabled) }
-                ) {
-                    Checkbox(
-                        checked = userPreferences.isPersonalizedModeEnabled,
-                        onCheckedChange = onTogglePersonalized,
-                        colors = CheckboxDefaults.colors(checkedColor = activeAccent, uncheckedColor = CardBorder)
-                    )
-                    Column {
-                        Text(if (isHindi) "पर्सनलाइज़्ड मोड (Personalised)" else "Personalised Mode", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (userPreferences.isPersonalizedModeEnabled) activeAccent else TextPrimary)
-                        Text(if (isHindi) "दैनिक सुरक्षित अनुकूलन (1-टैप रीसेट)" else "Bounded daily tuning with 1-tap baseline rollback", fontSize = 10.sp, color = TextMuted)
-                    }
-                }
-                OutlinedButton(onClick = onResetAdaptations, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, ActiveRed.copy(alpha = 0.5f)), modifier = Modifier.defaultMinSize(minHeight = 44.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = null, tint = ActiveRed, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Reset Log", fontSize = 11.sp, color = ActiveRed, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
 }

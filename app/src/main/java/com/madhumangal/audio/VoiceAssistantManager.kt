@@ -4,10 +4,10 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.madhumangal.core.audio.AudioRecordingState
+import com.madhumangal.core.audio.LiveTranscriptBus
 import com.madhumangal.data.PreferencesRepository
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.plugins.voiceinterrupter.DynamicWakeWordMatcher
-import com.madhumangal.util.ReminderHelper
 import com.madhumangal.util.TtsVoiceHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,17 +19,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
-/**
- * App-scoped singleton managing TextToSpeech playback, wake-word detection,
- * and follow-up voice query state across all tabs and foreground service sessions.
- */
 class VoiceAssistantManager(
     private val context: Context,
-    private val preferencesRepository: PreferencesRepository
+    private val preferencesRepository: PreferencesRepository,
+    private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
     interface AssistantDelegate {
         fun onAskAi(query: String, onResponse: (String) -> Unit)
@@ -58,23 +53,24 @@ class VoiceAssistantManager(
     private val _isBotListeningSessionActive = MutableStateFlow(false)
     val isBotListeningSessionActive: StateFlow<Boolean> = _isBotListeningSessionActive.asStateFlow()
 
-    val audioArbitrator = BotAudioArbitrator()
+    val audioArbitrator = BotAudioArbitrator(clockMs)
     @Volatile var isBotListeningAllowed: Boolean = false
         private set
 
     private var ttsEngine: TextToSpeech? = null
-    private var isTtsReady = false
+    @Volatile private var isTtsReady = false
     private var latestPrefs: UserPreferences = UserPreferences()
+    @Volatile private var testPrefsOverride = false
     private var delegate: AssistantDelegate? = null
-
     private var speechSentences: List<String> = emptyList()
     private var currentSentenceIndex: Int = 0
     private var isSentenceMode: Boolean = false
-
     private var lastProcessedTranscript: String = ""
     private var lastProcessedTime: Long = 0L
     private var followUpCountdownJob: Job? = null
     private var cooldownJob: Job? = null
+    private var ttsWatchdogJob: Job? = null
+    private var pendingPartialWakeJob: Job? = null
     private var wakeObserverStarted = false
 
     init {
@@ -83,25 +79,56 @@ class VoiceAssistantManager(
         startWakeWordObservers()
     }
 
-    fun setDelegate(assistantDelegate: AssistantDelegate?) {
-        delegate = assistantDelegate
+    fun setDelegate(assistantDelegate: AssistantDelegate?) { delegate = assistantDelegate }
+
+    internal fun setPreferencesForTest(prefs: UserPreferences) {
+        testPrefsOverride = true
+        latestPrefs = prefs
     }
 
     fun setBotListeningSessionActive(active: Boolean) {
         _isBotListeningSessionActive.value = active
-        if (active) audioArbitrator.onStartListening() else audioArbitrator.onStopListening()
+        if (active) {
+            _isExplicitlySilenced.value = false
+            audioArbitrator.onStartListening()
+        } else {
+            pendingPartialWakeJob?.cancel()
+            audioArbitrator.onStopListening()
+        }
     }
 
-    fun updateListeningGate(ctx: BotListeningContext, onStopBotSession: () -> Unit) {
+    fun onRecordingSessionStarted() {
+        cooldownJob?.cancel()
+        ttsWatchdogJob?.cancel()
+        pendingPartialWakeJob?.cancel()
+        lastProcessedTranscript = ""
+        lastProcessedTime = 0L
+        _isExplicitlySilenced.value = false
+        _isBotSpeaking.value = false
+        _isPaused.value = false
+        audioArbitrator.resetSession(listeningActive = _isBotListeningSessionActive.value)
+    }
+
+    fun updateListeningGate(
+        ctx: BotListeningContext,
+        isServiceRunning: Boolean = AudioRecordingState.isRunning.value,
+        onStopBotSession: () -> Unit
+    ) {
         val allowed = BotListeningGate.shouldAllowBotMic(ctx)
         isBotListeningAllowed = allowed
         if (BotListeningGate.shouldStopBotSession(ctx, _isBotListeningSessionActive.value)) {
             _isBotListeningSessionActive.value = false
+            pendingPartialWakeJob?.cancel()
+            if (_isBotSpeaking.value || _isWaitingForFollowUpQuery.value || audioArbitrator.state.value == BotAudioState.TTS_SPEAKING) {
+                silenceBot(stopListening = true)
+            }
             audioArbitrator.onStopListening()
-            silenceBot(stopListening = true)
-            onStopBotSession()
+            if (isServiceRunning) onStopBotSession()
         } else if (!allowed) {
-            silenceBot(stopListening = true)
+            if (_isBotSpeaking.value || _isWaitingForFollowUpQuery.value) silenceBot(stopListening = true)
+        } else if (_isBotListeningSessionActive.value) {
+            _isExplicitlySilenced.value = false
+            if (audioArbitrator.state.value == BotAudioState.IDLE) audioArbitrator.onStartListening()
         }
     }
 
@@ -112,6 +139,7 @@ class VoiceAssistantManager(
     }
 
     private fun schedulePostTtsResume() {
+        ttsWatchdogJob?.cancel()
         audioArbitrator.endTtsUtterance()
         cooldownJob?.cancel()
         cooldownJob = scope.launch {
@@ -122,38 +150,59 @@ class VoiceAssistantManager(
         }
     }
 
-    private fun initTts() {
-        ttsEngine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                isTtsReady = true
-                applyTtsSettings(latestPrefs)
+    private fun recoverFromTtsFailure() {
+        ttsWatchdogJob?.cancel()
+        isSentenceMode = false; speechSentences = emptyList(); currentSentenceIndex = 0
+        _isBotSpeaking.value = false; _isPaused.value = false
+        audioArbitrator.completeTtsWithoutPlayback()
+        if (isBotListeningAllowed && AudioRecordingState.isRunning.value) AudioRecordingService.instance?.resumeSttAfterTts()
+        if (!_isExplicitlySilenced.value && isBotListeningAllowed) startFollowUpWindow()
+    }
+
+    private fun scheduleTtsWatchdog() {
+        ttsWatchdogJob?.cancel()
+        ttsWatchdogJob = scope.launch {
+            delay(TTS_WATCHDOG_TIMEOUT_MS)
+            if (_isBotSpeaking.value || audioArbitrator.state.value == BotAudioState.TTS_SPEAKING) {
+                _isBotSpeaking.value = false; _isPaused.value = false; isSentenceMode = false
+                schedulePostTtsResume()
             }
-        }.apply {
-            setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) { _isBotSpeaking.value = true; _isPaused.value = false }
-                override fun onDone(utteranceId: String?) {
-                    if (isSentenceMode) {
-                        val nextIdx = (utteranceId?.toIntOrNull() ?: 0) + 1
-                        if (nextIdx < speechSentences.size && _isBotSpeaking.value && !_isPaused.value) { speakSentenceAt(nextIdx); return }
-                        isSentenceMode = false; speechSentences = emptyList(); currentSentenceIndex = 0
+        }
+    }
+
+    private fun initTts() {
+        runCatching {
+            ttsEngine = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) { isTtsReady = true; applyTtsSettings(latestPrefs) }
+            }.apply {
+                setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) { _isBotSpeaking.value = true; _isPaused.value = false }
+                    override fun onDone(utteranceId: String?) {
+                        if (isSentenceMode) {
+                            val nextIdx = (utteranceId?.toIntOrNull() ?: 0) + 1
+                            if (nextIdx < speechSentences.size && _isBotSpeaking.value && !_isPaused.value) { speakSentenceAt(nextIdx); return }
+                            isSentenceMode = false; speechSentences = emptyList(); currentSentenceIndex = 0
+                        }
+                        _isBotSpeaking.value = false; _isPaused.value = false
+                        schedulePostTtsResume()
+                        if (!_isExplicitlySilenced.value && isBotListeningAllowed) startFollowUpWindow()
                     }
-                    _isBotSpeaking.value = false; _isPaused.value = false
-                    schedulePostTtsResume()
-                    if (!_isExplicitlySilenced.value && isBotListeningAllowed) startFollowUpWindow()
-                }
-                override fun onError(utteranceId: String?) {
-                    _isBotSpeaking.value = false; _isPaused.value = false; isSentenceMode = false
-                    schedulePostTtsResume()
-                }
-            })
+                    override fun onError(utteranceId: String?) {
+                        _isBotSpeaking.value = false; _isPaused.value = false; isSentenceMode = false
+                        schedulePostTtsResume()
+                    }
+                })
+            }
         }
     }
 
     private fun observePreferences() {
         scope.launch {
             preferencesRepository.userPreferencesFlow.collectLatest { prefs ->
-                latestPrefs = prefs
-                if (isTtsReady) applyTtsSettings(prefs)
+                if (!testPrefsOverride) {
+                    latestPrefs = prefs
+                    if (isTtsReady) applyTtsSettings(prefs)
+                }
             }
         }
     }
@@ -168,19 +217,14 @@ class VoiceAssistantManager(
     private fun startWakeWordObservers() {
         if (wakeObserverStarted) return
         wakeObserverStarted = true
-
         scope.launch {
-            AudioRecordingState.liveTranscript.collectLatest { liveTranscript ->
-                val isRecording = AudioRecordingState.isRunning.value
-                if (!isRecording || _isAiThinking.value || !isBotListeningAllowed) return@collectLatest
-                if (audioArbitrator.shouldRejectTranscript(liveTranscript)) return@collectLatest
-                processLiveTranscript(liveTranscript)
+            AudioRecordingState.liveTranscript.collect { liveTranscript ->
+                if (liveTranscript.isNotBlank()) processTranscriptIfAllowed(liveTranscript)
             }
         }
-
         scope.launch {
-            AudioRecordingState.currentAmplitude.collectLatest { amp ->
-                if (_isBotSpeaking.value && (System.currentTimeMillis() - _ttsStartTime.value > TTS_ECHO_GRACE_MS)) {
+            AudioRecordingState.currentAmplitude.collect { amp ->
+                if (_isBotSpeaking.value && (clockMs() - _ttsStartTime.value > TTS_ECHO_GRACE_MS)) {
                     if (AudioRecordingState.currentDb.value > latestPrefs.botInterruptionNoiseGateDb && amp > 0.30f) {
                         silenceBot(stopListening = false)
                     }
@@ -189,53 +233,72 @@ class VoiceAssistantManager(
         }
     }
 
-    private fun processLiveTranscript(liveTranscript: String) {
+    internal fun processTranscriptIfAllowed(
+        liveTranscript: String,
+        isRecording: Boolean = AudioRecordingState.isRunning.value,
+        bypassStreamingDebounce: Boolean = false
+    ): Boolean {
+        if (!isRecording || _isAiThinking.value || !isBotListeningAllowed) return false
+        if (audioArbitrator.shouldRejectTranscript(liveTranscript)) return false
         val trimmed = liveTranscript.trim()
-        val now = System.currentTimeMillis()
+        val now = clockMs()
         val isDifferent = trimmed != lastProcessedTranscript || (now - lastProcessedTime > UTTERANCE_DEDUPE_MS)
-        if (trimmed.isBlank() || !isDifferent) return
+        if (trimmed.isBlank() || !isDifferent) return false
 
+        val isStreamingPartial = !bypassStreamingDebounce && LiveTranscriptBus.state.value.partialText.trim() == trimmed
         val botName = latestPrefs.customBotName.trim().ifBlank { "Assistant" }
-        val wakeAliases = buildSet {
-            addAll(latestPrefs.customWakeAliases)
-            add("$botName bot")
-            add("$botName बॉट")
-        }
+        val wakeAliases = buildSet { addAll(latestPrefs.customWakeAliases); add("$botName bot"); add("$botName बॉट") }
 
         val wakeMatch = DynamicWakeWordMatcher.matchWakeWord(trimmed, botName, wakeAliases)
         if (wakeMatch != null) {
-            if (_isBotSpeaking.value) silenceBot(stopListening = false)
-            lastProcessedTranscript = trimmed
-            lastProcessedTime = now
-
-            if (wakeMatch.strippedQuery.length >= 2) {
-                handleQueryText(wakeMatch.strippedQuery)
-            } else {
-                startFollowUpWindow()
-                val ack = if (latestPrefs.appLanguage == "hi") {
-                    "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
-                } else {
-                    "Yes, I'm listening! What would you like to know?"
+            pendingPartialWakeJob?.cancel()
+            if (isStreamingPartial) {
+                val delayMs = if (wakeMatch.strippedQuery.length < 2) BARE_WAKE_PARTIAL_DEBOUNCE_MS else QUERY_PARTIAL_DEBOUNCE_MS
+                pendingPartialWakeJob = scope.launch {
+                    delay(delayMs)
+                    if (AudioRecordingState.isRunning.value && isBotListeningAllowed && !audioArbitrator.shouldRejectTranscript(trimmed)) {
+                        dispatchWakeMatch(trimmed, wakeMatch.strippedQuery)
+                    }
                 }
-                _lastAiResponse.value = ack
-                speak(ack)
+                return true
             }
-        } else {
-            val qLower = trimmed.lowercase(Locale.ROOT)
-            val isDirectUtility = VoiceAssistantQueryHelpers.isTimeQuery(qLower) ||
-                VoiceAssistantQueryHelpers.isDateQuery(qLower) ||
-                ReminderHelper.isReminderQuery(trimmed) ||
-                VoiceAssistantQueryHelpers.isBatteryQuery(qLower)
+            dispatchWakeMatch(trimmed, wakeMatch.strippedQuery)
+            return true
+        }
 
-            if ((isDirectUtility || _isWaitingForFollowUpQuery.value) &&
-                trimmed.length >= 2 &&
-                trimmed !in VoiceAssistantQueryHelpers.NOISE_ARTIFACTS
-            ) {
-                if (_isBotSpeaking.value) silenceBot(stopListening = false)
-                lastProcessedTranscript = trimmed
-                lastProcessedTime = now
-                handleQueryText(trimmed)
+        val isEligibleFollowUp = VoiceAssistantQueryHelpers.isDirectUtilityQuery(trimmed) || _isWaitingForFollowUpQuery.value
+        if (isEligibleFollowUp && trimmed.length >= 2 && trimmed !in VoiceAssistantQueryHelpers.NOISE_ARTIFACTS) {
+            pendingPartialWakeJob?.cancel()
+            if (isStreamingPartial) {
+                pendingPartialWakeJob = scope.launch {
+                    delay(QUERY_PARTIAL_DEBOUNCE_MS)
+                    if (AudioRecordingState.isRunning.value && isBotListeningAllowed && !audioArbitrator.shouldRejectTranscript(trimmed)) {
+                        if (_isBotSpeaking.value) silenceBot(stopListening = false)
+                        lastProcessedTranscript = trimmed; lastProcessedTime = clockMs()
+                        handleQueryText(trimmed)
+                    }
+                }
+                return true
             }
+            if (_isBotSpeaking.value) silenceBot(stopListening = false)
+            lastProcessedTranscript = trimmed; lastProcessedTime = now
+            handleQueryText(trimmed)
+            return true
+        }
+        return false
+    }
+
+    private fun dispatchWakeMatch(rawTranscript: String, strippedQuery: String) {
+        if (_isBotSpeaking.value) silenceBot(stopListening = false)
+        lastProcessedTranscript = rawTranscript; lastProcessedTime = clockMs()
+        if (strippedQuery.length >= 2) {
+            handleQueryText(strippedQuery)
+        } else {
+            startFollowUpWindow()
+            val ack = if (latestPrefs.appLanguage == "hi") "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
+            else "Yes, I'm listening! What would you like to know?"
+            _lastAiResponse.value = ack
+            speak(ack)
         }
     }
 
@@ -243,11 +306,8 @@ class VoiceAssistantManager(
         val clean = text.replace(Regex("[*•_#\\[\\]\\-]"), " ").trim()
         if (clean.isBlank()) return
         isSentenceMode = false; _isExplicitlySilenced.value = false
-        audioArbitrator.beginTtsUtterance(clean) { pauseCaptureForTts() }
-        _isBotSpeaking.value = true; _isPaused.value = false
-        _ttsStartTime.value = System.currentTimeMillis()
         ttsEngine?.setSpeechRate(latestPrefs.ttsSpeed)
-        ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "${utteranceIdPrefix}_${System.currentTimeMillis()}")
+        speakInternal(clean, "${utteranceIdPrefix}_${clockMs()}")
     }
 
     fun speakSentences(text: String, speedOverride: Float? = null) {
@@ -255,67 +315,54 @@ class VoiceAssistantManager(
         if (clean.isBlank()) return
         val sList = clean.split(Regex("(?<=[.?!।\n])\\s+")).map { it.trim() }.filter { it.isNotBlank() }
         speechSentences = if (sList.isNotEmpty()) sList else listOf(clean)
-        isSentenceMode = true
-        _isExplicitlySilenced.value = false
+        isSentenceMode = true; _isExplicitlySilenced.value = false
         speedOverride?.let { ttsEngine?.setSpeechRate(it) }
         speakSentenceAt(0)
     }
 
     private fun speakSentenceAt(index: Int) {
         if (speechSentences.isEmpty() || index >= speechSentences.size) {
-            _isBotSpeaking.value = false
-            _isPaused.value = false
-            currentSentenceIndex = 0
-            isSentenceMode = false
-            return
+            _isBotSpeaking.value = false; _isPaused.value = false; currentSentenceIndex = 0; isSentenceMode = false; return
         }
         currentSentenceIndex = index
-        audioArbitrator.beginTtsUtterance(speechSentences[index]) { pauseCaptureForTts() }
-        _isBotSpeaking.value = true
-        _isPaused.value = false
-        _ttsStartTime.value = System.currentTimeMillis()
-        ttsEngine?.speak(speechSentences[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
+        speakInternal(speechSentences[index], index.toString())
+    }
+
+    private fun speakInternal(cleanText: String, utteranceId: String) {
+        val engine = ttsEngine
+        if (engine == null || !isTtsReady) { recoverFromTtsFailure(); return }
+        audioArbitrator.beginTtsUtterance(cleanText) { pauseCaptureForTts() }
+        _isBotSpeaking.value = true; _isPaused.value = false; _ttsStartTime.value = clockMs()
+        val status = engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (status != TextToSpeech.SUCCESS) recoverFromTtsFailure() else scheduleTtsWatchdog()
     }
 
     fun pauseSpeech() {
         if (_isBotSpeaking.value) {
-            ttsEngine?.stop()
-            _isPaused.value = true
-            _isBotSpeaking.value = false
+            ttsWatchdogJob?.cancel(); ttsEngine?.stop(); _isPaused.value = true; _isBotSpeaking.value = false
         }
     }
 
-    fun resumeSpeech() {
-        if (_isPaused.value && speechSentences.isNotEmpty()) {
-            speakSentenceAt(currentSentenceIndex)
-        }
-    }
+    fun resumeSpeech() { if (_isPaused.value && speechSentences.isNotEmpty()) speakSentenceAt(currentSentenceIndex) }
 
     fun stopSpeech() {
-        isSentenceMode = false
-        speechSentences = emptyList()
-        currentSentenceIndex = 0
-        ttsEngine?.stop()
-        _isBotSpeaking.value = false
-        _isPaused.value = false
-        schedulePostTtsResume()
+        val wasActive = _isBotSpeaking.value || _isPaused.value || audioArbitrator.state.value == BotAudioState.TTS_SPEAKING
+        ttsWatchdogJob?.cancel(); pendingPartialWakeJob?.cancel()
+        isSentenceMode = false; speechSentences = emptyList(); currentSentenceIndex = 0
+        ttsEngine?.stop(); _isBotSpeaking.value = false; _isPaused.value = false
+        if (wasActive) schedulePostTtsResume()
     }
 
     fun silenceBot(stopListening: Boolean = false) {
         stopSpeech()
         if (stopListening) {
-            _isExplicitlySilenced.value = true
-            _isWaitingForFollowUpQuery.value = false
-            followUpCountdownJob?.cancel()
-            _activeWindowSecondsRemaining.value = 0
-        } else {
-            startFollowUpWindow()
-        }
+            _isExplicitlySilenced.value = true; _isWaitingForFollowUpQuery.value = false
+            followUpCountdownJob?.cancel(); _activeWindowSecondsRemaining.value = 0
+        } else startFollowUpWindow()
     }
 
     private fun startFollowUpWindow() {
-        _isWaitingForFollowUpQuery.value = true
-        _activeWindowSecondsRemaining.value = FOLLOW_UP_WINDOW_SECONDS
+        _isWaitingForFollowUpQuery.value = true; _activeWindowSecondsRemaining.value = FOLLOW_UP_WINDOW_SECONDS
         followUpCountdownJob?.cancel()
         followUpCountdownJob = scope.launch {
             while (_activeWindowSecondsRemaining.value > 0 && _isWaitingForFollowUpQuery.value && !_isBotSpeaking.value) {
@@ -327,57 +374,27 @@ class VoiceAssistantManager(
     }
 
     fun handleQueryText(query: String) {
-        val qLower = query.lowercase(Locale.ROOT).trim()
-        val isHindi = latestPrefs.appLanguage == "hi"
-
         AudioRecordingState.liveTranscript.value = ""
-        lastProcessedTranscript = query
-        lastProcessedTime = System.currentTimeMillis()
-
-        if (VoiceAssistantQueryHelpers.isDismissalQuery(query, qLower)) {
-            val farewell = if (isHindi) "धन्यवाद! जब भी जरूरत हो, बुला लीजिएगा।" else "You're welcome! Just call me if you need anything."
-            _lastAiResponse.value = farewell; _isWaitingForFollowUpQuery.value = false; speak(farewell); return
+        lastProcessedTranscript = query; lastProcessedTime = clockMs()
+        val localOutcome = VoiceAssistantQueryHelpers.resolveLocalQueryReply(context, query, latestPrefs, delegate)
+        if (localOutcome != null) {
+            if (localOutcome.closeFollowUpWindow) _isWaitingForFollowUpQuery.value = false
+            _lastAiResponse.value = localOutcome.reply
+            speak(localOutcome.reply)
+            return
         }
-        if (ReminderHelper.isReminderQuery(query)) {
-            val parsed = ReminderHelper.parseReminder(query)
-            delegate?.onCreateReminder(parsed.title, parsed.formattedTime)
-            ReminderHelper.launchCalendarReminder(context, parsed, latestPrefs.selectedCalendarApp)
-            val answer = if (isHindi) "मैंने ${parsed.formattedTime} पर '${parsed.title}' के लिए कैलेंडर रिमाइंडर खोल दिया है।"
-            else "I've opened the calendar reminder for '${parsed.title}' at ${parsed.formattedTime}."
-            _lastAiResponse.value = answer; speak(answer); return
-        }
-
-        when {
-            VoiceAssistantQueryHelpers.isTimeQuery(qLower) -> {
-                val timeStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
-                val reply = if (isHindi) "अभी $timeStr हो रहे हैं।" else "The current time is $timeStr."
-                _lastAiResponse.value = reply; speak(reply)
-            }
-            VoiceAssistantQueryHelpers.isDateQuery(qLower) -> {
-                val dateStr = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
-                val reply = if (isHindi) "आज $dateStr है।" else "Today is $dateStr."
-                _lastAiResponse.value = reply; speak(reply)
-            }
-            VoiceAssistantQueryHelpers.isBatteryQuery(qLower) -> {
-                val reply = VoiceAssistantQueryHelpers.buildBatteryReply(context, isHindi)
-                _lastAiResponse.value = reply; speak(reply)
-            }
-            qLower.contains("stop listening") || qLower.contains("रिकॉर्डिंग बंद") -> {
-                val reply = if (isHindi) "जी, सुनना बंद कर रहा हूँ।" else "Okay, stopping recording."
-                _lastAiResponse.value = reply; speak(reply)
-                if (AudioRecordingState.isRunning.value) delegate?.onToggleRecording()
-            }
-            else -> {
-                _isAiThinking.value = true
-                delegate?.onAskAi(query) { responseText -> _isAiThinking.value = false; _lastAiResponse.value = responseText; speak(responseText) }
-                    ?: run { _isAiThinking.value = false }
-            }
-        }
+        _isAiThinking.value = true
+        delegate?.onAskAi(query) { responseText ->
+            _isAiThinking.value = false; _lastAiResponse.value = responseText; speak(responseText)
+        } ?: run { _isAiThinking.value = false }
     }
 
     private companion object {
         const val FOLLOW_UP_WINDOW_SECONDS = 15
         const val TTS_ECHO_GRACE_MS = 1200L
-        const val UTTERANCE_DEDUPE_MS = 3500L
+        const val UTTERANCE_DEDUPE_MS = 2500L
+        const val BARE_WAKE_PARTIAL_DEBOUNCE_MS = 650L
+        const val QUERY_PARTIAL_DEBOUNCE_MS = 450L
+        const val TTS_WATCHDOG_TIMEOUT_MS = 25_000L
     }
 }

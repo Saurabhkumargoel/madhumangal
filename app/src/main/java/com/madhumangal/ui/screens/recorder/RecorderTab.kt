@@ -142,6 +142,9 @@ fun RecorderTab(
         } else {
             val validation = viewModel.validateCurrentModel(context)
             if (validation is ModelValidationResult.Valid) {
+                (context.applicationContext as? com.madhumangal.MadhumangalApplication)
+                    ?.voiceAssistantManager
+                    ?.setBotListeningSessionActive(false)
                 onRequestPermission()
                 viewModel.startRecordingService(context)
             } else {

@@ -49,11 +49,14 @@ internal fun CalendarTargetCard(viewModel: MainViewModel, userPreferences: UserP
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (userPreferences.hasDeveloperAccess) {
-                    DevModeVisibilityCheckbox(
+                    DevModeTierSelector(
                         settingKey = "sec_calendar_config",
+                        currentTier = userPreferences.getEffectiveTier("sec_calendar_config", "ADVANCED"),
                         isCurrentlyActive = true,
-                        isAdvancedVisible = userPreferences.devAdvancedVisibleSettings.contains("sec_calendar_config"),
-                        onToggle = { viewModel.toggleDevAdvancedVisibleSetting("sec_calendar_config", it) }
+                        onTierSelected = { tier ->
+                            viewModel.updateDevSettingTierOverride("sec_calendar_config", tier)
+                            viewModel.toggleDevAdvancedVisibleSetting("sec_calendar_config", tier != "DEVELOPER")
+                        }
                     )
                 }
                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
@@ -79,7 +82,7 @@ internal fun CalendarTargetCard(viewModel: MainViewModel, userPreferences: UserP
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             calendarOptions.forEach { (calKey, label) ->
                 val isSel = userPreferences.selectedCalendarApp == calKey
-                if (userPreferences.hasDeveloperAccess || userPreferences.devAdvancedVisibleSettings.contains("cal_$calKey") || isSel) {
+                if (userPreferences.isCalendarAppVisible(calKey)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (isSel) Color(0xFF10B981).copy(alpha = 0.2f) else Color.Transparent,
@@ -91,11 +94,14 @@ internal fun CalendarTargetCard(viewModel: MainViewModel, userPreferences: UserP
                     ) {
                         Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                             if (userPreferences.hasDeveloperAccess) {
-                                DevModeVisibilityCheckbox(
+                                DevModeTierSelector(
                                     settingKey = "cal_$calKey",
+                                    currentTier = userPreferences.getEffectiveTier("cal_$calKey", "ADVANCED"),
                                     isCurrentlyActive = isSel,
-                                    isAdvancedVisible = userPreferences.devAdvancedVisibleSettings.contains("cal_$calKey"),
-                                    onToggle = { viewModel.toggleDevAdvancedVisibleSetting("cal_$calKey", it) }
+                                    onTierSelected = { tier ->
+                                        viewModel.updateDevSettingTierOverride("cal_$calKey", tier)
+                                        viewModel.toggleDevAdvancedVisibleSetting("cal_$calKey", tier != "DEVELOPER")
+                                    }
                                 )
                             }
                             Text(label, fontSize = 10.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal, color = if (isSel) Color(0xFF10B981) else TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

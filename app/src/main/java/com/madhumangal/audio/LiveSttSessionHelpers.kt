@@ -152,6 +152,47 @@ internal object LiveSessionFinalizer {
         }
     }
 
+    fun resumeExternalSttAfterTts(
+        appContext: Context,
+        prefs: UserPreferences?,
+        micDecision: LiveMicDecision,
+        serviceScope: CoroutineScope,
+        mainHandler: android.os.Handler,
+        isStillActive: () -> Boolean,
+        liveSpeechRecognizer: LiveSpeechRecognizer?,
+        liveSttPluginSession: LiveSttPluginSession?,
+        onPartial: (String) -> Unit,
+        onFinal: (String) -> Unit,
+        onPluginSession: (LiveSttPluginSession) -> Unit,
+        onVoskReady: (VoskLiveTranscriber?) -> Unit,
+        onGoogleReady: (LiveSpeechRecognizer) -> Unit
+    ) {
+        if (!isStillActive() || !micDecision.useExternalSpeechRecognizer) return
+        mainHandler.post {
+            if (!isStillActive()) return@post
+            if (liveSpeechRecognizer != null) {
+                liveSpeechRecognizer.startListening()
+            } else if (liveSttPluginSession == null && prefs != null) {
+                serviceScope.launch {
+                    if (!isStillActive()) return@launch
+                    startLiveSttEngine(
+                        appContext = appContext,
+                        prefs = prefs,
+                        micDecision = micDecision,
+                        serviceScope = serviceScope,
+                        mainHandler = mainHandler,
+                        isStillRecording = isStillActive,
+                        onPartial = onPartial,
+                        onFinal = onFinal,
+                        onPluginSession = onPluginSession,
+                        onVoskReady = onVoskReady,
+                        onGoogleReady = onGoogleReady
+                    )
+                }
+            }
+        }
+    }
+
     fun persistStopOutcome(
         appContext: Context,
         micDecision: LiveMicDecision,

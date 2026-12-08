@@ -180,16 +180,13 @@ fun SettingsAiAndLanSection(
                 }
             }
 
-            val visibleAiModels = remember(userPreferences.settingsMode, userPreferences.devAdvancedVisibleSettings, userPreferences.selectedAiModel) {
-                when (userPreferences.settingsMode) {
-                    SettingsMode.SMART -> ModelCatalog.AVAILABLE_AI_MODELS.filter {
-                        it.id == UserPreferences.AI_MODEL_LOCAL_TINY || it.id == userPreferences.selectedAiModel
-                    }
-                    SettingsMode.ADVANCED -> ModelCatalog.AVAILABLE_AI_MODELS.filter {
-                        it.id == userPreferences.selectedAiModel || userPreferences.devAdvancedVisibleSettings.contains("ai_${it.id}")
-                    }
-                    SettingsMode.DEVELOPER -> ModelCatalog.AVAILABLE_AI_MODELS
-                }
+            val visibleAiModels = remember(
+                userPreferences.settingsMode,
+                userPreferences.devAdvancedVisibleSettings,
+                userPreferences.devSettingTierOverrides,
+                userPreferences.selectedAiModel
+            ) {
+                ModelCatalog.AVAILABLE_AI_MODELS.filter { userPreferences.isAiModelVisible(it.id) }
             }
 
             visibleAiModels.forEach { model ->
@@ -209,11 +206,14 @@ fun SettingsAiAndLanSection(
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         if (userPreferences.hasDeveloperAccess) {
-                            DevModeVisibilityCheckbox(
+                            DevModeTierSelector(
                                 settingKey = "ai_${model.id}",
+                                currentTier = userPreferences.getEffectiveTier("ai_${model.id}", "ADVANCED"),
                                 isCurrentlyActive = isSelected,
-                                isAdvancedVisible = userPreferences.devAdvancedVisibleSettings.contains("ai_${model.id}"),
-                                onToggle = { viewModel.toggleDevAdvancedVisibleSetting("ai_${model.id}", it) }
+                                onTierSelected = { tier ->
+                                    viewModel.updateDevSettingTierOverride("ai_${model.id}", tier)
+                                    viewModel.toggleDevAdvancedVisibleSetting("ai_${model.id}", tier != "DEVELOPER")
+                                }
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {

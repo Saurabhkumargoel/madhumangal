@@ -8,9 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.audio.BotListeningContext
 
@@ -37,6 +37,7 @@ internal fun BotMicLifecycleBinder(
     var isForegroundResumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
+    var wasServiceRunning by remember { mutableStateOf(isServiceRunning) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -51,7 +52,9 @@ internal fun BotMicLifecycleBinder(
     }
 
     LaunchedEffect(isBotTabActive, isForegroundResumed, allowBackgroundBotListening, isServiceRunning) {
-        if (!isServiceRunning) {
+        val serviceJustStopped = wasServiceRunning && !isServiceRunning
+        wasServiceRunning = isServiceRunning
+        if (serviceJustStopped || (!isServiceRunning && !isBotTabActive && !allowBackgroundBotListening)) {
             voiceManager?.setBotListeningSessionActive(false)
         }
         voiceManager?.updateListeningGate(
@@ -60,6 +63,7 @@ internal fun BotMicLifecycleBinder(
                 isAppForegroundResumed = isForegroundResumed,
                 allowBackgroundBotListening = allowBackgroundBotListening
             ),
+            isServiceRunning = isServiceRunning,
             onStopBotSession = { if (isServiceRunning) onStopBotService() }
         )
     }

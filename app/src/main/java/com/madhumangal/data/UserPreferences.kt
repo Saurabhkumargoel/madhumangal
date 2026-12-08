@@ -97,22 +97,54 @@ data class UserPreferences(
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val hasDeveloperAccess: Boolean get() = isDeveloperMode || com.madhumangal.util.AppConstants.IS_DEV_FLAVOR
-    val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER
+    val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER || hasDeveloperAccess
 
     fun getEffectiveTier(settingKey: String, defaultTier: String = "DEVELOPER"): String {
         devSettingTierOverrides[settingKey]?.let { return it }
         if (DEFAULT_SMART_VISIBLE_SETTINGS.contains(settingKey)) return "SMART"
-        if (devAdvancedVisibleSettings.contains(settingKey)) return "ADVANCED"
+        if (DEFAULT_ADVANCED_VISIBLE_SETTINGS.contains(settingKey) || devAdvancedVisibleSettings.contains(settingKey)) return "ADVANCED"
         return defaultTier
     }
 
     fun isSettingVisible(settingKey: String, defaultTier: String = "DEVELOPER"): Boolean {
+        if (hasDeveloperAccess) return true
         val tier = getEffectiveTier(settingKey, defaultTier)
         return when (settingsMode) {
             SettingsMode.DEVELOPER -> true
             SettingsMode.ADVANCED -> tier == "SMART" || tier == "ADVANCED"
             SettingsMode.SMART -> tier == "SMART"
         }
+    }
+
+    fun isPowerUserFeatureVisible(settingKey: String, isCurrentlySelected: Boolean = false): Boolean {
+        if (isCurrentlySelected || hasDeveloperAccess) return true
+        return isSettingVisible(settingKey, defaultTier = "ADVANCED")
+    }
+
+    fun isAiModelVisible(modelId: String): Boolean = when {
+        hasDeveloperAccess || modelId == selectedAiModel -> true
+        settingsMode == SettingsMode.ADVANCED -> devSettingTierOverrides["ai_$modelId"] != "DEVELOPER"
+        else -> modelId == AI_MODEL_LOCAL_TINY || devSettingTierOverrides["ai_$modelId"] == "SMART"
+    }
+
+    fun isSttModelVisible(modelId: String): Boolean = when {
+        hasDeveloperAccess || modelId == selectedSttModel -> true
+        settingsMode == SettingsMode.ADVANCED -> devSettingTierOverrides["stt_$modelId"] != "DEVELOPER"
+        else -> modelId in setOf(STT_MODEL_GOOGLE_SPEECH, STT_MODEL_VOSK_HINDI) ||
+            devSettingTierOverrides["stt_$modelId"] == "SMART"
+    }
+
+    fun isThemeVisible(themeId: String): Boolean = when {
+        hasDeveloperAccess || themeId == activeTheme -> true
+        settingsMode == SettingsMode.ADVANCED -> devSettingTierOverrides["theme_$themeId"] != "DEVELOPER"
+        else -> themeId in setOf("GRADIENT_BLACK", "MATERIAL_YOU", "MIDNIGHT_BLUE", "LIGHT") ||
+            devSettingTierOverrides["theme_$themeId"] == "SMART"
+    }
+
+    fun isCalendarAppVisible(calKey: String): Boolean = when {
+        hasDeveloperAccess || calKey == selectedCalendarApp -> true
+        settingsMode == SettingsMode.ADVANCED -> devSettingTierOverrides["cal_$calKey"] != "DEVELOPER"
+        else -> devSettingTierOverrides["cal_$calKey"] == "SMART"
     }
 
     companion object {
@@ -157,18 +189,32 @@ data class UserPreferences(
         )
 
         val DEFAULT_ADVANCED_VISIBLE_SETTINGS: Set<String> = setOf(
+            "sec_general",
             "sec_audio_recording",
             "sec_speech_models",
+            "sec_ai_lan",
             "sec_themes",
             "sec_backup_export",
             "sec_calendar_config",
-            "theme_MIDNIGHT_BLUE",
+            "sec_tabs",
+            "theme_MATERIAL_YOU",
             "theme_GRADIENT_BLACK",
-            "theme_AMOLED_BLACK",
-            "theme_DARK",
             "theme_LIGHT",
+            "theme_DARK",
+            "theme_SYSTEM",
+            "theme_AMOLED_HIGH",
+            "theme_AMOLED_BLACK",
+            "theme_TELEGRAM",
+            "theme_MIDNIGHT_BLUE",
+            "theme_DRACULA",
+            "theme_EMERALD_FOREST",
+            "theme_CYBERPUNK",
+            "theme_CUSTOM",
             "stt_google_speech",
             "stt_vosk_hindi",
+            "stt_vosk_hindi_large",
+            "stt_vosk_en_in",
+            "stt_cloud_gemini",
             "ai_local_tiny",
             "ai_cloud_gemini",
             "cal_GOOGLE_CALENDAR",

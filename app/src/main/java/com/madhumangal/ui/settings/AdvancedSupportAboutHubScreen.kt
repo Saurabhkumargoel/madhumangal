@@ -10,13 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,19 +26,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.madhumangal.MadhumangalApplication
+import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.screens.AdvancedSystemTabControls
+import com.madhumangal.ui.screens.AppTabReorderingCard
+import com.madhumangal.ui.screens.CalendarTargetCard
 import com.madhumangal.ui.screens.SettingsAudioSection
 import com.madhumangal.ui.screens.SettingsBackupSection
+import com.madhumangal.ui.screens.SettingsChipRow
 import com.madhumangal.ui.screens.SettingsOptionCard
 import com.madhumangal.ui.screens.SettingsStorageSection
 import com.madhumangal.ui.screens.SettingsSupportSection
+import com.madhumangal.ui.screens.ZeroFirewallPairingDialog
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.viewmodel.MainViewModel
 import com.madhumangal.util.AppConstants
-import java.util.Locale
 
 @Composable
 fun AdvancedSupportAboutHubScreen(
@@ -58,29 +63,53 @@ fun AdvancedSupportAboutHubScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var vadThreshold by remember { mutableFloatStateOf(0.55f) }
-    var cosineThreshold by remember { mutableFloatStateOf(0.68f) }
-    var systemPromptOverride by remember { mutableStateOf("") }
-    var showDevTools by remember(userPreferences.isDeveloperMode) { mutableStateOf(userPreferences.isDeveloperMode) }
+    val botName = userPreferences.customBotName.trim().ifBlank { "Assistant" }
+    val pendingLanJobCount by viewModel.pendingLanJobCount.collectAsState()
+    val pluginHealthEntries by viewModel.pluginHealthEntries.collectAsState()
+    var showDevTools by remember(userPreferences.hasDeveloperAccess) { mutableStateOf(userPreferences.hasDeveloperAccess) }
+    var showPairingDialog by remember { mutableStateOf(false) }
+
+    if (showPairingDialog) {
+        ZeroFirewallPairingDialog(
+            viewModel = viewModel,
+            userPreferences = userPreferences,
+            onTokenPaired = { viewModel.updateLanAuthToken(it) },
+            onDismiss = { showPairingDialog = false }
+        )
+    }
 
     SettingsHubSubScreenScaffold(
-        title = if (isHindi) "एडवांस्ड, सहायता और परिचय" else "Advanced, Support & About",
-        subtitle = "Tuning Sliders • Backup • Support • v${AppConstants.APP_VERSION}",
+        title = if (isHindi) "एडवांस्ड, डेव टूल्स और बैकअप" else "Advanced, Dev Tools & Backup",
+        subtitle = "Audio/VAD • Tabs & Logs • Storage & Backup • v${AppConstants.APP_VERSION}",
         onBack = onBack
     ) {
         SettingsOptionCard {
-            Text("Model, Prompt & Threshold Tuning", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-            Text("VAD sensitivity: ${String.format(Locale.US, "%.2f", vadThreshold)}", fontSize = 11.sp, color = TextMuted)
-            Slider(value = vadThreshold, onValueChange = { vadThreshold = it }, valueRange = 0.2f..0.95f)
-            Text("Cosine similarity threshold: ${String.format(Locale.US, "%.2f", cosineThreshold)}", fontSize = 11.sp, color = TextMuted)
-            Slider(value = cosineThreshold, onValueChange = { cosineThreshold = it }, valueRange = 0.3f..0.95f)
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = systemPromptOverride,
-                onValueChange = { systemPromptOverride = it },
-                label = { Text("Custom Prompt Tuning (Optional)", fontSize = 11.sp) },
-                modifier = Modifier.fillMaxWidth()
+            Text("Voice Interruption Gate & Log Pagination", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+            Text("Bot interruption noise gate: ${userPreferences.botInterruptionNoiseGateDb} dB", fontSize = 11.sp, color = TextMuted)
+            Slider(
+                value = userPreferences.botInterruptionNoiseGateDb.toFloat(),
+                onValueChange = { viewModel.updateBotInterruptionNoiseGateDb(it.toInt()) },
+                valueRange = -35f..-15f,
+                steps = 19
             )
+            Text("Log Session Grouping Gap (minutes)", fontSize = 11.sp, color = TextMuted)
+            SettingsChipRow(
+                options = listOf(1, 5, 15, 30).map { Triple(it, "${it}m", PrimaryBlue) },
+                selected = userPreferences.logGroupingGapMinutes,
+                onSelect = { viewModel.updateLogGroupingGapMinutes(it) }
+            )
+            Text("Log Files Per Page", fontSize = 11.sp, color = TextMuted)
+            SettingsChipRow(
+                options = listOf(10, 25, 50).map { Triple(it, "$it", PrimaryBlue) },
+                selected = userPreferences.logFilesPerPage,
+                onSelect = { viewModel.updateLogFilesPerPage(it) }
+            )
+        }
+
+        if (userPreferences.isAdvancedOrDev) {
+            AdvancedSystemTabControls(viewModel, userPreferences, isHindi, botName)
+            AppTabReorderingCard(userPreferences = userPreferences, viewModel = viewModel, isHindi = isHindi)
+            CalendarTargetCard(viewModel, userPreferences, isHindi)
         }
 
         SettingsAudioSection(viewModel, userPreferences, isIgnoringBattery, isHindi)
@@ -90,40 +119,51 @@ fun AdvancedSupportAboutHubScreen(
 
         SettingsOptionCard {
             Text("About Madhumangal", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-            Text("Version ${AppConstants.APP_VERSION} (${AppConstants.DISTRIBUTION_FLAVOR})", fontSize = 11.sp, color = TextMuted)
-            Text("License: FOSS (GNU GPLv3 / Apache-2.0)", fontSize = 11.sp, color = TextMuted)
+            Text("Version ${AppConstants.APP_VERSION} (Build ${AppConstants.VERSION_CODE} • ${AppConstants.DISTRIBUTION_FLAVOR})", fontSize = 11.sp, color = TextMuted)
+            Text("License: GNU AGPLv3 (100% FOSS F-Droid Compliant)", fontSize = 11.sp, color = TextMuted)
         }
 
         if (userPreferences.hasDeveloperAccess) {
+            val voiceManager = remember(context) { (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager }
+            val shizukuInstalled = remember(context) {
+                runCatching { context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0) }.isSuccess
+            }
             SettingsOptionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Developer Tools (Dev Mode / Dev Flavor)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ActiveRed)
-                        Text("Raw logcat/packet inspector, mock injectors, pre-alpha flags, DB/Shizuku probes", fontSize = 11.sp, color = TextMuted)
+                        Text("Developer Tools & Diagnostics", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ActiveRed)
+                        Text("Live audio gate, Shizuku companion, zero-firewall pairing, onboarding & tier reset", fontSize = 11.sp, color = TextMuted)
                     }
                     Switch(checked = showDevTools, onCheckedChange = { showDevTools = it })
                 }
                 if (showDevTools) {
                     Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Service: ${if (AudioRecordingState.isRunning.value) "RUNNING" else "IDLE"} • " +
+                            "BotGate: ${voiceManager?.isBotListeningAllowed ?: false} (${voiceManager?.audioArbitrator?.state?.value ?: "N/A"}) • " +
+                            "Shizuku: ${if (shizukuInstalled) "Installed" else "Not Installed"}",
+                        fontSize = 10.sp,
+                        color = TextMuted
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DevDiagButton("Raw Logcat & Packet Inspector") {
-                            Toast.makeText(context, "Logcat & packet inspector launched", Toast.LENGTH_SHORT).show()
+                        DevActionButton("Pair with PC (Zero-Firewall QR / Code)") { showPairingDialog = true }
+                        DevActionButton("Refresh Plugin Health (${pluginHealthEntries.size} plugins)") {
+                            viewModel.refreshPluginHealth()
+                            Toast.makeText(context, "Plugin health refreshed", Toast.LENGTH_SHORT).show()
                         }
-                        DevDiagButton("Mock Wake-Word / Frame Injector") {
-                            Toast.makeText(context, "Mock wake-word frame injected", Toast.LENGTH_SHORT).show()
+                        DevActionButton("Flush LAN Outbox ($pendingLanJobCount queued)") {
+                            viewModel.flushPendingLanJobs { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                         }
-                        DevDiagButton("Unstable Pre-Alpha Flags") {
-                            Toast.makeText(context, "Pre-alpha flags panel opened", Toast.LENGTH_SHORT).show()
+                        DevActionButton("Clear Audio Cache (${String.format("%.1f", storageMb)} MB)") {
+                            viewModel.clearAudioCache()
+                            Toast.makeText(context, "Audio cache cleared", Toast.LENGTH_SHORT).show()
                         }
-                        DevDiagButton("Onboarding Force-Reset") {
-                            Toast.makeText(context, "Onboarding state reset", Toast.LENGTH_SHORT).show()
+                        DevActionButton("Re-run First-Launch Onboarding Wizard") {
+                            viewModel.updateHasCompletedOnboarding(false)
                         }
-                        DevDiagButton("Raw DB & Shizuku Probes") {
-                            Toast.makeText(context, "DB & Shizuku probe executed", Toast.LENGTH_SHORT).show()
+                        DevActionButton("Restore Default Advanced Visibility Set") {
+                            viewModel.updateDevAdvancedVisibleSettings(UserPreferences.DEFAULT_ADVANCED_VISIBLE_SETTINGS)
+                            Toast.makeText(context, "Advanced tier defaults restored", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -133,7 +173,7 @@ fun AdvancedSupportAboutHubScreen(
 }
 
 @Composable
-private fun DevDiagButton(label: String, onClick: () -> Unit) {
+private fun DevActionButton(label: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),

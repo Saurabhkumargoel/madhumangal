@@ -158,16 +158,13 @@ fun SettingsSttModelsSection(
                 }
             }
 
-            val visibleSttModels = remember(userPreferences.settingsMode, userPreferences.devAdvancedVisibleSettings, userPreferences.selectedSttModel) {
-                when (userPreferences.settingsMode) {
-                    SettingsMode.SMART -> ModelCatalog.AVAILABLE_STT_MODELS.filter {
-                        it.id in listOf(UserPreferences.STT_MODEL_GOOGLE_SPEECH, UserPreferences.STT_MODEL_VOSK_HINDI) || it.id == userPreferences.selectedSttModel
-                    }
-                    SettingsMode.ADVANCED -> ModelCatalog.AVAILABLE_STT_MODELS.filter {
-                        it.id == userPreferences.selectedSttModel || userPreferences.devAdvancedVisibleSettings.contains("stt_${it.id}")
-                    }
-                    SettingsMode.DEVELOPER -> ModelCatalog.AVAILABLE_STT_MODELS
-                }
+            val visibleSttModels = remember(
+                userPreferences.settingsMode,
+                userPreferences.devAdvancedVisibleSettings,
+                userPreferences.devSettingTierOverrides,
+                userPreferences.selectedSttModel
+            ) {
+                ModelCatalog.AVAILABLE_STT_MODELS.filter { userPreferences.isSttModelVisible(it.id) }
             }
 
             visibleSttModels.forEach { model ->
@@ -226,11 +223,14 @@ private fun SttModelCard(
         Column(modifier = Modifier.padding(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 if (userPreferences.hasDeveloperAccess) {
-                    DevModeVisibilityCheckbox(
+                    DevModeTierSelector(
                         settingKey = "stt_${model.id}",
+                        currentTier = userPreferences.getEffectiveTier("stt_${model.id}", "ADVANCED"),
                         isCurrentlyActive = isSelected,
-                        isAdvancedVisible = userPreferences.devAdvancedVisibleSettings.contains("stt_${model.id}"),
-                        onToggle = { viewModel.toggleDevAdvancedVisibleSetting("stt_${model.id}", it) }
+                        onTierSelected = { tier ->
+                            viewModel.updateDevSettingTierOverride("stt_${model.id}", tier)
+                            viewModel.toggleDevAdvancedVisibleSetting("stt_${model.id}", tier != "DEVELOPER")
+                        }
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {

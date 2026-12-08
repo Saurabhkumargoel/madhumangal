@@ -163,19 +163,17 @@ class AudioRecordingService : Service() {
             }
 
             isRecording = true
+            isSttPausedForTts = false
+            (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.onRecordingSessionStarted()
             sessionStartTimeMillis = System.currentTimeMillis()
             sessionTimestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(sessionStartTimeMillis))
             subtitleSequence = 0
             liveCheckpointSegmentId = null
             vadFrameTracker.reset()
 
-            AudioRecordingState.isRunning.value = true
-            AudioRecordingState.isAudioRecordCapturing.value = false
-            AudioRecordingState.currentSessionId.value = "session_$sessionTimestamp"
-            AudioRecordingState.statusMessage.value = "RECORDING LIVE"
-            AudioRecordingState.elapsedSeconds.value = 0L
-            AudioRecordingState.liveTranscript.value = ""
-            AudioRecordingState.liveSttError.value = null
+            AudioRecordingState.isRunning.value = true; AudioRecordingState.isAudioRecordCapturing.value = false
+            AudioRecordingState.currentSessionId.value = "session_$sessionTimestamp"; AudioRecordingState.statusMessage.value = "RECORDING LIVE"
+            AudioRecordingState.elapsedSeconds.value = 0L; AudioRecordingState.liveTranscript.value = ""; AudioRecordingState.liveSttError.value = null
 
             timerJob?.cancel()
             timerJob = serviceScope.launch {
@@ -197,16 +195,12 @@ class AudioRecordingService : Service() {
                 LiveTranscriptBus.startSession("session_$sessionTimestamp", micDecision.engineBadgeLabel)
                 AudioRecordingState.isAudioRecordCapturing.value = micDecision.shouldCaptureAudioRecord
 
-                AppLogger.startNewSession(
-                    applicationContext,
-                    customLogsDir = currentPrefs.logsFolderPath.ifBlank { null },
-                    extension = currentLogExtension
-                )
+                AppLogger.startNewSession(applicationContext, customLogsDir = currentPrefs.logsFolderPath.ifBlank { null }, extension = currentLogExtension)
                 AppLogger.i("AUDIO", "Recording started ($sessionTimestamp): Engine=${micDecision.activeEngineId}, AudioRecord=${micDecision.shouldCaptureAudioRecord}, Mode=${currentPrefs.operatingMode}")
                 LiveSessionFinalizer.startLiveSttEngine(
                     appContext = applicationContext, prefs = currentPrefs, micDecision = micDecision,
                     serviceScope = serviceScope, mainHandler = mainHandler, isStillRecording = { isRecording },
-                    onPartial = { speechAccumulator.onPartial(it) }, onFinal = { handleFinalUtterance(it) },
+                    onPartial = { if (!isSttPausedForTts) speechAccumulator.onPartial(it) }, onFinal = { handleFinalUtterance(it) },
                     onPluginSession = { liveSttPluginSession = it }, onVoskReady = { voskLiveTranscriber = it },
                     onGoogleReady = { liveSpeechRecognizer = it }
                 )
@@ -274,13 +268,10 @@ class AudioRecordingService : Service() {
                 while (isRecording && !Thread.currentThread().isInterrupted) {
                     val record = audioRecord ?: break
                     val read = try { record.read(audioBuffer, 0, audioBuffer.size) } catch (_: Throwable) { -1 }
-
                     if (read > 0 && isRecording && !isSttPausedForTts) {
                         val dualFrame = dualBusSplitter.split(audioBuffer, read)
                         val analysisPcm = dualFrame.analysisPcm16kHz
-                        val isSpeech16k = vadFrameTracker.isSpeechFrame(analysisPcm, analysisPcm.size)
-                        vadFrameTracker.markSpeechFrame(analysisPcm.size, isSpeech16k)
-
+                        vadFrameTracker.markSpeechFrame(analysisPcm.size, vadFrameTracker.isSpeechFrame(analysisPcm, analysisPcm.size))
                         liveSttPluginSession?.feedAudio(analysisPcm, analysisPcm.size)
                         voskLiveTranscriber?.feedAudio(analysisPcm, analysisPcm.size)
                         bufferManager.appendPcmData(dualFrame.archivalPcm, dualFrame.archivalPcm.size)
@@ -290,10 +281,7 @@ class AudioRecordingService : Service() {
             } catch (e: Throwable) {
                 AppLogger.w("AUDIO", "Recording thread terminated cleanly: ${e.message}")
             }
-        }.apply {
-            name = "Madhumangal-AudioRecord"
-            start()
-        }
+        }.apply { name = "Madhumangal-AudioRecord"; start() }
     }
 
     fun stopRecording() {
@@ -358,14 +346,24 @@ class AudioRecordingService : Service() {
     fun pauseSttForTts() {
         isSttPausedForTts = true
         AudioRecordingState.isSpeechDetected.value = false
-        mainHandler.post { AudioLivePipelineHelper.releaseSilently { liveSpeechRecognizer?.stopListening() } }
+        mainHandler.post {
+            AudioLivePipelineHelper.releaseSilently { liveSpeechRecognizer?.stopListening() }
+            if (activeMicDecision.useExternalSpeechRecognizer) {
+                AudioLivePipelineHelper.releaseSilently { liveSttPluginSession?.close() }
+                liveSttPluginSession = null
+            }
+        }
     }
 
     fun resumeSttAfterTts() {
         isSttPausedForTts = false
-        if (isRecording && activeMicDecision.useExternalSpeechRecognizer) {
-            mainHandler.post { if (isRecording && !isSttPausedForTts) liveSpeechRecognizer?.startListening() }
-        }
+        LiveSessionFinalizer.resumeExternalSttAfterTts(
+            appContext = applicationContext, prefs = latestPrefs, micDecision = activeMicDecision,
+            serviceScope = serviceScope, mainHandler = mainHandler, isStillActive = { isRecording && !isSttPausedForTts },
+            liveSpeechRecognizer = liveSpeechRecognizer, liveSttPluginSession = liveSttPluginSession,
+            onPartial = { if (!isSttPausedForTts) speechAccumulator.onPartial(it) }, onFinal = { handleFinalUtterance(it) },
+            onPluginSession = { liveSttPluginSession = it }, onVoskReady = { voskLiveTranscriber = it }, onGoogleReady = { liveSpeechRecognizer = it }
+        )
     }
 
     override fun onDestroy() { if (instance === this) instance = null; stopRecording(); serviceScope.cancel(); super.onDestroy() }
@@ -391,7 +389,6 @@ class AudioRecordingService : Service() {
             } finally { cancelRemnantNotification(context) }
         }
 
-        fun cancelRemnantNotification(context: Context) =
-            AudioServiceNotificationHelper.cancelRemnantNotification(context, NOTIFICATION_ID)
+        fun cancelRemnantNotification(context: Context) = AudioServiceNotificationHelper.cancelRemnantNotification(context, NOTIFICATION_ID)
     }
 }

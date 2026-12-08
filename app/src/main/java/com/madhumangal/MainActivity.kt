@@ -65,6 +65,10 @@ class MainActivity : ComponentActivity() {
     ) { permissions ->
         val recordAudioGranted = permissions[Manifest.permission.RECORD_AUDIO] ?: false
         if (recordAudioGranted) {
+            val vm = (applicationContext as MadhumangalApplication).voiceAssistantManager
+            if (vm.isBotListeningAllowed) {
+                vm.setBotListeningSessionActive(true)
+            }
             viewModel.startRecordingService(this)
         }
     }
@@ -171,13 +175,14 @@ class MainActivity : ComponentActivity() {
         val isAssist = intent.action == Intent.ACTION_ASSIST ||
             intent.getBooleanExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_LAUNCH, false)
         if (isAssist) {
+            val voiceManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                voiceManager.setBotListeningSessionActive(true)
                 viewModel.startRecordingService(this)
             }
             val assistText = intent.getStringExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_TEXT)
             if (!assistText.isNullOrBlank()) {
-                (applicationContext as MadhumangalApplication).voiceAssistantManager
-                    .handleQueryText("Screen context:\n$assistText")
+                voiceManager.handleQueryText("Screen context:\n$assistText")
             }
             return
         }
@@ -185,6 +190,7 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra(FloatingAssistBubbleService.EXTRA_BUBBLE_ACTION)) {
             FloatingAssistBubbleService.ACTION_LISTEN -> {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    (applicationContext as MadhumangalApplication).voiceAssistantManager.setBotListeningSessionActive(true)
                     viewModel.startRecordingService(this)
                 }
             }

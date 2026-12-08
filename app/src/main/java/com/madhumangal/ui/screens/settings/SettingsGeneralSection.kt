@@ -133,14 +133,16 @@ fun SettingsGeneralSection(
                 onCheckedChange = { viewModel.updateInverseRecordingsSort(it) }
             )
 
-            val isCalendarVisible = userPreferences.hasDeveloperAccess ||
-                (userPreferences.settingsMode == SettingsMode.ADVANCED && userPreferences.devAdvancedVisibleSettings.contains("sec_calendar_config"))
+            val isCalendarVisible = userPreferences.isAdvancedOrDev ||
+                userPreferences.isPowerUserFeatureVisible("sec_calendar_config")
             if (isCalendarVisible) {
                 CalendarTargetCard(viewModel, userPreferences, isHindi)
             }
 
             HomeScreenSelectorCard(viewModel, userPreferences, isHindi, botName)
-            AppTabReorderingCard(userPreferences = userPreferences, viewModel = viewModel, isHindi = isHindi)
+            if (isAdvanced) {
+                AppTabReorderingCard(userPreferences = userPreferences, viewModel = viewModel, isHindi = isHindi)
+            }
 
             SettingsOptionCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

@@ -102,16 +102,13 @@ fun SettingsThemeAndAppearanceSection(
                 }
             }
 
-            val visibleThemes = remember(userPreferences.settingsMode, userPreferences.devAdvancedVisibleSettings, userPreferences.activeTheme) {
-                when (userPreferences.settingsMode) {
-                    SettingsMode.SMART -> AppThemes.ALL_THEMES.filter {
-                        it.id in listOf("GRADIENT_BLACK", "MATERIAL_YOU", "MIDNIGHT_BLUE", "LIGHT") || it.id == userPreferences.activeTheme
-                    }
-                    SettingsMode.ADVANCED -> AppThemes.ALL_THEMES.filter {
-                        it.id == userPreferences.activeTheme || userPreferences.devAdvancedVisibleSettings.contains("theme_${it.id}")
-                    }
-                    SettingsMode.DEVELOPER -> AppThemes.ALL_THEMES
-                }
+            val visibleThemes = remember(
+                userPreferences.settingsMode,
+                userPreferences.devAdvancedVisibleSettings,
+                userPreferences.devSettingTierOverrides,
+                userPreferences.activeTheme
+            ) {
+                AppThemes.ALL_THEMES.filter { userPreferences.isThemeVisible(it.id) }
             }
 
             visibleThemes.forEach { themeOption ->
@@ -129,11 +126,14 @@ fun SettingsThemeAndAppearanceSection(
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                 if (userPreferences.hasDeveloperAccess) {
-                                    DevModeVisibilityCheckbox(
+                                    DevModeTierSelector(
                                         settingKey = "theme_${themeOption.id}",
+                                        currentTier = userPreferences.getEffectiveTier("theme_${themeOption.id}", "ADVANCED"),
                                         isCurrentlyActive = isSelected,
-                                        isAdvancedVisible = userPreferences.devAdvancedVisibleSettings.contains("theme_${themeOption.id}"),
-                                        onToggle = { viewModel.toggleDevAdvancedVisibleSetting("theme_${themeOption.id}", it) }
+                                        onTierSelected = { tier ->
+                                            viewModel.updateDevSettingTierOverride("theme_${themeOption.id}", tier)
+                                            viewModel.toggleDevAdvancedVisibleSetting("theme_${themeOption.id}", tier != "DEVELOPER")
+                                        }
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

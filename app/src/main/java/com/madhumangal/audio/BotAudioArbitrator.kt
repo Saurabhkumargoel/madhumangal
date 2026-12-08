@@ -3,7 +3,6 @@ package com.madhumangal.audio
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.Locale
 
 /**
  * Centralized state machine preventing TTS-to-STT self-echo loops.
@@ -13,7 +12,7 @@ import java.util.Locale
  * - [beginTtsUtterance] pauses mic/STT BEFORE `TextToSpeech.speak` starts and
  *   transitions to [BotAudioState.TTS_SPEAKING].
  * - [endTtsUtterance] transitions to [BotAudioState.POST_TTS_COOLDOWN] for
- *   [POST_TTS_COOLDOWN_MS] (750 ms) after `onDone` / `onError`.
+ *   [POST_TTS_COOLDOWN_MS] (1200 ms) after `onDone` / `onError`.
  * - [completeCooldownIfElapsed] returns to [BotAudioState.LISTENING] (if
  *   listening was active) or [BotAudioState.IDLE].
  */
@@ -34,9 +33,6 @@ class BotAudioArbitrator(
 
     @Volatile private var wasListeningBeforeTts: Boolean = false
     @Volatile private var cooldownUntilMs: Long = 0L
-    @Volatile private var lastSpokenNormalized: String = ""
-    @Volatile private var lastSpokenTokens: Set<String> = emptySet()
-    @Volatile private var lastSpokenTimestampMs: Long = 0L
 
     val isSttLockedOut: Boolean
         get() = synchronized(lock) {
@@ -53,6 +49,7 @@ class BotAudioArbitrator(
             wasListeningBeforeTts = true
             return false
         }
+        cooldownUntilMs = 0L
         wasListeningBeforeTts = true
         _state.value = BotAudioState.LISTENING
         true
@@ -66,20 +63,20 @@ class BotAudioArbitrator(
         }
     }
 
+    fun resetSession(listeningActive: Boolean = false) = synchronized(lock) {
+        cooldownUntilMs = 0L
+        wasListeningBeforeTts = listeningActive
+        _state.value = if (listeningActive) BotAudioState.LISTENING else BotAudioState.IDLE
+    }
+
     /**
      * Transitions to [BotAudioState.TTS_SPEAKING] and invokes [onBeforeSpeakPauseStt]
      * synchronously BEFORE `TextToSpeech.speak` is called.
      */
-    fun beginTtsUtterance(spokenText: String, onBeforeSpeakPauseStt: () -> Unit) {
-        val norm = normalizeForEcho(spokenText)
+    fun beginTtsUtterance(@Suppress("UNUSED_PARAMETER") spokenText: String, onBeforeSpeakPauseStt: () -> Unit) {
         synchronized(lock) {
             if (_state.value == BotAudioState.LISTENING) {
                 wasListeningBeforeTts = true
-            }
-            if (norm.isNotEmpty()) {
-                lastSpokenNormalized = norm
-                lastSpokenTokens = tokenize(norm)
-                lastSpokenTimestampMs = clockMs()
             }
             cooldownUntilMs = 0L
             _state.value = BotAudioState.TTS_SPEAKING
@@ -94,9 +91,19 @@ class BotAudioArbitrator(
     fun endTtsUtterance(): Long = synchronized(lock) {
         val now = clockMs()
         cooldownUntilMs = now + POST_TTS_COOLDOWN_MS
-        lastSpokenTimestampMs = now
         _state.value = BotAudioState.POST_TTS_COOLDOWN
         cooldownUntilMs
+    }
+
+    /**
+     * Immediately recovers from [BotAudioState.TTS_SPEAKING] when playback did not
+     * start (e.g., TTS engine not initialized or returned an immediate error).
+     */
+    fun completeTtsWithoutPlayback(): Boolean = synchronized(lock) {
+        cooldownUntilMs = 0L
+        val shouldResume = wasListeningBeforeTts
+        _state.value = if (shouldResume) BotAudioState.LISTENING else BotAudioState.IDLE
+        shouldResume
     }
 
     /**
@@ -114,48 +121,22 @@ class BotAudioArbitrator(
     }
 
     /**
-     * Defense-in-depth rejection filter for STT transcripts:
-     * 1. Rejects any transcript while [isSttLockedOut] is true.
-     * 2. Rejects normalized text matching the recently spoken TTS utterance
-     *    within [ECHO_TEXT_MEMORY_WINDOW_MS].
+     * Rejects transcripts ONLY while TTS is actively speaking or inside the
+     * post-TTS acoustic cooldown window; never rejects normal user speech in
+     * [BotAudioState.IDLE] or [BotAudioState.LISTENING].
      */
     fun shouldRejectTranscript(candidateText: String): Boolean = synchronized(lock) {
-        if (isSttLockedOut) return true
-        val normCandidate = normalizeForEcho(candidateText)
-        if (normCandidate.isEmpty() || lastSpokenNormalized.isEmpty()) return false
-
-        val elapsed = clockMs() - lastSpokenTimestampMs
-        if (elapsed > ECHO_TEXT_MEMORY_WINDOW_MS) return false
-
-        if (normCandidate == lastSpokenNormalized) return true
-        if (normCandidate.length >= 4 && lastSpokenNormalized.contains(normCandidate)) return true
-        if (lastSpokenNormalized.length >= 4 && normCandidate.contains(lastSpokenNormalized)) return true
-
-        val candidateTokens = tokenize(normCandidate)
-        if (candidateTokens.size >= 2 && lastSpokenTokens.isNotEmpty()) {
-            val overlapCount = candidateTokens.count { it in lastSpokenTokens }
-            if (overlapCount * 10 >= candidateTokens.size * 7) return true
+        if (candidateText.isBlank()) return false
+        when (_state.value) {
+            BotAudioState.IDLE, BotAudioState.LISTENING -> false
+            BotAudioState.TTS_SPEAKING -> true
+            BotAudioState.POST_TTS_COOLDOWN -> clockMs() < cooldownUntilMs
         }
-        false
     }
 
-    fun clearEchoMemory() = synchronized(lock) {
-        lastSpokenNormalized = ""
-        lastSpokenTokens = emptySet()
-        lastSpokenTimestampMs = 0L
-    }
+    fun clearEchoMemory() = Unit
 
     companion object {
-        const val POST_TTS_COOLDOWN_MS = 750L
-        const val ECHO_TEXT_MEMORY_WINDOW_MS = 4000L
-
-        internal fun normalizeForEcho(text: String): String =
-            text.lowercase(Locale.ROOT)
-                .replace(Regex("[^\\p{L}\\p{Nd}\\s]"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-
-        private fun tokenize(normalized: String): Set<String> =
-            normalized.split(' ').filter { it.length >= 2 }.toSet()
+        const val POST_TTS_COOLDOWN_MS = 1200L
     }
 }
