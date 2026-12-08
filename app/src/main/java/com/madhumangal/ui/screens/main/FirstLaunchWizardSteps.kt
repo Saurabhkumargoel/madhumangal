@@ -17,12 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -46,25 +42,25 @@ internal val WizardTextSecondary = Color(0xFF94A3B8)
 internal fun WizardSetupHeader(isHindi: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(12.dp),
             color = WizardAccent.copy(alpha = 0.15f),
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(42.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = WizardAccent, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = WizardAccent, modifier = Modifier.size(22.dp))
             }
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column {
             Text(
                 text = if (isHindi) "मधुमंगल सेटअप" else "Madhumangal Setup",
-                fontSize = 16.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = WizardTextPrimary
             )
             Text(
-                text = if (isHindi) "भाषा, बॉट की आवाज़ और स्पीच इंजन" else "App Language, Bot Voice & Speech Engine",
-                fontSize = 11.sp,
+                text = if (isHindi) "भाषा, स्पीच इंजन और अनुमतियाँ" else "Languages, Speech Engine & Permissions",
+                fontSize = 12.sp,
                 color = WizardTextSecondary
             )
         }
@@ -72,14 +68,11 @@ internal fun WizardSetupHeader(isHindi: Boolean) {
 }
 
 @Composable
-internal fun WizardCleanSetupContent(
+internal fun WizardLanguageAndSpeechSection(
     state: FirstLaunchWizardState,
-    isMicGranted: Boolean,
     onSelectAppLanguage: (String) -> Unit,
     onSelectBotLanguage: (String) -> Unit,
-    onUpdateName: (String) -> Unit,
-    onRequestMic: () -> Unit,
-    onFinish: () -> Unit
+    onUpdateName: (String) -> Unit
 ) {
     val isHindi = state.appLanguage == "hi"
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -147,38 +140,6 @@ internal fun WizardCleanSetupContent(
             ),
             modifier = Modifier.fillMaxWidth()
         )
-
-        if (!isMicGranted) {
-            OutlinedButton(
-                onClick = onRequestMic,
-                border = BorderStroke(1.dp, WizardAccent),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-            ) {
-                Icon(Icons.Default.Mic, contentDescription = null, tint = WizardAccent, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isHindi) "माइक्रोफ़ोन अनुमति दें (वैकल्पिक)" else "Grant Microphone Permission (Optional)",
-                    fontSize = 11.sp,
-                    color = WizardAccent,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        Button(
-            onClick = onFinish,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = WizardAccent),
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp)
-        ) {
-            Text(
-                text = if (isHindi) "सेटअप पूरा करें" else "Start Madhumangal",
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF07090E),
-                fontSize = 13.sp
-            )
-        }
     }
 }
 

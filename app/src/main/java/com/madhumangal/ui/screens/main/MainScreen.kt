@@ -27,6 +27,7 @@ import com.madhumangal.ui.components.AbortSessionDialog
 import com.madhumangal.ui.components.AiAskBottomSheet
 import com.madhumangal.ui.components.CommunityEngagementSheet
 import com.madhumangal.ui.components.SpeakerNamingSheet
+import com.madhumangal.ui.permissions.PermissionsQuickSettingsSheet
 import com.madhumangal.util.CommunityEngagementManager
 import com.madhumangal.util.EngagementPromptType
 import com.madhumangal.ui.releasenotes.ReleaseEntry
@@ -42,6 +43,7 @@ internal enum class MainBackAction {
     DISMISS_PENDING_LAN_SHEET,
     DISMISS_SPEAKER_SHEET,
     DISMISS_PLUGIN_SHEET,
+    DISMISS_PERMISSIONS_SHEET,
     DISMISS_AI_ASK_SHEET,
     DISMISS_WHATS_NEW,
     DISMISS_ABORT_DIALOG,
@@ -60,12 +62,14 @@ internal fun resolveMainBackAction(
     showAbortDialog: Boolean,
     searchQuery: String,
     selectedTab: MainTab,
-    defaultHomeTab: MainTab
+    defaultHomeTab: MainTab,
+    showPermissionsQuickSheet: Boolean = false
 ): MainBackAction = when {
     hasActiveSelection -> MainBackAction.CLEAR_SELECTION
     showPendingLanJobsSheet -> MainBackAction.DISMISS_PENDING_LAN_SHEET
     showSpeakerNamingSheet -> MainBackAction.DISMISS_SPEAKER_SHEET
     showPluginManagerSheet -> MainBackAction.DISMISS_PLUGIN_SHEET
+    showPermissionsQuickSheet -> MainBackAction.DISMISS_PERMISSIONS_SHEET
     showAiAskSheet -> MainBackAction.DISMISS_AI_ASK_SHEET
     showWhatsNewDialog -> MainBackAction.DISMISS_WHATS_NEW
     showAbortDialog -> MainBackAction.DISMISS_ABORT_DIALOG
@@ -89,6 +93,8 @@ fun MainScreen(
     onRequestPermission: () -> Unit = {},
     pluginManagerTrigger: Int = 0,
     pendingJobsTrigger: Int = 0,
+    permissionsTrigger: Int = 0,
+    onRefreshPermissions: () -> Unit = {},
     hasActiveSelection: Boolean = false,
     onClearSelection: () -> Unit = {}
 ) {
@@ -117,6 +123,7 @@ fun MainScreen(
     var showAbortDialog by remember { mutableStateOf(false) }
     var abortSegments by remember { mutableStateOf<List<AudioSegment>>(emptyList()) }
     var showPluginManagerSheet by remember { mutableStateOf(false) }
+    var showPermissionsQuickSheet by remember { mutableStateOf(false) }
     var showSpeakerNamingSheet by remember { mutableStateOf(false) }
     var showPendingLanJobsSheet by remember { mutableStateOf(false) }
 
@@ -161,6 +168,7 @@ fun MainScreen(
             viewModel.refreshPendingLanJobs()
         }
     }
+    LaunchedEffect(permissionsTrigger) { if (permissionsTrigger > 0) showPermissionsQuickSheet = true }
     LaunchedEffect(visibleTabs, userPreferences.settingsMode) {
         if (userPreferences.settingsMode == SettingsMode.SMART) {
             if (selectedTab != MainTab.HOME && selectedTab != MainTab.SETTINGS) selectedTab = MainTab.HOME
@@ -182,13 +190,15 @@ fun MainScreen(
                 showAbortDialog = showAbortDialog,
                 searchQuery = searchQuery,
                 selectedTab = selectedTab,
-                defaultHomeTab = defaultHomeTab
+                defaultHomeTab = defaultHomeTab,
+                showPermissionsQuickSheet = showPermissionsQuickSheet
             )
         ) {
             MainBackAction.CLEAR_SELECTION -> onClearSelection()
             MainBackAction.DISMISS_PENDING_LAN_SHEET -> showPendingLanJobsSheet = false
             MainBackAction.DISMISS_SPEAKER_SHEET -> showSpeakerNamingSheet = false
             MainBackAction.DISMISS_PLUGIN_SHEET -> showPluginManagerSheet = false
+            MainBackAction.DISMISS_PERMISSIONS_SHEET -> showPermissionsQuickSheet = false
             MainBackAction.DISMISS_AI_ASK_SHEET -> showAiAskSheet = false
             MainBackAction.DISMISS_WHATS_NEW -> showWhatsNewDialog = false
             MainBackAction.DISMISS_ABORT_DIALOG -> showAbortDialog = false
@@ -340,19 +350,20 @@ fun MainScreen(
                 onDismiss = { showPluginManagerSheet = false }
             )
         }
-        if (showSpeakerNamingSheet) {
-            SpeakerNamingSheet(
-                speakers = speakerProfiles,
-                onRenameSpeaker = viewModel::renameSpeaker,
-                onMergeSpeaker = viewModel::mergeSpeakers,
-                onDismiss = { showSpeakerNamingSheet = false }
-            )
-        }
-        if (showPendingLanJobsSheet) {
-            PendingLanJobsSheet(
-                jobs = pendingLanJobs, isFlushing = isFlushingLanJobs,
-                onFlushNow = { viewModel.flushPendingLanJobs { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } },
-                onDismiss = { showPendingLanJobsSheet = false }
+        if (showSpeakerNamingSheet) SpeakerNamingSheet(
+            speakers = speakerProfiles, onRenameSpeaker = viewModel::renameSpeaker,
+            onMergeSpeaker = viewModel::mergeSpeakers, onDismiss = { showSpeakerNamingSheet = false }
+        )
+        if (showPendingLanJobsSheet) PendingLanJobsSheet(
+            jobs = pendingLanJobs, isFlushing = isFlushingLanJobs,
+            onFlushNow = { viewModel.flushPendingLanJobs { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() } },
+            onDismiss = { showPendingLanJobsSheet = false }
+        )
+        if (showPermissionsQuickSheet) {
+            PermissionsQuickSettingsSheet(
+                isHindi = isHindi,
+                onStateRefreshed = { onRefreshPermissions() },
+                onDismiss = { onRefreshPermissions(); showPermissionsQuickSheet = false }
             )
         }
         val engagementManager = remember(context) { CommunityEngagementManager(context) }
@@ -374,22 +385,6 @@ fun MainScreen(
                     if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) engagementManager.dismissFeedbackPermanently()
                     else engagementManager.dismissSupportPermanently()
                     activeEngagementPrompt = EngagementPromptType.NONE
-                }
-            )
-        }
-        if (!userPreferences.hasCompletedOnboarding) {
-            FirstLaunchWizardDialog(
-                initialIsHindi = isHindi,
-                onComplete = { completion ->
-                    viewModel.updateAppLanguage(completion.appLanguage)
-                    viewModel.updateAiLanguage(completion.aiLanguage)
-                    viewModel.updateLanguage(completion.speechLanguage)
-                    viewModel.updateCustomBotName(completion.assistantName)
-                    viewModel.updateSettingsMode(completion.settingsMode)
-                    viewModel.updateOperatingMode(completion.operatingMode)
-                    viewModel.updateSttModel(completion.selectedSttModel)
-                    viewModel.updateLastSeenVersionCode(AppConstants.VERSION_CODE)
-                    viewModel.completeOnboarding()
                 }
             )
         }

@@ -14,9 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,8 +49,10 @@ fun ModeAndPersonalizationStrip(
     onTogglePersonalized: (Boolean) -> Unit,
     onProcessBatchNow: () -> Unit,
     pendingJobsCount: Int = 0,
+    ungrantedPermissionsCount: Int = 0,
     onOpenPlugins: (() -> Unit)? = null,
     onOpenPendingJobs: (() -> Unit)? = null,
+    onOpenPermissions: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeAccent = Color(0xFF10B981)
@@ -158,6 +164,51 @@ fun ModeAndPersonalizationStrip(
                             fontWeight = FontWeight.SemiBold,
                             color = activeAccent
                         )
+                    }
+                }
+                if (onOpenPermissions != null) {
+                    val hasMissing = ungrantedPermissionsCount > 0
+                    val badgeColor = Color(0xFFF59E0B)
+                    OutlinedButton(
+                        onClick = onOpenPermissions,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasMissing) badgeColor else Color(0xFF222F3E)
+                        ),
+                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = if (isHindi) "अनुमतियाँ" else "Permissions",
+                                tint = if (hasMissing) badgeColor else activeAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (isHindi) "अनुमतियाँ" else "Perms",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (hasMissing) badgeColor else TextPrimary
+                            )
+                            if (hasMissing) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = badgeColor
+                                ) {
+                                    Text(
+                                        text = "$ungrantedPermissionsCount",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF07090E),
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (onOpenPlugins != null) {

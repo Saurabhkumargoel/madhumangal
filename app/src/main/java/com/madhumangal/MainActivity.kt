@@ -18,17 +18,24 @@ import com.madhumangal.assist.ScreenScanIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.madhumangal.ui.components.ModeAndPersonalizationStrip
+import com.madhumangal.ui.permissions.PermissionQuickStateEvaluator
+import com.madhumangal.ui.screens.FirstLaunchSetupScreen
 import com.madhumangal.ui.screens.MainScreen
 import com.madhumangal.ui.theme.MadhumangalTheme
 import com.madhumangal.ui.viewmodel.MainViewModel
+import com.madhumangal.util.AppConstants
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -80,35 +87,70 @@ class MainActivity : ComponentActivity() {
                 val pendingLanJobCount by viewModel.pendingLanJobCount.collectAsState()
                 var pluginManagerTrigger by remember { mutableIntStateOf(0) }
                 var pendingJobsTrigger by remember { mutableIntStateOf(0) }
+                var permissionsTrigger by remember { mutableIntStateOf(0) }
+                var permissionTick by remember { mutableIntStateOf(0) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val obs = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) permissionTick++
+                    }
+                    lifecycleOwner.lifecycle.addObserver(obs)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+                }
+                val permissionQuickState = remember(permissionTick) {
+                    PermissionQuickStateEvaluator.evaluate(this@MainActivity)
+                }
                 val isHindi = userPreferences.appLanguage.startsWith("hi")
 
-                Column(modifier = Modifier.fillMaxSize()) {
-                    ModeAndPersonalizationStrip(
-                        operatingMode = userPreferences.operatingMode,
-                        isPersonalizedEnabled = userPreferences.isPersonalizedModeEnabled,
-                        isHindi = isHindi,
-                        onSelectMode = { viewModel.updateOperatingMode(it) },
-                        onTogglePersonalized = { viewModel.updatePersonalizedModeEnabled(it) },
-                        onProcessBatchNow = { viewModel.triggerRecordBatchProcessNow() },
-                        pendingJobsCount = pendingLanJobCount,
-                        onOpenPlugins = { pluginManagerTrigger++ },
-                        onOpenPendingJobs = { pendingJobsTrigger++ }
+                if (!userPreferences.hasCompletedOnboarding) {
+                    FirstLaunchSetupScreen(
+                        initialIsHindi = isHindi,
+                        onComplete = { completion ->
+                            viewModel.updateAppLanguage(completion.appLanguage)
+                            viewModel.updateAiLanguage(completion.aiLanguage)
+                            viewModel.updateLanguage(completion.speechLanguage)
+                            viewModel.updateCustomBotName(completion.assistantName)
+                            viewModel.updateSettingsMode(completion.settingsMode)
+                            viewModel.updateOperatingMode(completion.operatingMode)
+                            viewModel.updateSttModel(completion.selectedSttModel)
+                            viewModel.updateLastSeenVersionCode(AppConstants.VERSION_CODE)
+                            viewModel.completeOnboarding()
+                            permissionTick++
+                        }
                     )
-                    Box(modifier = Modifier.weight(1f)) {
-                        MainScreen(
-                            viewModel = viewModel,
-                            isServiceRunning = isServiceRunning,
-                            currentAmplitude = currentAmplitude,
-                            currentDb = currentDb,
-                            elapsedSeconds = elapsedSeconds,
-                            liveTranscript = liveTranscript,
-                            createdSegmentsCount = createdSegmentsCount,
-                            isSpeechDetected = isSpeechDetected,
-                            statusMessage = statusMessage,
-                            onRequestPermission = { checkAndRequestPermissions() },
-                            pluginManagerTrigger = pluginManagerTrigger,
-                            pendingJobsTrigger = pendingJobsTrigger
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        ModeAndPersonalizationStrip(
+                            operatingMode = userPreferences.operatingMode,
+                            isPersonalizedEnabled = userPreferences.isPersonalizedModeEnabled,
+                            isHindi = isHindi,
+                            onSelectMode = { viewModel.updateOperatingMode(it) },
+                            onTogglePersonalized = { viewModel.updatePersonalizedModeEnabled(it) },
+                            onProcessBatchNow = { viewModel.triggerRecordBatchProcessNow() },
+                            pendingJobsCount = pendingLanJobCount,
+                            ungrantedPermissionsCount = permissionQuickState.ungrantedCount,
+                            onOpenPlugins = { pluginManagerTrigger++ },
+                            onOpenPendingJobs = { pendingJobsTrigger++ },
+                            onOpenPermissions = { permissionsTrigger++ }
                         )
+                        Box(modifier = Modifier.weight(1f)) {
+                            MainScreen(
+                                viewModel = viewModel,
+                                isServiceRunning = isServiceRunning,
+                                currentAmplitude = currentAmplitude,
+                                currentDb = currentDb,
+                                elapsedSeconds = elapsedSeconds,
+                                liveTranscript = liveTranscript,
+                                createdSegmentsCount = createdSegmentsCount,
+                                isSpeechDetected = isSpeechDetected,
+                                statusMessage = statusMessage,
+                                onRequestPermission = { checkAndRequestPermissions() },
+                                pluginManagerTrigger = pluginManagerTrigger,
+                                pendingJobsTrigger = pendingJobsTrigger,
+                                permissionsTrigger = permissionsTrigger,
+                                onRefreshPermissions = { permissionTick++ }
+                            )
+                        }
                     }
                 }
             }
