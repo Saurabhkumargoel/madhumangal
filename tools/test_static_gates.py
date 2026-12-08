@@ -69,6 +69,30 @@ class StaticGatesTests(unittest.TestCase):
         failures = csg.run_static_gates(repo_root)
         self.assertEqual([], failures, f"Repo static gate failures: {failures}")
 
+    def test_voice_interaction_gate_detects_missing_recognition_service(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            xml_dir = root / "app" / "src" / "main" / "res" / "xml"
+            xml_dir.mkdir(parents=True)
+            (xml_dir / "voice_interaction_service.xml").write_text(
+                '<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"\n'
+                '    android:sessionService=".BadSessionService"\n'
+                '    android:supportsAssist="false" />\n',
+                encoding="utf-8",
+            )
+            (root / "app" / "src" / "main" / "AndroidManifest.xml").write_text(
+                '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                '    <application>\n'
+                '        <service android:name=".assist.MadhumangalVoiceInteractionService" />\n'
+                '    </application>\n'
+                '</manifest>\n',
+                encoding="utf-8",
+            )
+            failures = csg.run_static_gates(root)
+            self.assertTrue(any("[10/10]" in f for f in failures))
+            self.assertTrue(any("recognitionService" in f for f in failures))
+            self.assertTrue(any("RecognitionService" in f for f in failures))
+
 
 if __name__ == "__main__":
     unittest.main()

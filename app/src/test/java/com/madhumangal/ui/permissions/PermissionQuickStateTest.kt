@@ -92,6 +92,15 @@ class PermissionQuickStateTest {
     }
 
     @Test(timeout = 15_000)
+    fun `isDefaultAssistantComponent matches dev applicationIdSuffix builds`() {
+        val devPkg = "com.madhumangal.dev"
+        val svc = "com.madhumangal.assist.MadhumangalVoiceInteractionService"
+
+        assertTrue(PermissionQuickStateEvaluator.isDefaultAssistantComponent("$devPkg/$svc", devPkg, svc))
+        assertFalse(PermissionQuickStateEvaluator.isDefaultAssistantComponent("com.madhumangal/$svc", devPkg, svc))
+    }
+
+    @Test(timeout = 15_000)
     fun `bilingual titles and descriptions resolve for English and Hindi`() {
         val state = PermissionQuickStateEvaluator.fromSnapshot(
             hasMicrophone = false,

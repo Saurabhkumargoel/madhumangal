@@ -40,7 +40,7 @@
         tools:targetApi="36">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.madhumangal.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.Madhumangal">
@@ -63,7 +63,7 @@
 
         <!-- Android Digital Assistant Entry Point -->
         <service
-            android:name=".assist.MadhumangalVoiceInteractionService"
+            android:name="com.madhumangal.assist.MadhumangalVoiceInteractionService"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_VOICE_INTERACTION">
@@ -76,9 +76,18 @@
         </service>
 
         <service
-            android:name=".assist.MadhumangalVoiceInteractionSessionService"
+            android:name="com.madhumangal.assist.MadhumangalVoiceInteractionSessionService"
             android:exported="false"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+            android:name="com.madhumangal.assist.MadhumangalRecognitionService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".assist.FloatingAssistBubbleService"

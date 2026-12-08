@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.madhumangal.BuildConfig
 import com.madhumangal.assist.MadhumangalAccessibilityService
 import com.madhumangal.assist.MadhumangalVoiceInteractionService
 
@@ -203,7 +204,7 @@ object PermissionQuickStateEvaluator {
             }.getOrDefault(false)
             if (roleHeld) return true
         }
-        val pkg = context.packageName
+        val pkg = BuildConfig.APPLICATION_ID.ifBlank { context.packageName }
         val assistantSetting = runCatching {
             Settings.Secure.getString(context.contentResolver, "assistant")
         }.getOrNull()

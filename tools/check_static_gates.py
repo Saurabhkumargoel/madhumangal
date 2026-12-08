@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 MAX_KOTLIN_LINES = 400
@@ -114,6 +115,92 @@ def run_static_gates(repo_root: Path) -> list[str]:
                 rel = hub_file.relative_to(repo_root).as_posix()
                 failures.append(f"[9/9] FAIL (orphaned Settings hub screen): {rel} is not wired in SettingsTab.kt")
 
+    failures.extend(_check_voice_interaction_gate(repo_root))
+
+    return failures
+
+
+def _check_voice_interaction_gate(repo_root: Path) -> list[str]:
+    android_ns = "{http://schemas.android.com/apk/res/android}"
+    manifest_path = repo_root / "app" / "src" / "main" / "AndroidManifest.xml"
+    voice_xml_path = repo_root / "app" / "src" / "main" / "res" / "xml" / "voice_interaction_service.xml"
+    if not manifest_path.is_file() and not voice_xml_path.is_file():
+        return []
+
+    failures: list[str] = []
+    if voice_xml_path.is_file():
+        try:
+            root = ET.fromstring(voice_xml_path.read_text(encoding="utf-8"))
+        except ET.ParseError as exc:
+            failures.append(f"[10/10] FAIL (invalid voice_interaction_service.xml): {exc}")
+            root = None
+        if root is not None:
+            for attr in ("sessionService", "recognitionService"):
+                val = root.attrib.get(f"{android_ns}{attr}", "")
+                if not val.startswith("com.madhumangal."):
+                    failures.append(
+                        f"[10/10] FAIL (voice_interaction_service.xml missing full FQN android:{attr}): '{val}'"
+                    )
+            if root.attrib.get(f"{android_ns}supportsAssist") != "true":
+                failures.append("[10/10] FAIL (voice_interaction_service.xml must set android:supportsAssist='true')")
+
+    if manifest_path.is_file():
+        try:
+            manifest = ET.fromstring(manifest_path.read_text(encoding="utf-8"))
+        except ET.ParseError as exc:
+            failures.append(f"[10/10] FAIL (invalid AndroidManifest.xml): {exc}")
+            return failures
+
+        services = manifest.findall("./application/service")
+        has_voice_interaction = False
+        has_recognition = False
+        has_session_perm = False
+        for svc in services:
+            name = svc.attrib.get(f"{android_ns}name", "")
+            perm = svc.attrib.get(f"{android_ns}permission", "")
+            exported = svc.attrib.get(f"{android_ns}exported", "")
+            actions = {
+                a.attrib.get(f"{android_ns}name", "")
+                for a in svc.findall("./intent-filter/action")
+            }
+            metas = {
+                m.attrib.get(f"{android_ns}name", ""): m.attrib.get(f"{android_ns}resource", "")
+                for m in svc.findall("./meta-data")
+            }
+            if (
+                name.startswith("com.madhumangal.")
+                and perm == "android.permission.BIND_VOICE_INTERACTION"
+                and exported == "true"
+                and "android.service.voice.VoiceInteractionService" in actions
+                and metas.get("android.voice_interaction") == "@xml/voice_interaction_service"
+            ):
+                has_voice_interaction = True
+            if (
+                name.startswith("com.madhumangal.")
+                and exported == "true"
+                and "android.speech.RecognitionService" in actions
+            ):
+                has_recognition = True
+            if (
+                name.startswith("com.madhumangal.")
+                and "VoiceInteractionSessionService" in name
+                and perm == "android.permission.BIND_VOICE_INTERACTION"
+            ):
+                has_session_perm = True
+
+        if not has_voice_interaction:
+            failures.append(
+                "[10/10] FAIL (AndroidManifest.xml missing full-FQN VoiceInteractionService with BIND_VOICE_INTERACTION)"
+            )
+        if not has_recognition:
+            failures.append(
+                "[10/10] FAIL (AndroidManifest.xml missing full-FQN exported RecognitionService)"
+            )
+        if not has_session_perm:
+            failures.append(
+                "[10/10] FAIL (AndroidManifest.xml missing full-FQN VoiceInteractionSessionService with BIND_VOICE_INTERACTION)"
+            )
+
     return failures
 
 
@@ -132,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             print(item, file=sys.stderr)
         print(f"STATIC GATES FAILED ({len(failures)} violation(s))", file=sys.stderr)
         return 1
-    print("ALL 9/9 STATIC GATES PASSED")
+    print("ALL 10/10 STATIC GATES PASSED")
     return 0
 
 
