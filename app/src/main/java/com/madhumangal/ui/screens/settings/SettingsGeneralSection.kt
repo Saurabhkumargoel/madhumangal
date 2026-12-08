@@ -133,7 +133,7 @@ fun SettingsGeneralSection(
                 onCheckedChange = { viewModel.updateInverseRecordingsSort(it) }
             )
 
-            val isCalendarVisible = userPreferences.isDeveloperMode ||
+            val isCalendarVisible = userPreferences.hasDeveloperAccess ||
                 (userPreferences.settingsMode == SettingsMode.ADVANCED && userPreferences.devAdvancedVisibleSettings.contains("sec_calendar_config"))
             if (isCalendarVisible) {
                 CalendarTargetCard(viewModel, userPreferences, isHindi)

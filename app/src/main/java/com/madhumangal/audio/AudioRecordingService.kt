@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioRecord
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -48,7 +49,9 @@ class AudioRecordingService : Service() {
     private val lifecycleLock = Any()
 
     private var audioRecord: AudioRecord? = null
+    private var acousticEchoCanceler: AcousticEchoCanceler? = null
     @Volatile private var isRecording = false
+    @Volatile private var isSttPausedForTts = false
     private var recordingThread: Thread? = null
     private var timerJob: Job? = null
     private var startPipelineJob: Job? = null
@@ -221,6 +224,7 @@ class AudioRecordingService : Service() {
                             return@synchronized
                         }
                         audioRecord = recordPair.first
+                        acousticEchoCanceler = AudioLivePipelineHelper.attachAcousticEchoCanceler(recordPair.first.audioSessionId)
                         hardwareSampleRate = recordPair.second
                         dualBusSplitter = DualBusAudioSplitter(hardwareSampleRate, targetSampleRate)
                         bufferManager.sampleRate = targetSampleRate
@@ -234,6 +238,11 @@ class AudioRecordingService : Service() {
     }
 
     private fun handleFinalUtterance(text: String) {
+        val arbitrator = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.audioArbitrator
+        if (arbitrator?.shouldRejectTranscript(text) == true) {
+            AppLogger.d("STT", "Rejected post-TTS echo transcript")
+            return
+        }
         val (utteranceStartMs, utteranceEndMs) = vadFrameTracker.resolveUtteranceWindow()
         subtitleSequence++
         AppStorageManager.appendLiveSessionSrt(
@@ -266,7 +275,7 @@ class AudioRecordingService : Service() {
                     val record = audioRecord ?: break
                     val read = try { record.read(audioBuffer, 0, audioBuffer.size) } catch (_: Throwable) { -1 }
 
-                    if (read > 0 && isRecording) {
+                    if (read > 0 && isRecording && !isSttPausedForTts) {
                         val dualFrame = dualBusSplitter.split(audioBuffer, read)
                         val analysisPcm = dualFrame.analysisPcm16kHz
                         val isSpeech16k = vadFrameTracker.isSpeechFrame(analysisPcm, analysisPcm.size)
@@ -313,8 +322,11 @@ class AudioRecordingService : Service() {
         }
         liveSttPluginSession = null; voskLiveTranscriber = null
 
+        AudioLivePipelineHelper.releaseSilently { acousticEchoCanceler?.release() }
+        acousticEchoCanceler = null
         AudioLivePipelineHelper.releaseSilently { audioRecord?.stop(); audioRecord?.release() }
         audioRecord = null
+        isSttPausedForTts = false
 
         val liveText = LiveTranscriptBus.finishSession(clearTranscript = false)
         val cycleText = speechAccumulator.consumeCycleSpeech()
@@ -343,10 +355,20 @@ class AudioRecordingService : Service() {
         }
     }
 
-    override fun onDestroy() {
-        if (instance === this) instance = null
-        stopRecording(); serviceScope.cancel(); super.onDestroy()
+    fun pauseSttForTts() {
+        isSttPausedForTts = true
+        AudioRecordingState.isSpeechDetected.value = false
+        mainHandler.post { AudioLivePipelineHelper.releaseSilently { liveSpeechRecognizer?.stopListening() } }
     }
+
+    fun resumeSttAfterTts() {
+        isSttPausedForTts = false
+        if (isRecording && activeMicDecision.useExternalSpeechRecognizer) {
+            mainHandler.post { if (isRecording && !isSttPausedForTts) liveSpeechRecognizer?.startListening() }
+        }
+    }
+
+    override fun onDestroy() { if (instance === this) instance = null; stopRecording(); serviceScope.cancel(); super.onDestroy() }
 
     companion object {
         const val NOTIFICATION_ID = 1001
@@ -359,18 +381,14 @@ class AudioRecordingService : Service() {
         fun stop(context: Context) {
             try {
                 val activeService = instance
-                if (activeService != null) {
-                    activeService.stopRecording()
-                } else {
+                if (activeService != null) activeService.stopRecording() else {
                     cancelRemnantNotification(context)
                     AudioRecordingState.reset()
                     context.stopService(Intent(context, AudioRecordingService::class.java).apply { action = ACTION_STOP })
                 }
             } catch (e: Exception) {
                 AppLogger.w("AUDIO", "Error stopping service via companion stop(): ${e.message}")
-            } finally {
-                cancelRemnantNotification(context)
-            }
+            } finally { cancelRemnantNotification(context) }
         }
 
         fun cancelRemnantNotification(context: Context) =

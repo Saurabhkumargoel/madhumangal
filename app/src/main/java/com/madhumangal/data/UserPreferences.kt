@@ -92,9 +92,11 @@ data class UserPreferences(
     val ideaGitPrivacy: String = IDEA_GIT_LOCAL_ONLY,
     val pairedPcId: String = "",
     val pairedPcName: String = "",
-    val whitelistedPcIds: Set<String> = emptySet()
+    val whitelistedPcIds: Set<String> = emptySet(),
+    val allowBackgroundBotListening: Boolean = false
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
+    val hasDeveloperAccess: Boolean get() = isDeveloperMode || com.madhumangal.util.AppConstants.IS_DEV_FLAVOR
     val isAdvancedOrDev: Boolean get() = settingsMode == SettingsMode.ADVANCED || settingsMode == SettingsMode.DEVELOPER
 
     fun getEffectiveTier(settingKey: String, defaultTier: String = "DEVELOPER"): String {

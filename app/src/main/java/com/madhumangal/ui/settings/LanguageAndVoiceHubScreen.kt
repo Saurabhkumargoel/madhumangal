@@ -44,7 +44,6 @@ fun LanguageAndVoiceHubScreen(
     val context = LocalContext.current
     var aiHinglishEnabled by remember { mutableStateOf(userPreferences.appLanguage == "hi") }
     var selectedTtsVoice by remember { mutableStateOf("hi-IN-default") }
-    var wakeWordEnabled by remember { mutableStateOf(true) }
 
     SettingsHubSubScreenScaffold(
         title = if (isHindi) "भाषा और आवाज़" else "Language & Voice",
@@ -115,12 +114,12 @@ fun LanguageAndVoiceHubScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("madhu Wake-Word & Foreground Service", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-                    Text("Always-on low-power wake listener", fontSize = 11.sp, color = TextMuted)
+                    Text("Background & Cross-Tab Bot Listening", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                    Text("Off by default: keep Bot mic active when switching tabs or backgrounding app", fontSize = 11.sp, color = TextMuted)
                 }
                 Switch(
-                    checked = wakeWordEnabled,
-                    onCheckedChange = { wakeWordEnabled = it }
+                    checked = userPreferences.allowBackgroundBotListening,
+                    onCheckedChange = { viewModel.updateAllowBackgroundBotListening(it) }
                 )
             }
         }

@@ -61,7 +61,7 @@ fun AdvancedSupportAboutHubScreen(
     var vadThreshold by remember { mutableFloatStateOf(0.55f) }
     var cosineThreshold by remember { mutableFloatStateOf(0.68f) }
     var systemPromptOverride by remember { mutableStateOf("") }
-    var showDevTools by remember { mutableStateOf(false) }
+    var showDevTools by remember(userPreferences.isDeveloperMode) { mutableStateOf(userPreferences.isDeveloperMode) }
 
     SettingsHubSubScreenScaffold(
         title = if (isHindi) "एडवांस्ड, सहायता और परिचय" else "Advanced, Support & About",
@@ -94,7 +94,7 @@ fun AdvancedSupportAboutHubScreen(
             Text("License: FOSS (GNU GPLv3 / Apache-2.0)", fontSize = 11.sp, color = TextMuted)
         }
 
-        if (AppConstants.IS_DEV_FLAVOR) {
+        if (userPreferences.hasDeveloperAccess) {
             SettingsOptionCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -102,7 +102,7 @@ fun AdvancedSupportAboutHubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Developer Tools (Dev Flavor Only)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ActiveRed)
+                        Text("Developer Tools (Dev Mode / Dev Flavor)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ActiveRed)
                         Text("Raw logcat/packet inspector, mock injectors, pre-alpha flags, DB/Shizuku probes", fontSize = 11.sp, color = TextMuted)
                     }
                     Switch(checked = showDevTools, onCheckedChange = { showDevTools = it })

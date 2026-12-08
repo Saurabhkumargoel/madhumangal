@@ -225,7 +225,7 @@ private fun SttModelCard(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                if (com.madhumangal.util.AppConstants.IS_DEV_FLAVOR && userPreferences.isDeveloperMode) {
+                if (userPreferences.hasDeveloperAccess) {
                     DevModeVisibilityCheckbox(
                         settingKey = "stt_${model.id}",
                         isCurrentlyActive = isSelected,

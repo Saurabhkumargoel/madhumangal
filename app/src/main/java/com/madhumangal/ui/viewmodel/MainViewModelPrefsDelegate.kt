@@ -158,6 +158,7 @@ internal class MainViewModelPrefsDelegate(
         launchPref { prefsRepo.updateHomeCardLayout(scale, unit, offsetX, offsetY) }
     fun updateMediaViewMode(mode: String) = launchPref { prefsRepo.updateMediaViewMode(mode) }
     fun updateOperatingMode(modeName: String) = launchPref { prefsRepo.updateOperatingMode(modeName) }
+    fun updateAllowBackgroundBotListening(allow: Boolean) = launchPref { prefsRepo.updateAllowBackgroundBotListening(allow) }
     fun updatePersonalizedModeEnabled(enabled: Boolean) = launchPref { prefsRepo.updatePersonalizedModeEnabled(enabled) }
     fun updateIdeaCaptureMode(mode: String) = launchPref { prefsRepo.updateIdeaCaptureMode(mode) }
     fun updateIdeaStartingEngine(engine: String) = launchPref { prefsRepo.updateIdeaStartingEngine(engine) }

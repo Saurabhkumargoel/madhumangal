@@ -208,7 +208,7 @@ fun SettingsAiAndLanSection(
                     }
                 ) {
                     Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        if (com.madhumangal.util.AppConstants.IS_DEV_FLAVOR && userPreferences.isDeveloperMode) {
+                        if (userPreferences.hasDeveloperAccess) {
                             DevModeVisibilityCheckbox(
                                 settingKey = "ai_${model.id}",
                                 isCurrentlyActive = isSelected,

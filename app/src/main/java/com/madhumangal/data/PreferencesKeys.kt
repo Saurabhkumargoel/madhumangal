@@ -110,6 +110,7 @@ internal object PreferencesKeys {
     val PAIRED_PC_ID = stringPreferencesKey("paired_pc_id")
     val PAIRED_PC_NAME = stringPreferencesKey("paired_pc_name")
     val WHITELISTED_PC_IDS = stringSetPreferencesKey("whitelisted_pc_ids")
+    val ALLOW_BACKGROUND_BOT_LISTENING = booleanPreferencesKey("allow_background_bot_listening")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -232,7 +233,8 @@ internal fun mapPreferencesToUserPreferences(
             ?.takeIf { it.isNotBlank() } ?: UserPreferences.IDEA_GIT_LOCAL_ONLY,
         pairedPcId = preferences[PreferencesKeys.PAIRED_PC_ID] ?: "",
         pairedPcName = preferences[PreferencesKeys.PAIRED_PC_NAME] ?: "",
-        whitelistedPcIds = preferences[PreferencesKeys.WHITELISTED_PC_IDS] ?: emptySet()
+        whitelistedPcIds = preferences[PreferencesKeys.WHITELISTED_PC_IDS] ?: emptySet(),
+        allowBackgroundBotListening = preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] ?: false
     )
 }
 
@@ -341,4 +343,5 @@ internal fun writeUserPreferencesToMutablePrefs(
     preferences[PreferencesKeys.LAN_ENDPOINT_URL] = p.lanEndpointUrl
     preferences[PreferencesKeys.LAN_MODEL_NAME] = p.lanModelName.ifBlank { "qwen2.5:7b" }
     preferences[PreferencesKeys.LLM_ROUTE_ORDER] = p.llmRouteOrder.ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" }
+    preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] = p.allowBackgroundBotListening
 }

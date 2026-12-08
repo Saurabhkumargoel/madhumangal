@@ -302,6 +302,9 @@ class PreferencesRepository(
     suspend fun updatePersonalizedModeEnabled(enabled: Boolean) =
         setKey(PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED, enabled)
 
+    suspend fun updateAllowBackgroundBotListening(allow: Boolean) =
+        setKey(PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING, allow)
+
     suspend fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
         val cleanId = pluginId.trim()
         if (cleanId.isEmpty()) return

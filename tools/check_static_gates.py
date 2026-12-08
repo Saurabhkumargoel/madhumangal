@@ -20,6 +20,7 @@ RE_FALLBACK_MIGRATION = re.compile(r"fallbackToDestructiveMigration")
 RE_RETIRED_GEMINI = re.compile(r"gemini-1\.5-flash")
 RE_LEGACY_BRAND = re.compile(r"GoodEcho|com\.echo")
 RE_HARDCODED_MADHU = re.compile(r"(^|[^a-zA-Z])madhu([^a-zA-Z]|$)|मधु", re.IGNORECASE)
+RE_DEPRECATED_QUADRATIC_TO = re.compile(r"\bquadraticTo\s*\(")
 
 
 def count_lines_exact(path: Path) -> int:
@@ -99,7 +100,19 @@ def run_static_gates(repo_root: Path) -> list[str]:
     if interrupter_main.is_dir():
         interrupter_kt = [p for p in sorted(interrupter_main.rglob("*.kt")) if "build" not in p.parts]
         for hit in _find_matches(interrupter_kt, repo_root, lambda l: bool(RE_HARDCODED_MADHU.search(l))):
-            failures.append(f"[7/7] FAIL (hardcoded wake literal): {hit}")
+            failures.append(f"[7/9] FAIL (hardcoded wake literal): {hit}")
+
+    for hit in _find_matches(all_kt, repo_root, lambda l: bool(RE_DEPRECATED_QUADRATIC_TO.search(l))):
+        failures.append(f"[8/9] FAIL (deprecated Compose Path.quadraticTo): {hit}")
+
+    settings_dir = repo_root / "app" / "src" / "main" / "java" / "com" / "madhumangal" / "ui" / "settings"
+    settings_tab_file = settings_dir / "SettingsTab.kt"
+    if settings_dir.is_dir() and settings_tab_file.is_file():
+        settings_tab_text = settings_tab_file.read_text(encoding="utf-8", errors="replace")
+        for hub_file in sorted(settings_dir.glob("*HubScreen.kt")):
+            if hub_file.stem not in settings_tab_text:
+                rel = hub_file.relative_to(repo_root).as_posix()
+                failures.append(f"[9/9] FAIL (orphaned Settings hub screen): {rel} is not wired in SettingsTab.kt")
 
     return failures
 
@@ -119,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             print(item, file=sys.stderr)
         print(f"STATIC GATES FAILED ({len(failures)} violation(s))", file=sys.stderr)
         return 1
-    print("ALL 7/7 STATIC GATES PASSED")
+    print("ALL 9/9 STATIC GATES PASSED")
     return 0
 
 

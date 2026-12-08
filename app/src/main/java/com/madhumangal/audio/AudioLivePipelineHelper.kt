@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Handler
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.core.audio.AudioRecordingState
@@ -48,6 +49,7 @@ internal object AudioLivePipelineHelper {
     @SuppressLint("MissingPermission")
     fun createAudioRecord(preferredRate: Int): Pair<AudioRecord, Int>? {
         val sources = listOf(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.MIC,
             MediaRecorder.AudioSource.DEFAULT
@@ -79,6 +81,17 @@ internal object AudioLivePipelineHelper {
             }
         }
         return null
+    }
+
+    fun attachAcousticEchoCanceler(audioSessionId: Int): AcousticEchoCanceler? {
+        if (!AcousticEchoCanceler.isAvailable()) return null
+        return runCatching {
+            AcousticEchoCanceler.create(audioSessionId)?.apply {
+                enabled = true
+            }
+        }.onFailure { e ->
+            AppLogger.w("AUDIO", "Unable to attach AcousticEchoCanceler: ${e.message}")
+        }.getOrNull()
     }
 
     fun resolvePluginRegistry(context: Context): PluginRegistry? {
@@ -148,6 +161,17 @@ internal object AudioLivePipelineHelper {
         return null
     }
 
+    fun attachAcousticEchoCanceler(audioSessionId: Int): AcousticEchoCanceler? {
+        if (!AcousticEchoCanceler.isAvailable()) return null
+        return runCatching {
+            AcousticEchoCanceler.create(audioSessionId)?.apply {
+                enabled = true
+            }
+        }.onFailure { e ->
+            AppLogger.w("AUDIO", "Unable to attach AcousticEchoCanceler: ${e.message}")
+        }.getOrNull()
+    }
+
     fun resolveVoskModelDir(context: Context): File? {
         val modelsRoot = AppStorageManager.getModelsDirectory(context)
         VoskModelLocator.resolvePreferredModelDir(modelsRoot.absolutePath)?.let { return it }
@@ -163,6 +187,17 @@ internal object AudioLivePipelineHelper {
             }
         }
         return null
+    }
+
+    fun attachAcousticEchoCanceler(audioSessionId: Int): AcousticEchoCanceler? {
+        if (!AcousticEchoCanceler.isAvailable()) return null
+        return runCatching {
+            AcousticEchoCanceler.create(audioSessionId)?.apply {
+                enabled = true
+            }
+        }.onFailure { e ->
+            AppLogger.w("AUDIO", "Unable to attach AcousticEchoCanceler: ${e.message}")
+        }.getOrNull()
     }
 
     fun updateLevelMeters(audioBuffer: ByteArray, length: Int) {

@@ -211,6 +211,19 @@ fun MainScreen(
         if (isServiceRunning) viewModel.stopRecordingService(context)
         else { onRequestPermission(); viewModel.startRecordingService(context) }
     }
+    val toggleBotRecording: () -> Unit = {
+        val vm = (context.applicationContext as? com.madhumangal.MadhumangalApplication)?.voiceAssistantManager
+        if (isServiceRunning) { vm?.setBotListeningSessionActive(false); viewModel.stopRecordingService(context) }
+        else { vm?.setBotListeningSessionActive(true); onRequestPermission(); viewModel.startRecordingService(context) }
+    }
+    val effectiveTab = if (selectedTab == MainTab.HOME) resolveHomeContentTab(userPreferences.homeTab) else selectedTab
+    BotMicLifecycleBinder(
+        context = context,
+        isBotTabActive = effectiveTab == MainTab.DUMB_ASSISTANT,
+        allowBackgroundBotListening = userPreferences.allowBackgroundBotListening,
+        isServiceRunning = isServiceRunning,
+        onStopBotService = { viewModel.stopRecordingService(context) }
+    )
 
     Scaffold(
         containerColor = DarkBackground,
@@ -241,7 +254,6 @@ fun MainScreen(
         }
     ) { paddingValues ->
         val contentMod = Modifier.padding(paddingValues)
-        val effectiveTab = if (selectedTab == MainTab.HOME) resolveHomeContentTab(userPreferences.homeTab) else selectedTab
         when (effectiveTab) {
             MainTab.RECORDER -> RecorderTab(
                 viewModel = viewModel, isServiceRunning = isServiceRunning, currentAmplitude = currentAmplitude,
@@ -291,7 +303,7 @@ fun MainScreen(
                 viewModel = viewModel, isRecording = isServiceRunning, currentAmplitude = currentAmplitude,
                 currentDb = currentDb, elapsedSeconds = elapsedSeconds, liveTranscript = liveTranscript,
                 liveSttError = liveSttError, liveTranscriptState = liveTranscriptState, isSpeechDetected = isSpeechDetected,
-                userPreferences = userPreferences, onToggleRecording = toggleRecording, modifier = contentMod
+                userPreferences = userPreferences, onToggleRecording = toggleBotRecording, modifier = contentMod
             )
         }
 
@@ -344,32 +356,21 @@ fun MainScreen(
         val engagementManager = remember(context) { CommunityEngagementManager(context) }
         var activeEngagementPrompt by remember { mutableStateOf(EngagementPromptType.NONE) }
         LaunchedEffect(userPreferences.hasCompletedOnboarding, isServiceRunning) {
-            if (userPreferences.hasCompletedOnboarding && !isServiceRunning) {
-                activeEngagementPrompt = engagementManager.evaluatePrompt(
-                    isOnboardingActive = false,
-                    isVoiceOrRecordingActive = false
-                )
-            } else {
-                activeEngagementPrompt = EngagementPromptType.NONE
-            }
+            activeEngagementPrompt = if (userPreferences.hasCompletedOnboarding && !isServiceRunning) {
+                engagementManager.evaluatePrompt(isOnboardingActive = false, isVoiceOrRecordingActive = false)
+            } else EngagementPromptType.NONE
         }
         if (activeEngagementPrompt != EngagementPromptType.NONE) {
             CommunityEngagementSheet(
                 promptType = activeEngagementPrompt,
                 onDismissMaybeLater = {
-                    if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) {
-                        engagementManager.deferFeedbackMaybeLater()
-                    } else {
-                        engagementManager.dismissSupportPermanently()
-                    }
+                    if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) engagementManager.deferFeedbackMaybeLater()
+                    else engagementManager.dismissSupportPermanently()
                     activeEngagementPrompt = EngagementPromptType.NONE
                 },
                 onDismissPermanently = {
-                    if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) {
-                        engagementManager.dismissFeedbackPermanently()
-                    } else {
-                        engagementManager.dismissSupportPermanently()
-                    }
+                    if (activeEngagementPrompt == EngagementPromptType.FEEDBACK) engagementManager.dismissFeedbackPermanently()
+                    else engagementManager.dismissSupportPermanently()
                     activeEngagementPrompt = EngagementPromptType.NONE
                 }
             )
