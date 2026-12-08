@@ -37,30 +37,25 @@ class VoiceAssistantTriggerCycleTest {
     }
 
     @Test(timeout = 15_000)
-    fun `full cycle - speech triggers Madhu, TTS echo rejected, cooldown ends, next speech triggers cleanly`() {
+    fun `full cycle - speech triggers Madhu without floating button, TTS echo rejected, cooldown ends, next speech triggers`() {
         var nowMs = 10_000L
         val manager = VoiceAssistantManager(context, PreferencesRepository(context), clockMs = { nowMs })
-        manager.setPreferencesForTest(UserPreferences(customBotName = "Madhu", appLanguage = "en"))
+        manager.setPreferencesForTest(UserPreferences(customBotName = "Madhu", appLanguage = "en", aiLanguage = "en"))
 
-        // Pending Bot session starts BEFORE AudioRecordingState.isRunning flips true
-        manager.setBotListeningSessionActive(true)
-        manager.updateListeningGate(
-            ctx = BotListeningContext(isBotTabActive = true, isAppForegroundResumed = true, allowBackgroundBotListening = false),
-            isServiceRunning = false,
-            onStopBotSession = {}
-        )
-        assertTrue(manager.isBotListeningAllowed)
-        assertTrue(manager.isBotListeningSessionActive.value)
-        assertEquals(BotAudioState.LISTENING, manager.audioArbitrator.state.value)
-
-        // Service flips active
+        // Always-active listening allows triggering even when service starts without floating button
         AudioRecordingState.isRunning.value = true
         manager.onRecordingSessionStarted()
+        assertTrue(manager.isBotListeningAllowed)
         assertEquals(BotAudioState.LISTENING, manager.audioArbitrator.state.value)
         assertFalse(manager.audioArbitrator.isSttLockedOut)
 
-        // 1. User speech triggers Madhu
+        // Normal non-wake speech continues transcribing cleanly without triggering Assistant Mode
+        assertFalse(manager.processTranscriptIfAllowed("Today was a good day at work", isRecording = true))
+        assertFalse(manager.isWaitingForFollowUpQuery.value)
+
+        // 1. User speech triggers Madhu directly
         assertTrue(manager.processTranscriptIfAllowed("Madhu, what is the time?", isRecording = true))
+        assertTrue(manager.isWaitingForFollowUpQuery.value)
         val firstReply = manager.lastAiResponse.value
         assertNotNull(firstReply)
         assertTrue(firstReply!!.contains("The current time is"))
@@ -91,12 +86,41 @@ class VoiceAssistantTriggerCycleTest {
     }
 
     @Test(timeout = 15_000)
-    fun `tab switch and background stop active bot session while leaving recorder-only session active`() {
+    fun `Hindi Devanagari wake word मधु triggers directly in default Hindi bot language across tabs and background`() {
+        var nowMs = 20_000L
+        val manager = VoiceAssistantManager(context, PreferencesRepository(context), clockMs = { nowMs })
+        val defaultPrefs = UserPreferences()
+        assertEquals("en", defaultPrefs.appLanguage)
+        assertEquals("hi", defaultPrefs.aiLanguage)
+        assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, defaultPrefs.selectedSttModel)
+        assertTrue(defaultPrefs.allowBackgroundBotListening)
+        manager.setPreferencesForTest(defaultPrefs)
+
+        AudioRecordingState.isRunning.value = true
+        manager.onRecordingSessionStarted()
+
+        var stopCount = 0
+        manager.updateListeningGate(
+            ctx = BotListeningContext(isBotTabActive = false, isAppForegroundResumed = false, allowBackgroundBotListening = true),
+            isServiceRunning = true,
+            onStopBotSession = { stopCount++ }
+        )
+        assertEquals(0, stopCount)
+        assertTrue(manager.isBotListeningAllowed)
+
+        assertTrue(manager.processTranscriptIfAllowed("मधु समय बताओ", isRecording = true))
+        assertTrue(manager.isWaitingForFollowUpQuery.value)
+        val reply = manager.lastAiResponse.value
+        assertNotNull(reply)
+        assertTrue("Expected Hindi bot reply for default Bot Language = hi", reply!!.contains("अभी"))
+    }
+
+    @Test(timeout = 15_000)
+    fun `tab switch and background stop active bot session ONLY when background listening is explicitly disabled`() {
         val manager = VoiceAssistantManager(context, PreferencesRepository(context))
-        manager.setPreferencesForTest(UserPreferences(customBotName = "Madhu"))
+        manager.setPreferencesForTest(UserPreferences(customBotName = "Madhu", allowBackgroundBotListening = false))
         AudioRecordingState.isRunning.value = true
 
-        // Active Bot session stops on tab switch
         manager.setBotListeningSessionActive(true)
         var stopCount = 0
         manager.updateListeningGate(
@@ -108,7 +132,6 @@ class VoiceAssistantTriggerCycleTest {
         assertFalse(manager.isBotListeningSessionActive.value)
         assertFalse(manager.isBotListeningAllowed)
 
-        // Active Bot session stops on backgrounding
         manager.setBotListeningSessionActive(true)
         manager.updateListeningGate(
             ctx = BotListeningContext(isBotTabActive = true, isAppForegroundResumed = false, allowBackgroundBotListening = false),

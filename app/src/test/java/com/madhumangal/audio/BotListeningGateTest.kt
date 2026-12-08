@@ -7,58 +7,61 @@ import org.junit.Test
 class BotListeningGateTest {
 
     @Test
-    fun `bot mic requires both active Bot tab and foreground resumed lifecycle by default`() {
+    fun `always-active multi-tab and background bot listening is enabled by default`() {
         assertTrue(
             BotListeningGate.shouldAllowBotMic(
-                BotListeningContext(isBotTabActive = true, isAppForegroundResumed = true, allowBackgroundBotListening = false)
+                BotListeningContext(isBotTabActive = true, isAppForegroundResumed = true)
             )
         )
-        assertFalse(
+        assertTrue(
             BotListeningGate.shouldAllowBotMic(
-                BotListeningContext(isBotTabActive = false, isAppForegroundResumed = true, allowBackgroundBotListening = false)
+                BotListeningContext(isBotTabActive = false, isAppForegroundResumed = true)
             )
         )
-        assertFalse(
+        assertTrue(
             BotListeningGate.shouldAllowBotMic(
-                BotListeningContext(isBotTabActive = true, isAppForegroundResumed = false, allowBackgroundBotListening = false)
+                BotListeningContext(isBotTabActive = true, isAppForegroundResumed = false)
             )
         )
-        assertFalse(
+        assertTrue(
             BotListeningGate.shouldAllowBotMic(
-                BotListeningContext(isBotTabActive = false, isAppForegroundResumed = false, allowBackgroundBotListening = false)
+                BotListeningContext(isBotTabActive = false, isAppForegroundResumed = false)
             )
         )
     }
 
     @Test
-    fun `tab switch or background stops active bot session without touching explicit recorder session`() {
-        val tabSwitchedCtx = BotListeningContext(
+    fun `tab switch or background never stops active session under default always-active policy`() {
+        val tabSwitchedCtx = BotListeningContext(isBotTabActive = false, isAppForegroundResumed = true)
+        val backgroundedCtx = BotListeningContext(isBotTabActive = false, isAppForegroundResumed = false)
+
+        assertFalse(BotListeningGate.shouldStopBotSession(tabSwitchedCtx, isBotSessionActive = true))
+        assertFalse(BotListeningGate.shouldStopBotSession(backgroundedCtx, isBotSessionActive = true))
+    }
+
+    @Test
+    fun `explicit opt-out restricts bot mic strictly to foreground Bot tab without touching recorder`() {
+        val tabSwitchedOptOut = BotListeningContext(
             isBotTabActive = false,
             isAppForegroundResumed = true,
             allowBackgroundBotListening = false
         )
-        val backgroundedCtx = BotListeningContext(
+        val backgroundedOptOut = BotListeningContext(
             isBotTabActive = true,
             isAppForegroundResumed = false,
             allowBackgroundBotListening = false
         )
-
-        assertTrue(BotListeningGate.shouldStopBotSession(tabSwitchedCtx, isBotSessionActive = true))
-        assertTrue(BotListeningGate.shouldStopBotSession(backgroundedCtx, isBotSessionActive = true))
-
-        // Separate explicit Recorder / Continuous Transcription service is never stopped by Bot gate
-        assertFalse(BotListeningGate.shouldStopBotSession(tabSwitchedCtx, isBotSessionActive = false))
-        assertFalse(BotListeningGate.shouldStopBotSession(backgroundedCtx, isBotSessionActive = false))
-    }
-
-    @Test
-    fun `explicit opt-in allows background bot listening`() {
-        val optedInBackground = BotListeningContext(
-            isBotTabActive = false,
-            isAppForegroundResumed = false,
-            allowBackgroundBotListening = true
+        val foregroundBotOptOut = BotListeningContext(
+            isBotTabActive = true,
+            isAppForegroundResumed = true,
+            allowBackgroundBotListening = false
         )
-        assertTrue(BotListeningGate.shouldAllowBotMic(optedInBackground))
-        assertFalse(BotListeningGate.shouldStopBotSession(optedInBackground, isBotSessionActive = true))
+
+        assertTrue(BotListeningGate.shouldAllowBotMic(foregroundBotOptOut))
+        assertFalse(BotListeningGate.shouldAllowBotMic(tabSwitchedOptOut))
+        assertFalse(BotListeningGate.shouldAllowBotMic(backgroundedOptOut))
+        assertTrue(BotListeningGate.shouldStopBotSession(tabSwitchedOptOut, isBotSessionActive = true))
+        assertTrue(BotListeningGate.shouldStopBotSession(backgroundedOptOut, isBotSessionActive = true))
+        assertFalse(BotListeningGate.shouldStopBotSession(tabSwitchedOptOut, isBotSessionActive = false))
     }
 }

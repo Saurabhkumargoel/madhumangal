@@ -10,96 +10,72 @@ import org.junit.Test
 class FirstLaunchWizardStateTest {
 
     @Test(timeout = 15_000)
-    fun `fresh install defaults to Smart Mode with 2-tab navigation and Madhumangal wake name`() {
+    fun `fresh install defaults to Smart Mode, English app, Hindi bot, Google STT, and always-active listening`() {
         val prefs = UserPreferences()
         assertEquals(SettingsMode.SMART, prefs.settingsMode)
         assertEquals(listOf(MainTab.HOME, MainTab.SETTINGS), resolveVisibleTabs(prefs))
+        assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, prefs.selectedSttModel)
+        assertEquals("en", prefs.appLanguage)
+        assertEquals("hi", prefs.aiLanguage)
+        assertEquals("Madhu", prefs.customBotName)
+        assertTrue(prefs.allowBackgroundBotListening)
+        assertFalse(prefs.muteRecognizerBeepsAfterFirstStart)
 
         val initial = FirstLaunchWizardReducer.initial(initialIsHindi = false)
-        assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, initial.step)
-        assertEquals("Madhumangal", initial.assistantName)
+        assertEquals(FirstLaunchStep.SETUP, initial.step)
+        assertEquals("en", initial.appLanguage)
+        assertEquals("hi", initial.botLanguage)
+        assertEquals("Madhu", initial.assistantName)
         assertEquals("REPLY", initial.operatingMode)
-        assertFalse(initial.useOfflineVosk)
-        assertFalse(initial.skippedOfflineDownload)
     }
 
     @Test(timeout = 15_000)
-    fun `wizard step transitions advance and rewind across all 4 steps`() {
-        val step1 = FirstLaunchWizardReducer.initial()
-        assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, step1.step)
-        assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, FirstLaunchWizardReducer.goBack(step1).step)
+    fun `clean setup has single step with zero Vosk download or telemetry steps`() {
+        assertEquals(1, FirstLaunchStep.entries.size)
+        assertEquals(FirstLaunchStep.SETUP, FirstLaunchStep.entries.single())
 
-        val step2 = FirstLaunchWizardReducer.goNext(step1)
-        assertEquals(FirstLaunchStep.OFFLINE_MODEL, step2.step)
-        assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, FirstLaunchWizardReducer.goBack(step2).step)
-
-        val step3 = FirstLaunchWizardReducer.goNext(step2)
-        assertEquals(FirstLaunchStep.READY_AND_MODE, step3.step)
-        assertEquals(FirstLaunchStep.OFFLINE_MODEL, FirstLaunchWizardReducer.goBack(step3).step)
-
-        val step4 = FirstLaunchWizardReducer.goNext(step3)
-        assertEquals(FirstLaunchStep.COMMUNITY_BHIKSHA, step4.step)
-        assertEquals(FirstLaunchStep.COMMUNITY_BHIKSHA, FirstLaunchWizardReducer.goNext(step4).step)
-        assertEquals(FirstLaunchStep.READY_AND_MODE, FirstLaunchWizardReducer.goBack(step4).step)
-    }
-
-    @Test(timeout = 15_000)
-    fun `skip download selects System STT and advances to Step 3 immediately`() {
-        var state = FirstLaunchWizardReducer.initial()
-        state = FirstLaunchWizardReducer.selectLanguage(state, "hinglish")
-        state = FirstLaunchWizardReducer.updateAssistantName(state, "   ")
-        state = FirstLaunchWizardReducer.goNext(state)
-        state = FirstLaunchWizardReducer.markOfflineModelRequested(state)
-
-        state = FirstLaunchWizardReducer.skipOfflineModelAndAdvance(state)
-        assertEquals(FirstLaunchStep.READY_AND_MODE, state.step)
-        assertTrue(state.skippedOfflineDownload)
-        assertFalse(state.useOfflineVosk)
-
-        val completion = FirstLaunchWizardReducer.buildCompletion(state, isOfflineModelReady = false)
+        val completion = FirstLaunchWizardReducer.buildCompletion(FirstLaunchWizardReducer.initial())
         assertEquals("en", completion.appLanguage)
-        assertEquals("hinglish", completion.aiLanguage)
+        assertEquals("hi", completion.aiLanguage)
         assertEquals("hi-IN", completion.speechLanguage)
-        assertEquals("Madhumangal", completion.assistantName)
+        assertEquals("Madhu", completion.assistantName)
         assertEquals(SettingsMode.SMART, completion.settingsMode)
+        assertEquals("REPLY", completion.operatingMode)
         assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, completion.selectedSttModel)
     }
 
     @Test(timeout = 15_000)
-    fun `offline Vosk path selects language-specific Vosk model and never Sherpa`() {
-        var enState = FirstLaunchWizardReducer.initial()
-        enState = FirstLaunchWizardReducer.selectLanguage(enState, "en")
-        enState = FirstLaunchWizardReducer.updateAssistantName(enState, "  Jarvis  ")
-        enState = FirstLaunchWizardReducer.goNext(enState)
-        enState = FirstLaunchWizardReducer.markOfflineModelRequested(enState)
-        enState = FirstLaunchWizardReducer.goNext(enState)
-        enState = FirstLaunchWizardReducer.selectOperatingMode(enState, "interrupt")
+    fun `changing App Language and Bot Language independently updates completion cleanly`() {
+        var state = FirstLaunchWizardReducer.initial()
+        state = FirstLaunchWizardReducer.selectAppLanguage(state, "hi")
+        state = FirstLaunchWizardReducer.selectBotLanguage(state, "en")
+        state = FirstLaunchWizardReducer.updateAssistantName(state, "  Jarvis  ")
+        state = FirstLaunchWizardReducer.selectOperatingMode(state, "interrupt")
 
-        val enCompletion = FirstLaunchWizardReducer.buildCompletion(enState, isOfflineModelReady = true)
-        assertEquals("en", enCompletion.appLanguage)
-        assertEquals("en-IN", enCompletion.speechLanguage)
-        assertEquals("Jarvis", enCompletion.assistantName)
-        assertEquals("INTERRUPT", enCompletion.operatingMode)
-        assertEquals(SettingsMode.SMART, enCompletion.settingsMode)
-        assertEquals(UserPreferences.STT_MODEL_VOSK_EN_IN, enCompletion.selectedSttModel)
-        assertFalse(enCompletion.selectedSttModel.contains("sherpa", ignoreCase = true))
-
-        var hiState = FirstLaunchWizardReducer.selectLanguage(FirstLaunchWizardReducer.initial(), "hi")
-        hiState = FirstLaunchWizardReducer.markOfflineModelRequested(hiState)
-        hiState = FirstLaunchWizardReducer.selectOperatingMode(hiState, "record")
-        val hiCompletion = FirstLaunchWizardReducer.buildCompletion(hiState, isOfflineModelReady = true)
-        assertEquals("hi", hiCompletion.appLanguage)
-        assertEquals("hi-IN", hiCompletion.speechLanguage)
-        assertEquals("RECORD", hiCompletion.operatingMode)
-        assertEquals(UserPreferences.STT_MODEL_VOSK_HINDI, hiCompletion.selectedSttModel)
+        val completion = FirstLaunchWizardReducer.buildCompletion(state)
+        assertEquals("hi", completion.appLanguage)
+        assertEquals("en", completion.aiLanguage)
+        assertEquals("en-IN", completion.speechLanguage)
+        assertEquals("Jarvis", completion.assistantName)
+        assertEquals("INTERRUPT", completion.operatingMode)
+        assertEquals(SettingsMode.SMART, completion.settingsMode)
+        assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, completion.selectedSttModel)
+        assertFalse(completion.selectedSttModel.contains("vosk", ignoreCase = true))
+        assertFalse(completion.selectedSttModel.contains("sherpa", ignoreCase = true))
     }
 
     @Test(timeout = 15_000)
-    fun `invalid operating mode safely falls back to REPLY`() {
-        val state = FirstLaunchWizardReducer.selectOperatingMode(
-            FirstLaunchWizardReducer.initial(),
-            "UNKNOWN_MODE"
-        )
-        assertEquals("REPLY", state.operatingMode)
+    fun `blank wake name and invalid operating mode fall back safely`() {
+        var state = FirstLaunchWizardReducer.initial()
+        state = FirstLaunchWizardReducer.updateAssistantName(state, "   ")
+        state = FirstLaunchWizardReducer.selectOperatingMode(state, "UNKNOWN_MODE")
+        state = FirstLaunchWizardReducer.selectAppLanguage(state, "xx")
+        state = FirstLaunchWizardReducer.selectBotLanguage(state, "zz")
+
+        val completion = FirstLaunchWizardReducer.buildCompletion(state)
+        assertEquals("Madhu", completion.assistantName)
+        assertEquals("REPLY", completion.operatingMode)
+        assertEquals("en", completion.appLanguage)
+        assertEquals("hi", completion.aiLanguage)
     }
 }

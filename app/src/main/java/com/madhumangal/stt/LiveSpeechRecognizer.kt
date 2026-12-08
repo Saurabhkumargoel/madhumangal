@@ -10,6 +10,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.madhumangal.audio.AudioRecordingState
 import com.madhumangal.core.audio.LiveTranscriptBus
+import com.madhumangal.core.audio.RecognizerBeepMuter
 import com.madhumangal.plugins.stt.android.AndroidSpeechSttPlugin
 import com.madhumangal.util.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,14 +21,22 @@ import java.util.Locale
 class LiveSpeechRecognizer(
     private val context: Context,
     initialLanguage: String = "hi-IN",
+    initialMuteBeepsAfterFirstStart: Boolean = false,
     private val onPartialResult: ((String) -> Unit)? = null,
     private val onFinalResult: (String) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val beepMuter = RecognizerBeepMuter.forMainHandler(context, mainHandler)
+    @Volatile private var muteBeepsAfterFirstStart = initialMuteBeepsAfterFirstStart
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private var languageCode: String = resolveLanguageTag(initialLanguage)
     private var hasFallenBackLanguage = false
+
+    fun setMuteBeepsAfterFirstStart(mute: Boolean) {
+        muteBeepsAfterFirstStart = mute
+        if (!mute) beepMuter.restoreNow()
+    }
 
     private val _liveTranscript = MutableStateFlow("")
     val liveTranscript: StateFlow<String> = _liveTranscript.asStateFlow()
@@ -76,29 +85,37 @@ class LiveSpeechRecognizer(
 
     fun stopListening() {
         isListening = false
+        beepMuter.restoreNow()
         mainHandler.post {
             try {
-                speechRecognizer?.stopListening()
-                speechRecognizer?.cancel()
-                speechRecognizer?.destroy()
+                beepMuter.runStopSignal(muteBeepsAfterFirstStart, restoreImmediatelyInFinally = true) {
+                    speechRecognizer?.stopListening()
+                    speechRecognizer?.cancel()
+                    speechRecognizer?.destroy()
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
                 speechRecognizer = null
                 _isRecognizing.value = false
                 AudioRecordingState.isSpeechDetected.value = false
+                beepMuter.restoreNow()
             }
         }
     }
 
     private fun restartListening() {
         try {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
+            beepMuter.runStopSignal(muteBeepsAfterFirstStart) {
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            }
         } catch (_: Exception) {}
         speechRecognizer = null
         if (isListening) {
             setupAndStartRecognizer()
+        } else {
+            beepMuter.restoreNow()
         }
     }
 
@@ -139,6 +156,7 @@ class LiveSpeechRecognizer(
 
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
+                        beepMuter.onRecognizerReady()
                         _isRecognizing.value = true
                         AppLogger.i("STT", "LiveSpeechRecognizer onReadyForSpeech (lang=$languageCode)")
                     }
@@ -165,6 +183,7 @@ class LiveSpeechRecognizer(
                     }
 
                     override fun onError(error: Int) {
+                        beepMuter.onRecognizerError()
                         _isRecognizing.value = false
                         AudioRecordingState.isSpeechDetected.value = false
 
@@ -235,7 +254,9 @@ class LiveSpeechRecognizer(
                                     if (isListening) {
                                         if (speechRecognizer != null) {
                                             try {
-                                                speechRecognizer?.startListening(createRecognizerIntent())
+                                                beepMuter.runStartSignal(muteBeepsAfterFirstStart) {
+                                                    speechRecognizer?.startListening(createRecognizerIntent())
+                                                }
                                             } catch (e: Exception) {
                                                 restartListening()
                                             }
@@ -250,7 +271,9 @@ class LiveSpeechRecognizer(
                                 mainHandler.postDelayed({
                                     if (isListening) {
                                         try {
-                                            speechRecognizer?.startListening(createRecognizerIntent())
+                                            beepMuter.runStartSignal(muteBeepsAfterFirstStart) {
+                                                speechRecognizer?.startListening(createRecognizerIntent())
+                                            }
                                         } catch (e: Exception) {
                                             restartListening()
                                         }
@@ -264,7 +287,9 @@ class LiveSpeechRecognizer(
                                     if (isListening) {
                                         try {
                                             speechRecognizer?.cancel()
-                                            speechRecognizer?.startListening(createRecognizerIntent())
+                                            beepMuter.runStartSignal(muteBeepsAfterFirstStart) {
+                                                speechRecognizer?.startListening(createRecognizerIntent())
+                                            }
                                         } catch (e: Exception) {
                                             restartListening()
                                         }
@@ -277,7 +302,9 @@ class LiveSpeechRecognizer(
                                     if (isListening) {
                                         if (speechRecognizer != null) {
                                             try {
-                                                speechRecognizer?.startListening(createRecognizerIntent())
+                                                beepMuter.runStartSignal(muteBeepsAfterFirstStart) {
+                                                    speechRecognizer?.startListening(createRecognizerIntent())
+                                                }
                                             } catch (e: Exception) {
                                                 restartListening()
                                             }
@@ -303,7 +330,9 @@ class LiveSpeechRecognizer(
                             mainHandler.postDelayed({
                                 if (isListening) {
                                     try {
-                                        speechRecognizer?.startListening(createRecognizerIntent())
+                                        beepMuter.runStartSignal(muteBeepsAfterFirstStart) {
+                                            speechRecognizer?.startListening(createRecognizerIntent())
+                                        }
                                     } catch (e: Exception) {
                                         restartListening()
                                     }
@@ -330,8 +359,11 @@ class LiveSpeechRecognizer(
                 speechRecognizer = recognizer
             }
 
-            speechRecognizer?.startListening(createRecognizerIntent())
+            beepMuter.runStartSignal(muteBeepsAfterFirstStart) {
+                speechRecognizer?.startListening(createRecognizerIntent())
+            }
         } catch (e: Exception) {
+            beepMuter.restoreNow()
             com.madhumangal.util.AppLogger.e("STT", "Exception in setupAndStartRecognizer: ${e.message}", e)
             restartListening()
         }

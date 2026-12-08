@@ -1,17 +1,18 @@
 package com.madhumangal.audio
 
 /**
- * Pure policy gate binding Bot microphone listening strictly to BOTH:
- * 1. Active Bot tab (`isBotTabActive == true`)
- * 2. Foreground resumed lifecycle (`isAppForegroundResumed == true`)
+ * Pure policy gate controlling Assistant listening across tabs and background lifecycle.
  *
- * Background/cross-tab Bot listening remains strictly off by default behind
- * the explicit `allowBackgroundBotListening` opt-in preference.
+ * Always-active multi-tab and background listening (`allowBackgroundBotListening == true`)
+ * is enabled by default so the foreground audio service remains active across tab switches
+ * and when the app moves to the background. Users can explicitly opt out in Settings
+ * (`allowBackgroundBotListening = false`) to restrict listening to the active Bot tab
+ * in the foreground.
  */
 data class BotListeningContext(
     val isBotTabActive: Boolean,
     val isAppForegroundResumed: Boolean,
-    val allowBackgroundBotListening: Boolean = false
+    val allowBackgroundBotListening: Boolean = true
 )
 
 object BotListeningGate {

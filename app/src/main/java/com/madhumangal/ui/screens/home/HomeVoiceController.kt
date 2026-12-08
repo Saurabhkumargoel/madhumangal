@@ -89,7 +89,7 @@ class HomeVoiceController internal constructor(
             BotActionType.SPEAK_TIME -> handleQueryText("what is the time")
             BotActionType.SPEAK_DATE -> handleQueryText("what is the date")
             BotActionType.SPEAK_BATTERY -> handleQueryText("what is the battery")
-            BotActionType.WAKE_BOT -> speakBot("Yes, I'm listening! What would you like to know?")
+            BotActionType.WAKE_BOT -> voiceManager.activateAssistantMode(speakPrompt = true)
             BotActionType.TOGGLE_RECORD -> onToggleRecording()
             BotActionType.ASK_AI_PROMPT -> {
                 if (action.promptText.isNotBlank()) {

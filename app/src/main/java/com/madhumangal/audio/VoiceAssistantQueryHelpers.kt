@@ -88,6 +88,30 @@ internal object VoiceAssistantQueryHelpers {
         }
     }
 
+    val DEFAULT_WAKE_ALIASES = setOf("madhu", "मधु", "madhumangal", "मधुमंगल")
+
+    fun isBotHindi(prefs: UserPreferences): Boolean =
+        prefs.aiLanguage.equals("hi", ignoreCase = true) ||
+            (prefs.aiLanguage.equals("auto", ignoreCase = true) && prefs.appLanguage.equals("hi", ignoreCase = true))
+
+    fun buildWakeAliases(prefs: UserPreferences, botName: String): Set<String> = buildSet {
+        addAll(DEFAULT_WAKE_ALIASES)
+        addAll(prefs.customWakeAliases)
+        add("$botName bot")
+        add("$botName बॉट")
+    }
+
+    fun buildListeningAck(prefs: UserPreferences): String =
+        if (isBotHindi(prefs)) "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
+        else "Yes, I'm listening! What would you like to know?"
+
+    fun cleanTtsText(text: String): String =
+        text.replace(Regex("[*•_#\\[\\]\\-]"), " ").trim()
+
+    fun splitTtsSentences(cleanText: String): List<String> =
+        cleanText.split(Regex("(?<=[.?!।\n])\\s+")).map { it.trim() }.filter { it.isNotBlank() }
+            .ifEmpty { listOf(cleanText) }
+
     /**
      * Resolves deterministic local/utility voice queries synchronously; returns null if AI delegation is needed.
      */
@@ -98,7 +122,7 @@ internal object VoiceAssistantQueryHelpers {
         delegate: VoiceAssistantManager.AssistantDelegate?
     ): LocalQueryOutcome? {
         val qLower = query.lowercase(Locale.ROOT).trim()
-        val isHindi = prefs.appLanguage == "hi"
+        val isHindi = isBotHindi(prefs)
         if (isDismissalQuery(query, qLower)) {
             val farewell = if (isHindi) "धन्यवाद! जब भी जरूरत हो, बुला लीजिएगा।" else "You're welcome! Just call me if you need anything."
             return LocalQueryOutcome(reply = farewell, closeFollowUpWindow = true)

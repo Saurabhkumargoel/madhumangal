@@ -1,42 +1,29 @@
 package com.madhumangal.ui.screens
 
+import com.madhumangal.data.UserPreferences
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FirstLaunchWizardReducerTest {
 
     @Test
-    fun `initial state defaults shareCommunityPatterns to false`() {
+    fun `initial state defaults to single clean SETUP step with English app and Hindi bot`() {
         val state = FirstLaunchWizardReducer.initial(initialIsHindi = false)
-        assertEquals(FirstLaunchStep.LANGUAGE_AND_NAME, state.step)
-        assertFalse(state.shareCommunityPatterns)
+        assertEquals(FirstLaunchStep.SETUP, state.step)
+        assertEquals("en", state.appLanguage)
+        assertEquals("hi", state.botLanguage)
     }
 
     @Test
-    fun `wizard advances through all four steps including bhiksha`() {
-        var state = FirstLaunchWizardReducer.initial()
-        state = FirstLaunchWizardReducer.goNext(state)
-        assertEquals(FirstLaunchStep.OFFLINE_MODEL, state.step)
-
-        state = FirstLaunchWizardReducer.goNext(state)
-        assertEquals(FirstLaunchStep.READY_AND_MODE, state.step)
-
-        state = FirstLaunchWizardReducer.goNext(state)
-        assertEquals(FirstLaunchStep.COMMUNITY_BHIKSHA, state.step)
-
-        state = FirstLaunchWizardReducer.goBack(state)
-        assertEquals(FirstLaunchStep.READY_AND_MODE, state.step)
-    }
-
-    @Test
-    fun `buildCompletion preserves bhiksha opt-in flag`() {
-        val state = FirstLaunchWizardReducer.setShareCommunityPatterns(
-            FirstLaunchWizardReducer.initial(),
-            enabled = true
+    fun `buildCompletion always selects Google SpeechRecognizer with zero Vosk or telemetry prompts`() {
+        val state = FirstLaunchWizardReducer.selectBotLanguage(
+            FirstLaunchWizardReducer.selectAppLanguage(FirstLaunchWizardReducer.initial(), "en"),
+            "hi"
         )
-        val completion = FirstLaunchWizardReducer.buildCompletion(state, isOfflineModelReady = false)
-        assertTrue(completion.shareCommunityPatterns)
+        val completion = FirstLaunchWizardReducer.buildCompletion(state)
+        assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, completion.selectedSttModel)
+        assertEquals("en", completion.appLanguage)
+        assertEquals("hi", completion.aiLanguage)
+        assertEquals("hi-IN", completion.speechLanguage)
     }
 }

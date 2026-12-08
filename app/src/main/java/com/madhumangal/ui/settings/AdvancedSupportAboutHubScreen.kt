@@ -38,6 +38,7 @@ import com.madhumangal.ui.screens.SettingsChipRow
 import com.madhumangal.ui.screens.SettingsOptionCard
 import com.madhumangal.ui.screens.SettingsStorageSection
 import com.madhumangal.ui.screens.SettingsSupportSection
+import com.madhumangal.ui.screens.SettingsSwitchRow
 import com.madhumangal.ui.screens.ZeroFirewallPairingDialog
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.PrimaryBlue
@@ -146,6 +147,13 @@ fun AdvancedSupportAboutHubScreen(
                         color = TextMuted
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSwitchRow(
+                            title = if (isHindi) "पहली शुरुआत के बाद Google STT बीप म्यूट करें" else "Mute Google STT Beeps After First Start",
+                            subtitle = if (isHindi) "पहली स्टार्ट के बाद SpeechRecognizer सिग्नल चुप रखें (सुरक्षित वॉल्यूम रीस्टोर)" else "Silence SpeechRecognizer start/stop chimes after initial start with guaranteed volume restore",
+                            checked = userPreferences.muteRecognizerBeepsAfterFirstStart,
+                            onCheckedChange = { viewModel.updateMuteRecognizerBeepsAfterFirstStart(it) },
+                            accentColor = ActiveRed
+                        )
                         DevActionButton("Pair with PC (Zero-Firewall QR / Code)") { showPairingDialog = true }
                         DevActionButton("Refresh Plugin Health (${pluginHealthEntries.size} plugins)") {
                             viewModel.refreshPluginHealth()

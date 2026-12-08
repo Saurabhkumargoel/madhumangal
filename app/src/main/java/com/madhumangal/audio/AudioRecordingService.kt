@@ -73,7 +73,7 @@ class AudioRecordingService : Service() {
     @Volatile private var customTranscriptionDir: String? = null
     @Volatile private var currentLogExtension: String = "txt"
     @Volatile private var latestPrefs: UserPreferences? = null
-    @Volatile private var activeMicDecision: LiveMicDecision = LiveMicArbiter.resolve(UserPreferences.STT_MODEL_VOSK_HINDI, true)
+    @Volatile private var activeMicDecision: LiveMicDecision = LiveMicArbiter.resolve(UserPreferences.STT_MODEL_GOOGLE_SPEECH, true)
     @Volatile private var liveCheckpointSegmentId: Long? = null
 
     private val prefsRepo by lazy {
@@ -132,7 +132,9 @@ class AudioRecordingService : Service() {
         }
         bufferManager.skipSilence = prefs.skipSilence
         currentLogExtension = prefs.logFileExtension
+        AudioRecordingState.muteRecognizerBeepsAfterFirstStart.value = prefs.muteRecognizerBeepsAfterFirstStart
         liveSpeechRecognizer?.setLanguage(prefs.selectedLanguage)
+        liveSpeechRecognizer?.setMuteBeepsAfterFirstStart(prefs.muteRecognizerBeepsAfterFirstStart)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -248,6 +250,7 @@ class AudioRecordingService : Service() {
             appContext = applicationContext, scope = serviceScope, segmentId = 0L,
             text = text, timestampMs = System.currentTimeMillis()
         )
+        (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.onFinalTranscript(text)
         if (!activeMicDecision.shouldCaptureAudioRecord) {
             val committed = LiveTranscriptBus.state.value.committedText.ifBlank { text }
             val ts = sessionTimestamp

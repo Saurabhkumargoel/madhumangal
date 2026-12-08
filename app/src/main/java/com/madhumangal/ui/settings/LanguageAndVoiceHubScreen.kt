@@ -82,7 +82,7 @@ fun LanguageAndVoiceHubScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Background & Cross-Tab Bot Listening", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-                    Text("Off by default: keep Bot mic active when switching tabs or backgrounding app", fontSize = 11.sp, color = TextMuted)
+                    Text("On by default: keep assistant mic active across all tabs and background", fontSize = 11.sp, color = TextMuted)
                 }
                 Switch(
                     checked = userPreferences.allowBackgroundBotListening,

@@ -111,6 +111,7 @@ internal object PreferencesKeys {
     val PAIRED_PC_NAME = stringPreferencesKey("paired_pc_name")
     val WHITELISTED_PC_IDS = stringSetPreferencesKey("whitelisted_pc_ids")
     val ALLOW_BACKGROUND_BOT_LISTENING = booleanPreferencesKey("allow_background_bot_listening")
+    val MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START = booleanPreferencesKey("mute_recognizer_beeps_after_first_start")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -145,7 +146,7 @@ internal fun mapPreferencesToUserPreferences(
         skipSilence = preferences[PreferencesKeys.SKIP_SILENCE] ?: true,
         autoDeleteAudio = preferences[PreferencesKeys.AUTO_DELETE_AUDIO] ?: false,
         selectedLanguage = preferences[PreferencesKeys.SELECTED_LANGUAGE] ?: "hi-IN",
-        selectedSttModel = preferences[PreferencesKeys.SELECTED_STT_MODEL] ?: UserPreferences.STT_MODEL_VOSK_HINDI,
+        selectedSttModel = preferences[PreferencesKeys.SELECTED_STT_MODEL] ?: UserPreferences.STT_MODEL_GOOGLE_SPEECH,
         selectedAiModel = preferences[PreferencesKeys.SELECTED_AI_MODEL] ?: UserPreferences.AI_MODEL_LOCAL_TINY,
         cloudApiKey = cloudApiKey,
         cloudModelName = resolvedCloudModel,
@@ -160,7 +161,7 @@ internal fun mapPreferencesToUserPreferences(
         appLanguage = preferences[PreferencesKeys.APP_LANGUAGE] ?: "en",
         isWebSearchEnabled = preferences[PreferencesKeys.IS_WEB_SEARCH_ENABLED] ?: true,
         customSystemPrompt = preferences[PreferencesKeys.CUSTOM_SYSTEM_PROMPT] ?: "",
-        aiLanguage = preferences[PreferencesKeys.AI_LANGUAGE] ?: "auto",
+        aiLanguage = preferences[PreferencesKeys.AI_LANGUAGE] ?: "hi",
         fontScale = preferences[PreferencesKeys.FONT_SCALE] ?: 1.0f,
         fontMode = preferences[PreferencesKeys.FONT_MODE] ?: "DEFAULT",
         customThemeJson = preferences[PreferencesKeys.CUSTOM_THEME_JSON] ?: "",
@@ -194,7 +195,7 @@ internal fun mapPreferencesToUserPreferences(
         devSettingTierOverrides = overridesMap,
         inverseRecordingsSort = preferences[PreferencesKeys.INVERSE_RECORDINGS_SORT] ?: true,
         mediaViewMode = preferences[PreferencesKeys.MEDIA_VIEW_MODE] ?: "DETAILED",
-        customBotName = preferences[PreferencesKeys.CUSTOM_BOT_NAME] ?: "Assistant",
+        customBotName = preferences[PreferencesKeys.CUSTOM_BOT_NAME] ?: "Madhu",
         customWakeAliases = preferences[PreferencesKeys.CUSTOM_WAKE_ALIASES] ?: emptySet(),
         googleAccountEmail = preferences[PreferencesKeys.GOOGLE_ACCOUNT_EMAIL] ?: "",
         isGoogleSignedIn = preferences[PreferencesKeys.IS_GOOGLE_SIGNED_IN] ?: false,
@@ -234,7 +235,8 @@ internal fun mapPreferencesToUserPreferences(
         pairedPcId = preferences[PreferencesKeys.PAIRED_PC_ID] ?: "",
         pairedPcName = preferences[PreferencesKeys.PAIRED_PC_NAME] ?: "",
         whitelistedPcIds = preferences[PreferencesKeys.WHITELISTED_PC_IDS] ?: emptySet(),
-        allowBackgroundBotListening = preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] ?: false
+        allowBackgroundBotListening = preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] ?: true,
+        muteRecognizerBeepsAfterFirstStart = preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] ?: false
     )
 }
 
@@ -344,4 +346,5 @@ internal fun writeUserPreferencesToMutablePrefs(
     preferences[PreferencesKeys.LAN_MODEL_NAME] = p.lanModelName.ifBlank { "qwen2.5:7b" }
     preferences[PreferencesKeys.LLM_ROUTE_ORDER] = p.llmRouteOrder.ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" }
     preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] = p.allowBackgroundBotListening
+    preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] = p.muteRecognizerBeepsAfterFirstStart
 }

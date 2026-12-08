@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
         if (isAssist) {
             val voiceManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                voiceManager.setBotListeningSessionActive(true)
+                voiceManager.activateAssistantMode(speakPrompt = false)
                 viewModel.startRecordingService(this)
             }
             val assistText = intent.getStringExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_TEXT)
@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra(FloatingAssistBubbleService.EXTRA_BUBBLE_ACTION)) {
             FloatingAssistBubbleService.ACTION_LISTEN -> {
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    (applicationContext as MadhumangalApplication).voiceAssistantManager.setBotListeningSessionActive(true)
+                    (applicationContext as MadhumangalApplication).voiceAssistantManager.activateAssistantMode(speakPrompt = false)
                     viewModel.startRecordingService(this)
                 }
             }
@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
                 screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
             }
             FloatingAssistBubbleService.ACTION_ASK -> {
-                (applicationContext as MadhumangalApplication).voiceAssistantManager.speak("Listening for your question.")
+                (applicationContext as MadhumangalApplication).voiceAssistantManager.activateAssistantMode(speakPrompt = true)
             }
         }
     }

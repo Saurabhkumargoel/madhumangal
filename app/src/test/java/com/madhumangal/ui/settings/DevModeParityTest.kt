@@ -60,11 +60,31 @@ class DevModeParityTest {
     }
 
     @Test
-    fun `smart mode keeps background bot listening off by default`() {
+    fun `smart mode enables always-active listening, Google STT, English app, Hindi bot, and beep mute off by default`() {
         val defaultPrefs = UserPreferences()
         assertEquals(SettingsMode.SMART, defaultPrefs.settingsMode)
         assertFalse(defaultPrefs.isDeveloperMode)
-        assertFalse(defaultPrefs.allowBackgroundBotListening)
+        assertTrue(defaultPrefs.allowBackgroundBotListening)
+        assertFalse(defaultPrefs.muteRecognizerBeepsAfterFirstStart)
+        assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, defaultPrefs.selectedSttModel)
+        assertEquals("en", defaultPrefs.appLanguage)
+        assertEquals("hi", defaultPrefs.aiLanguage)
+    }
+
+    @Test
+    fun `developer hub wires silent Google STT beep toggle cleanly`() {
+        val settingsDir = listOf(
+            File("src/main/java/com/madhumangal/ui/settings"),
+            File("app/src/main/java/com/madhumangal/ui/settings")
+        ).firstOrNull { it.isDirectory }
+            ?: return
+
+        val advHubText = File(settingsDir, "AdvancedSupportAboutHubScreen.kt").readText()
+        assertTrue(
+            "Developer hub must wire muteRecognizerBeepsAfterFirstStart toggle",
+            advHubText.contains("muteRecognizerBeepsAfterFirstStart") &&
+                advHubText.contains("updateMuteRecognizerBeepsAfterFirstStart")
+        )
     }
 
     @Test

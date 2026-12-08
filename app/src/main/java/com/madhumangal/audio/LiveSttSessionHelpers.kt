@@ -129,7 +129,8 @@ internal object LiveSessionFinalizer {
                         sampleRateHz = DualBusAudioSplitter.ANALYSIS_SAMPLE_RATE_HZ,
                         channels = 1,
                         bitsPerSample = 16,
-                        languageTag = prefs.selectedLanguage
+                        languageTag = prefs.selectedLanguage,
+                        muteRecognizerBeepsAfterFirstStart = prefs.muteRecognizerBeepsAfterFirstStart
                     ),
                     onPartial = onPartial,
                     onFinal = onFinal

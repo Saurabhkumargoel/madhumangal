@@ -225,6 +225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun syncBotCommands(onComplete: (Boolean, String) -> Unit = { _, _ -> }) = pluginDelegate.syncBotCommands(onComplete)
     fun updateAutoStartOnBoot(enabled: Boolean) = prefsDelegate.updateAutoStartOnBoot(enabled)
     fun updateAllowBackgroundBotListening(allow: Boolean) = prefsDelegate.updateAllowBackgroundBotListening(allow)
+    fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) = prefsDelegate.updateMuteRecognizerBeepsAfterFirstStart(mute)
     fun updateLanEndpointUrl(url: String) = prefsDelegate.updateLanEndpointUrl(url)
     fun updateLanModelName(model: String) = prefsDelegate.updateLanModelName(model)
     fun updateLlmRouteOrder(order: String) = prefsDelegate.updateLlmRouteOrder(order)

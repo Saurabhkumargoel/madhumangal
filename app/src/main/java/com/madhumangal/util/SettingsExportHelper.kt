@@ -75,6 +75,8 @@ object SettingsExportHelper {
             put("hasCompletedOnboarding", prefs.hasCompletedOnboarding)
             put("selectedCalendarApp", prefs.selectedCalendarApp)
             put("devAdvancedVisibleSettings", JSONArray(prefs.devAdvancedVisibleSettings))
+            put("allowBackgroundBotListening", prefs.allowBackgroundBotListening)
+            put("muteRecognizerBeepsAfterFirstStart", prefs.muteRecognizerBeepsAfterFirstStart)
         }
         return root.toString(2)
     }
@@ -111,7 +113,7 @@ object SettingsExportHelper {
                 skipSilence = root.optBoolean("skipSilence", true),
                 autoDeleteAudio = root.optBoolean("autoDeleteAudio", false),
                 selectedLanguage = root.optString("selectedLanguage", "hi-IN"),
-                selectedSttModel = root.optString("selectedSttModel", UserPreferences.STT_MODEL_VOSK_HINDI),
+                selectedSttModel = root.optString("selectedSttModel", UserPreferences.STT_MODEL_GOOGLE_SPEECH),
                 selectedAiModel = root.optString("selectedAiModel", UserPreferences.AI_MODEL_LOCAL_TINY),
                 cloudApiKey = root.optString("cloudApiKey", ""),
                 cloudModelName = normalizedModel,
@@ -124,7 +126,7 @@ object SettingsExportHelper {
                 appLanguage = root.optString("appLanguage", "en"),
                 isWebSearchEnabled = root.optBoolean("isWebSearchEnabled", true),
                 customSystemPrompt = root.optString("customSystemPrompt", ""),
-                aiLanguage = root.optString("aiLanguage", "auto"),
+                aiLanguage = root.optString("aiLanguage", "hi"),
                 fontScale = root.optDouble("fontScale", 1.0).toFloat(),
                 fontMode = root.optString("fontMode", "DEFAULT"),
                 customThemeJson = root.optString("customThemeJson", ""),
@@ -152,7 +154,9 @@ object SettingsExportHelper {
                 logFilesPerPage = root.optInt("logFilesPerPage", 10),
                 hasCompletedOnboarding = root.optBoolean("hasCompletedOnboarding", false),
                 selectedCalendarApp = root.optString("selectedCalendarApp", UserPreferences.CALENDAR_APP_GOOGLE),
-                devAdvancedVisibleSettings = optStringSet("devAdvancedVisibleSettings", UserPreferences.DEFAULT_ADVANCED_VISIBLE_SETTINGS)
+                devAdvancedVisibleSettings = optStringSet("devAdvancedVisibleSettings", UserPreferences.DEFAULT_ADVANCED_VISIBLE_SETTINGS),
+                allowBackgroundBotListening = root.optBoolean("allowBackgroundBotListening", true),
+                muteRecognizerBeepsAfterFirstStart = root.optBoolean("muteRecognizerBeepsAfterFirstStart", false)
             )
         } catch (e: Exception) {
             AppLogger.e("SETTINGS_IMPORT", "Failed to parse settings JSON: ${e.message}", e)

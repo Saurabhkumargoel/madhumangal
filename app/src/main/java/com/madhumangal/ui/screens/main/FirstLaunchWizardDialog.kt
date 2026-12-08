@@ -31,38 +31,16 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.madhumangal.data.UserPreferences
-import com.madhumangal.stt.VoskSTTEngine
-import com.madhumangal.ui.viewmodel.ModelDownloadProgress
-import com.madhumangal.ui.viewmodel.ModelDownloadStatus
 
 private val WizardBgBrush = Brush.verticalGradient(listOf(Color(0xFF0F141C), Color(0xFF07090E)))
 
 @Composable
 fun FirstLaunchWizardDialog(
     initialIsHindi: Boolean,
-    downloadedModels: Set<String>,
-    modelDownloadStates: Map<String, ModelDownloadProgress>,
-    onStartOfflineModelDownload: (modelId: String) -> Unit,
-    onCancelOfflineModelDownload: (modelId: String) -> Unit,
     onComplete: (FirstLaunchWizardCompletion) -> Unit
 ) {
     val context = LocalContext.current
     var state by remember { mutableStateOf(FirstLaunchWizardReducer.initial(initialIsHindi)) }
-    val targetVoskModelId = FirstLaunchWizardReducer.recommendedOfflineVoskModel(state.appLanguage)
-    val downloadProgress = modelDownloadStates[targetVoskModelId]
-    val isVoskInstalledOnDisk = remember(targetVoskModelId, downloadedModels, downloadProgress?.status) {
-        downloadedModels.contains(targetVoskModelId) ||
-            downloadProgress?.status == ModelDownloadStatus.COMPLETED ||
-            VoskSTTEngine.ModelStatus.isInstalled(
-                context,
-                if (targetVoskModelId == UserPreferences.STT_MODEL_VOSK_EN_IN) {
-                    VoskSTTEngine.MODEL_DIR_EN_IN
-                } else {
-                    VoskSTTEngine.MODEL_DIR_NAME
-                }
-            )
-    }
 
     var isMicGranted by remember {
         mutableStateOf(
@@ -83,15 +61,13 @@ fun FirstLaunchWizardDialog(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> isMicGranted = granted }
 
-    Dialog(onDismissRequest = { /* Modal first-launch wizard */ }) {
+    Dialog(onDismissRequest = { /* Modal first-launch setup */ }) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = Color(0xFF0F141C),
@@ -105,58 +81,16 @@ fun FirstLaunchWizardDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                WizardStepHeader(step = state.step, isHindi = state.appLanguage == "hi")
-
-                when (state.step) {
-                    FirstLaunchStep.LANGUAGE_AND_NAME -> WizardStepLanguageAndName(
-                        state = state,
-                        onSelectLanguage = { state = FirstLaunchWizardReducer.selectLanguage(state, it) },
-                        onUpdateName = { state = FirstLaunchWizardReducer.updateAssistantName(state, it) },
-                        onNext = { state = FirstLaunchWizardReducer.goNext(state) }
-                    )
-                    FirstLaunchStep.OFFLINE_MODEL -> WizardStepOfflineModel(
-                        state = state,
-                        targetModelId = targetVoskModelId,
-                        isInstalled = isVoskInstalledOnDisk,
-                        downloadProgress = downloadProgress,
-                        onStartDownload = {
-                            state = FirstLaunchWizardReducer.markOfflineModelRequested(state)
-                            onStartOfflineModelDownload(targetVoskModelId)
-                        },
-                        onSkip = {
-                            if (downloadProgress?.status == ModelDownloadStatus.DOWNLOADING) {
-                                onCancelOfflineModelDownload(targetVoskModelId)
-                            }
-                            state = FirstLaunchWizardReducer.skipOfflineModelAndAdvance(state)
-                        },
-                        onBack = { state = FirstLaunchWizardReducer.goBack(state) },
-                        onNext = { state = FirstLaunchWizardReducer.goNext(state) }
-                    )
-                    FirstLaunchStep.READY_AND_MODE -> WizardStepReadyAndMode(
-                        state = state,
-                        isMicGranted = isMicGranted,
-                        isOfflineModelReady = isVoskInstalledOnDisk,
-                        onSelectMode = { state = FirstLaunchWizardReducer.selectOperatingMode(state, it) },
-                        onRequestMic = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                        onBack = { state = FirstLaunchWizardReducer.goBack(state) },
-                        onFinish = { state = FirstLaunchWizardReducer.goNext(state) }
-                    )
-                    FirstLaunchStep.COMMUNITY_BHIKSHA -> WizardStepBhiksha(
-                        state = state,
-                        onToggleShare = { enabled ->
-                            state = FirstLaunchWizardReducer.setShareCommunityPatterns(state, enabled)
-                        },
-                        onBack = { state = FirstLaunchWizardReducer.goBack(state) },
-                        onFinishOffline = {
-                            val offlineState = FirstLaunchWizardReducer.setShareCommunityPatterns(state, false)
-                            onComplete(FirstLaunchWizardReducer.buildCompletion(offlineState, isVoskInstalledOnDisk))
-                        },
-                        onFinishShare = {
-                            val shareState = FirstLaunchWizardReducer.setShareCommunityPatterns(state, true)
-                            onComplete(FirstLaunchWizardReducer.buildCompletion(shareState, isVoskInstalledOnDisk))
-                        }
-                    )
-                }
+                WizardSetupHeader(isHindi = state.appLanguage == "hi")
+                WizardCleanSetupContent(
+                    state = state,
+                    isMicGranted = isMicGranted,
+                    onSelectAppLanguage = { state = FirstLaunchWizardReducer.selectAppLanguage(state, it) },
+                    onSelectBotLanguage = { state = FirstLaunchWizardReducer.selectBotLanguage(state, it) },
+                    onUpdateName = { state = FirstLaunchWizardReducer.updateAssistantName(state, it) },
+                    onRequestMic = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                    onFinish = { onComplete(FirstLaunchWizardReducer.buildCompletion(state)) }
+                )
             }
         }
     }

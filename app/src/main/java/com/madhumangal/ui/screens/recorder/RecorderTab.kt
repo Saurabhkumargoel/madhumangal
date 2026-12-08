@@ -128,6 +128,7 @@ fun RecorderTab(
         uri?.let { viewModel.importAudioFile(it) { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() } }
     }
 
+    val isVoskModelSelected = userPreferences.selectedSttModel.startsWith("vosk")
     val isVoskInstalled = remember(userPreferences.downloadedModels) {
         VoskSTTEngine.ModelStatus.isInstalled(context, VoskSTTEngine.MODEL_DIR_NAME) ||
             VoskSTTEngine.ModelStatus.isInstalled(context, VoskSTTEngine.MODEL_DIR_EN_IN) ||
@@ -137,14 +138,16 @@ fun RecorderTab(
     val voskDownload = modelDownloadStates[UserPreferences.STT_MODEL_VOSK_HINDI]
 
     val onStartRecordingAttempt = {
-        if (!isVoskInstalled) {
+        if (isVoskModelSelected && !isVoskInstalled) {
             showMissingModelDialog = true
         } else {
             val validation = viewModel.validateCurrentModel(context)
             if (validation is ModelValidationResult.Valid) {
-                (context.applicationContext as? com.madhumangal.MadhumangalApplication)
-                    ?.voiceAssistantManager
-                    ?.setBotListeningSessionActive(false)
+                if (!userPreferences.allowBackgroundBotListening) {
+                    (context.applicationContext as? com.madhumangal.MadhumangalApplication)
+                        ?.voiceAssistantManager
+                        ?.setBotListeningSessionActive(false)
+                }
                 onRequestPermission()
                 viewModel.startRecordingService(context)
             } else {
@@ -196,9 +199,11 @@ fun RecorderTab(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-        RecorderVoskStatusBanner(isVoskInstalled, isServiceRunning, voskDownload, isHindi) {
-            viewModel.downloadModel(UserPreferences.STT_MODEL_VOSK_HINDI)
+        if (isVoskModelSelected) {
+            Spacer(modifier = Modifier.height(14.dp))
+            RecorderVoskStatusBanner(isVoskInstalled, isServiceRunning, voskDownload, isHindi) {
+                viewModel.downloadModel(UserPreferences.STT_MODEL_VOSK_HINDI)
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
 

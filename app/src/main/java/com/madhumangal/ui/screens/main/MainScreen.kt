@@ -219,9 +219,11 @@ fun MainScreen(
     val effectiveTab = if (selectedTab == MainTab.HOME) resolveHomeContentTab(userPreferences.homeTab) else selectedTab
     BotMicLifecycleBinder(
         context = context,
+        viewModel = viewModel,
         isBotTabActive = effectiveTab == MainTab.DUMB_ASSISTANT,
         allowBackgroundBotListening = userPreferences.allowBackgroundBotListening,
         isServiceRunning = isServiceRunning,
+        onToggleRecording = toggleRecording,
         onStopBotService = { viewModel.stopRecordingService(context) }
     )
 
@@ -378,10 +380,6 @@ fun MainScreen(
         if (!userPreferences.hasCompletedOnboarding) {
             FirstLaunchWizardDialog(
                 initialIsHindi = isHindi,
-                downloadedModels = userPreferences.downloadedModels,
-                modelDownloadStates = modelDownloadStates,
-                onStartOfflineModelDownload = { modelId -> viewModel.startOrResumeModelDownload(modelId) },
-                onCancelOfflineModelDownload = { modelId -> viewModel.cancelModelDownload(modelId) },
                 onComplete = { completion ->
                     viewModel.updateAppLanguage(completion.appLanguage)
                     viewModel.updateAiLanguage(completion.aiLanguage)

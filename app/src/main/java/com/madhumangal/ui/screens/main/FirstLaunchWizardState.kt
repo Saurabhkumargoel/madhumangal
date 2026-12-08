@@ -4,20 +4,15 @@ import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
 
 enum class FirstLaunchStep(val index: Int) {
-    LANGUAGE_AND_NAME(0),
-    OFFLINE_MODEL(1),
-    READY_AND_MODE(2),
-    COMMUNITY_BHIKSHA(3)
+    SETUP(0)
 }
 
 data class FirstLaunchWizardState(
-    val step: FirstLaunchStep = FirstLaunchStep.LANGUAGE_AND_NAME,
-    val appLanguage: String = "en",
+    val step: FirstLaunchStep = FirstLaunchStep.SETUP,
+    val appLanguage: String = FirstLaunchWizardReducer.DEFAULT_APP_LANGUAGE,
+    val botLanguage: String = FirstLaunchWizardReducer.DEFAULT_BOT_LANGUAGE,
     val assistantName: String = FirstLaunchWizardReducer.DEFAULT_ASSISTANT_NAME,
-    val useOfflineVosk: Boolean = false,
-    val skippedOfflineDownload: Boolean = false,
-    val operatingMode: String = FirstLaunchWizardReducer.DEFAULT_OPERATING_MODE,
-    val shareCommunityPatterns: Boolean = false
+    val operatingMode: String = FirstLaunchWizardReducer.DEFAULT_OPERATING_MODE
 )
 
 data class FirstLaunchWizardCompletion(
@@ -27,51 +22,46 @@ data class FirstLaunchWizardCompletion(
     val assistantName: String,
     val settingsMode: SettingsMode,
     val operatingMode: String,
-    val selectedSttModel: String,
-    val shareCommunityPatterns: Boolean = false
+    val selectedSttModel: String
 )
 
 /**
- * Pure state machine driving the 3-step first-launch onboarding wizard.
- * Defaults fresh installs to Smart Mode (`SettingsMode.SMART`) and never
- * triggers Sherpa/diarization downloads during onboarding.
+ * Pure state machine driving the clean single-screen first-launch setup.
+ * Defaults to Google SpeechRecognizer, English app UI, Hindi bot voice,
+ * and Smart Mode with zero Vosk download or telemetry prompts.
  */
 object FirstLaunchWizardReducer {
-    const val DEFAULT_ASSISTANT_NAME = "Madhumangal"
+    const val DEFAULT_ASSISTANT_NAME = "Madhu"
+    const val DEFAULT_APP_LANGUAGE = "en"
+    const val DEFAULT_BOT_LANGUAGE = "hi"
     const val DEFAULT_OPERATING_MODE = "REPLY"
-    val SUPPORTED_LANGUAGES = setOf("hi", "en", "hinglish")
+    const val DEFAULT_STT_MODEL = UserPreferences.STT_MODEL_GOOGLE_SPEECH
+
+    val SUPPORTED_APP_LANGUAGES = setOf("en", "hi")
+    val SUPPORTED_BOT_LANGUAGES = setOf("hi", "en", "auto")
     val SUPPORTED_OPERATING_MODES = setOf("REPLY", "RECORD", "INTERRUPT")
 
     fun initial(initialIsHindi: Boolean = false): FirstLaunchWizardState =
-        FirstLaunchWizardState(appLanguage = if (initialIsHindi) "hi" else "en")
+        FirstLaunchWizardState(
+            appLanguage = if (initialIsHindi) "hi" else DEFAULT_APP_LANGUAGE,
+            botLanguage = DEFAULT_BOT_LANGUAGE
+        )
 
-    fun selectLanguage(state: FirstLaunchWizardState, lang: String): FirstLaunchWizardState {
-        val normalized = lang.trim().lowercase().takeIf { it in SUPPORTED_LANGUAGES } ?: "en"
+    fun selectAppLanguage(state: FirstLaunchWizardState, lang: String): FirstLaunchWizardState {
+        val normalized = lang.trim().lowercase().takeIf { it in SUPPORTED_APP_LANGUAGES } ?: DEFAULT_APP_LANGUAGE
         return state.copy(appLanguage = normalized)
+    }
+
+    fun selectBotLanguage(state: FirstLaunchWizardState, lang: String): FirstLaunchWizardState {
+        val normalized = lang.trim().lowercase().takeIf { it in SUPPORTED_BOT_LANGUAGES } ?: DEFAULT_BOT_LANGUAGE
+        return state.copy(botLanguage = normalized)
     }
 
     fun updateAssistantName(state: FirstLaunchWizardState, name: String): FirstLaunchWizardState =
         state.copy(assistantName = name)
 
-    fun recommendedOfflineVoskModel(appLanguage: String): String =
-        if (appLanguage.equals("en", ignoreCase = true)) {
-            UserPreferences.STT_MODEL_VOSK_EN_IN
-        } else {
-            UserPreferences.STT_MODEL_VOSK_HINDI
-        }
-
-    fun speechLanguageTag(appLanguage: String): String =
-        if (appLanguage.equals("en", ignoreCase = true)) "en-IN" else "hi-IN"
-
-    fun markOfflineModelRequested(state: FirstLaunchWizardState): FirstLaunchWizardState =
-        state.copy(useOfflineVosk = true, skippedOfflineDownload = false)
-
-    fun skipOfflineModelAndAdvance(state: FirstLaunchWizardState): FirstLaunchWizardState =
-        state.copy(
-            step = FirstLaunchStep.READY_AND_MODE,
-            useOfflineVosk = false,
-            skippedOfflineDownload = true
-        )
+    fun speechLanguageTag(botLanguage: String): String =
+        if (botLanguage.equals("en", ignoreCase = true)) "en-IN" else "hi-IN"
 
     fun selectOperatingMode(state: FirstLaunchWizardState, mode: String): FirstLaunchWizardState {
         val normalized = mode.trim().uppercase().takeIf { it in SUPPORTED_OPERATING_MODES }
@@ -79,54 +69,16 @@ object FirstLaunchWizardReducer {
         return state.copy(operatingMode = normalized)
     }
 
-    fun setShareCommunityPatterns(state: FirstLaunchWizardState, enabled: Boolean): FirstLaunchWizardState =
-        state.copy(shareCommunityPatterns = enabled)
-
-    fun goNext(state: FirstLaunchWizardState): FirstLaunchWizardState {
-        val nextStep = when (state.step) {
-            FirstLaunchStep.LANGUAGE_AND_NAME -> FirstLaunchStep.OFFLINE_MODEL
-            FirstLaunchStep.OFFLINE_MODEL -> FirstLaunchStep.READY_AND_MODE
-            FirstLaunchStep.READY_AND_MODE -> FirstLaunchStep.COMMUNITY_BHIKSHA
-            FirstLaunchStep.COMMUNITY_BHIKSHA -> FirstLaunchStep.COMMUNITY_BHIKSHA
-        }
-        return state.copy(step = nextStep)
-    }
-
-    fun goBack(state: FirstLaunchWizardState): FirstLaunchWizardState {
-        val prevStep = when (state.step) {
-            FirstLaunchStep.LANGUAGE_AND_NAME -> FirstLaunchStep.LANGUAGE_AND_NAME
-            FirstLaunchStep.OFFLINE_MODEL -> FirstLaunchStep.LANGUAGE_AND_NAME
-            FirstLaunchStep.READY_AND_MODE -> FirstLaunchStep.OFFLINE_MODEL
-            FirstLaunchStep.COMMUNITY_BHIKSHA -> FirstLaunchStep.READY_AND_MODE
-        }
-        return state.copy(step = prevStep)
-    }
-
-    fun buildCompletion(
-        state: FirstLaunchWizardState,
-        isOfflineModelReady: Boolean
-    ): FirstLaunchWizardCompletion {
+    fun buildCompletion(state: FirstLaunchWizardState): FirstLaunchWizardCompletion {
         val cleanName = state.assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
-        val shouldUseVosk = !state.skippedOfflineDownload && (state.useOfflineVosk || isOfflineModelReady)
-        val sttModel = if (shouldUseVosk) {
-            recommendedOfflineVoskModel(state.appLanguage)
-        } else {
-            UserPreferences.STT_MODEL_GOOGLE_SPEECH
-        }
-        val resolvedAppLanguage = if (state.appLanguage.equals("hinglish", ignoreCase = true)) {
-            "en"
-        } else {
-            state.appLanguage
-        }
         return FirstLaunchWizardCompletion(
-            appLanguage = resolvedAppLanguage,
-            aiLanguage = state.appLanguage,
-            speechLanguage = speechLanguageTag(state.appLanguage),
+            appLanguage = state.appLanguage,
+            aiLanguage = state.botLanguage,
+            speechLanguage = speechLanguageTag(state.botLanguage),
             assistantName = cleanName,
             settingsMode = SettingsMode.SMART,
             operatingMode = state.operatingMode,
-            selectedSttModel = sttModel,
-            shareCommunityPatterns = state.shareCommunityPatterns
+            selectedSttModel = DEFAULT_STT_MODEL
         )
     }
 }

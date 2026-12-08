@@ -48,7 +48,7 @@ object RuntimeConfigModule {
             preferencesRepository.userPreferencesFlow.first()
 
         override suspend fun currentBotName(): String =
-            currentPrefs().customBotName.trim().ifBlank { "Assistant" }
+            currentPrefs().customBotName.trim().ifBlank { "Madhu" }
 
         override suspend fun currentWakeAliases(): Set<String> =
             currentPrefs().customWakeAliases

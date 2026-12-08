@@ -76,5 +76,22 @@ class SettingsExportRedactionTest {
         }.toString()
         val importedCurrent = SettingsExportHelper.importFromJson(currentPayload)
         assertEquals("gemini-3.5-flash", importedCurrent?.cloudModelName)
+        assertEquals(UserPreferences.STT_MODEL_GOOGLE_SPEECH, importedCurrent?.selectedSttModel)
+        assertEquals("hi", importedCurrent?.aiLanguage)
+        assertTrue(importedCurrent?.allowBackgroundBotListening == true)
+        assertFalse(importedCurrent?.muteRecognizerBeepsAfterFirstStart == true)
+    }
+
+    @Test
+    fun exportAndImportRoundTripsMuteRecognizerBeepsToggle() {
+        val prefs = UserPreferences(
+            muteRecognizerBeepsAfterFirstStart = true,
+            allowBackgroundBotListening = false
+        )
+        val json = SettingsExportHelper.exportToJson(prefs)
+        val restored = SettingsExportHelper.importFromJson(json)
+        assertNotNull(restored)
+        assertTrue(restored!!.muteRecognizerBeepsAfterFirstStart)
+        assertFalse(restored.allowBackgroundBotListening)
     }
 }

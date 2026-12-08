@@ -15,7 +15,8 @@ data class AudioStreamConfig(
     val sampleRateHz: Int = 16_000,
     val channels: Int = 1,
     val bitsPerSample: Int = 16,
-    val languageTag: String = "hi-IN"
+    val languageTag: String = "hi-IN",
+    val muteRecognizerBeepsAfterFirstStart: Boolean = false
 )
 
 /** Timestamped speech recognition unit aligned to capture frame offsets. */

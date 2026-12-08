@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.core.audio.DiagnosticLogBridge
 import com.madhumangal.core.audio.LiveTranscriptBus
+import com.madhumangal.core.audio.RecognizerBeepMuter
 import com.madhumangal.core.pluginapi.PluginCategory
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.core.pluginapi.stt.AudioStreamConfig
@@ -88,6 +89,8 @@ class AndroidSpeechSttPlugin @Inject constructor(
 
         val active = AtomicBoolean(true)
         val micContentionHits = AtomicInteger(0)
+        val beepMuter = RecognizerBeepMuter.forMainHandler(context, mainHandler)
+        fun shouldMuteBeeps() = config.muteRecognizerBeepsAfterFirstStart || AudioRecordingState.muteRecognizerBeepsAfterFirstStart.value
         var recognizer: SpeechRecognizer? = null
         var activeLanguage = resolveLanguageTag(config.languageTag)
         var hasFallenBackLanguage = false
@@ -98,24 +101,17 @@ class AndroidSpeechSttPlugin @Inject constructor(
             mainHandler.postDelayed({
                 if (!active.get()) return@postDelayed
                 if (recreate) {
-                    try {
-                        recognizer?.cancel()
-                        recognizer?.destroy()
-                    } catch (_: Throwable) {
+                    beepMuter.runStopSignal(shouldMuteBeeps()) {
+                        try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Throwable) {}
                     }
                     recognizer = null
                 }
-                val current = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also { created ->
-                    recognizer = created
-                }
+                val current = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
                 try {
-                    current.startListening(buildRecognizerIntent(activeLanguage))
+                    beepMuter.runStartSignal(shouldMuteBeeps()) { current.startListening(buildRecognizerIntent(activeLanguage)) }
                 } catch (t: Throwable) {
                     DiagnosticLogBridge.e(TAG, "SpeechRecognizer restartListening failed: ${t.message}", t)
-                    try {
-                        current.destroy()
-                    } catch (_: Throwable) {
-                    }
+                    try { current.destroy() } catch (_: Throwable) {}
                     recognizer = null
                 }
             }, delayMs)
@@ -123,6 +119,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
 
         val listener = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                beepMuter.onRecognizerReady()
                 DiagnosticLogBridge.i(TAG, "onReadyForSpeech (lang=$activeLanguage)")
             }
 
@@ -149,6 +146,7 @@ class AndroidSpeechSttPlugin @Inject constructor(
 
             override fun onError(error: Int) {
                 if (!active.get()) return
+                beepMuter.onRecognizerError()
                 AudioRecordingState.isSpeechDetected.value = false
                 val (codeName, detail) = mapErrorCodeToName(error)
                 val audioRecordActive = AudioRecordingState.isAudioRecordCapturing.value
@@ -290,8 +288,9 @@ class AndroidSpeechSttPlugin @Inject constructor(
                 }
                 recognizer = instance
                 DiagnosticLogBridge.i(TAG, "Starting SpeechRecognizer.startListening(lang=$activeLanguage)")
-                instance.startListening(buildRecognizerIntent(activeLanguage))
+                beepMuter.runStartSignal(shouldMuteBeeps()) { instance.startListening(buildRecognizerIntent(activeLanguage)) }
             } catch (t: Throwable) {
+                beepMuter.restoreNow()
                 DiagnosticLogBridge.e(TAG, "Failed creating/starting SpeechRecognizer: ${t.message}", t)
                 LiveTranscriptBus.onError("Failed starting Google Speech: ${t.message}")
                 active.set(false)
@@ -302,14 +301,16 @@ class AndroidSpeechSttPlugin @Inject constructor(
         awaitClose {
             active.set(false)
             mainHandler.removeCallbacksAndMessages(null)
+            beepMuter.restoreNow()
             mainHandler.post {
                 try {
-                    recognizer?.stopListening()
-                    recognizer?.cancel()
-                    recognizer?.destroy()
+                    beepMuter.runStopSignal(shouldMuteBeeps(), restoreImmediatelyInFinally = true) {
+                        recognizer?.stopListening(); recognizer?.cancel(); recognizer?.destroy()
+                    }
                 } catch (_: Throwable) {
                 } finally {
                     recognizer = null
+                    beepMuter.restoreNow()
                 }
             }
         }

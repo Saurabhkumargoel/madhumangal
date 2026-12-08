@@ -12,7 +12,7 @@ data class UserPreferences(
     val skipSilence: Boolean = true,
     val autoDeleteAudio: Boolean = false,
     val selectedLanguage: String = "hi-IN",
-    val selectedSttModel: String = STT_MODEL_VOSK_HINDI,
+    val selectedSttModel: String = STT_MODEL_GOOGLE_SPEECH,
     val selectedAiModel: String = AI_MODEL_LOCAL_TINY,
     val cloudApiKey: String = "",
     val cloudModelName: String = GeminiApiService.DEFAULT_FAST_MODEL,
@@ -27,7 +27,7 @@ data class UserPreferences(
     val appLanguage: String = "en",
     val isWebSearchEnabled: Boolean = true,
     val customSystemPrompt: String = "",
-    val aiLanguage: String = "auto",
+    val aiLanguage: String = "hi",
     val fontScale: Float = 1.0f,
     val fontMode: String = "DEFAULT",
     val customThemeJson: String = "",
@@ -61,7 +61,7 @@ data class UserPreferences(
     val devSettingTierOverrides: Map<String, String> = emptyMap(),
     val inverseRecordingsSort: Boolean = true,
     val mediaViewMode: String = "DETAILED",
-    val customBotName: String = "Assistant",
+    val customBotName: String = "Madhu",
     val customWakeAliases: Set<String> = emptySet(),
     val googleAccountEmail: String = "",
     val isGoogleSignedIn: Boolean = false,
@@ -93,7 +93,8 @@ data class UserPreferences(
     val pairedPcId: String = "",
     val pairedPcName: String = "",
     val whitelistedPcIds: Set<String> = emptySet(),
-    val allowBackgroundBotListening: Boolean = false
+    val allowBackgroundBotListening: Boolean = true,
+    val muteRecognizerBeepsAfterFirstStart: Boolean = false
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val hasDeveloperAccess: Boolean get() = isDeveloperMode || com.madhumangal.util.AppConstants.IS_DEV_FLAVOR

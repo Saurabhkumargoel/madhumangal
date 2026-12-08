@@ -132,6 +132,7 @@ internal object AudioLivePipelineHelper {
                     val recognizer = LiveSpeechRecognizer(
                         context = context,
                         initialLanguage = prefs.selectedLanguage,
+                        initialMuteBeepsAfterFirstStart = prefs.muteRecognizerBeepsAfterFirstStart,
                         onPartialResult = onPartial,
                         onFinalResult = onFinal
                     ).apply { startListening() }

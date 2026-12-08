@@ -158,13 +158,13 @@ internal object MainViewModelSettingsBackupHelper {
     }
 
     private suspend fun applyImportedStt(prefsRepo: PreferencesRepository, obj: JSONObject) {
-        if (obj.has("selectedLanguage")) prefsRepo.updateLanguage(obj.optString("selectedLanguage", "hi"))
-        if (obj.has("selectedSttModel")) prefsRepo.updateSttModel(obj.optString("selectedSttModel", "vosk_hindi"))
+        if (obj.has("selectedLanguage")) prefsRepo.updateLanguage(obj.optString("selectedLanguage", "hi-IN"))
+        if (obj.has("selectedSttModel")) prefsRepo.updateSttModel(obj.optString("selectedSttModel", UserPreferences.STT_MODEL_GOOGLE_SPEECH))
     }
 
     private suspend fun applyImportedAi(prefsRepo: PreferencesRepository, obj: JSONObject) {
         if (obj.has("selectedAiModel")) prefsRepo.updateAiModel(obj.optString("selectedAiModel", "local_tiny"))
-        if (obj.has("aiLanguage")) prefsRepo.updateAiLanguage(obj.optString("aiLanguage", "auto"))
+        if (obj.has("aiLanguage")) prefsRepo.updateAiLanguage(obj.optString("aiLanguage", "hi"))
         if (obj.has("customSystemPrompt")) prefsRepo.updateCustomSystemPrompt(obj.optString("customSystemPrompt", ""))
         if (obj.has("isWebSearchEnabled")) prefsRepo.updateWebSearchEnabled(obj.optBoolean("isWebSearchEnabled", true))
         if (obj.has("customAiModels")) prefsRepo.updateCustomAiModels(obj.optString("customAiModels", ""))

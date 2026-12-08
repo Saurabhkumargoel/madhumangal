@@ -159,6 +159,7 @@ internal class MainViewModelPrefsDelegate(
     fun updateMediaViewMode(mode: String) = launchPref { prefsRepo.updateMediaViewMode(mode) }
     fun updateOperatingMode(modeName: String) = launchPref { prefsRepo.updateOperatingMode(modeName) }
     fun updateAllowBackgroundBotListening(allow: Boolean) = launchPref { prefsRepo.updateAllowBackgroundBotListening(allow) }
+    fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) = launchPref { prefsRepo.updateMuteRecognizerBeepsAfterFirstStart(mute) }
     fun updatePersonalizedModeEnabled(enabled: Boolean) = launchPref { prefsRepo.updatePersonalizedModeEnabled(enabled) }
     fun updateIdeaCaptureMode(mode: String) = launchPref { prefsRepo.updateIdeaCaptureMode(mode) }
     fun updateIdeaStartingEngine(engine: String) = launchPref { prefsRepo.updateIdeaStartingEngine(engine) }

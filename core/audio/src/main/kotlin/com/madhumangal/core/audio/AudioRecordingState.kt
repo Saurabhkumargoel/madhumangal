@@ -19,6 +19,7 @@ object AudioRecordingState {
     val liveSttError = MutableStateFlow<String?>(null)
     val actualSampleRate = MutableStateFlow(8000)
     val currentSessionId = MutableStateFlow("")
+    val muteRecognizerBeepsAfterFirstStart = MutableStateFlow(false)
 
     fun reset() {
         isRunning.value = false

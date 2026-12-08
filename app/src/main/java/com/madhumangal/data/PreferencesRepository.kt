@@ -305,6 +305,9 @@ class PreferencesRepository(
     suspend fun updateAllowBackgroundBotListening(allow: Boolean) =
         setKey(PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING, allow)
 
+    suspend fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) =
+        setKey(PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START, mute)
+
     suspend fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
         val cleanId = pluginId.trim()
         if (cleanId.isEmpty()) return
