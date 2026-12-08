@@ -11,9 +11,11 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
@@ -213,6 +215,84 @@ Wireless LAN adapter Wi-Fi:
                 self.assertEqual(code_res["status"], "approved")
                 saved2 = json.loads(store.read_text(encoding="utf-8"))
                 self.assertEqual(saved2["devices"]["phone-mock-1"]["token"], code_res["token"])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_retry_recovery_after_connection_refused(self) -> None:
+        calls = {"n": 0}
+
+        def fake_http(base_url: str, path: str, **kwargs):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise urllib.error.URLError(ConnectionRefusedError(10061, "Connection refused"))
+            return 200, {"ok": True, "protocol": "madhu-pair-v1", "phone_name": "Pixel-8"}
+
+        with (
+            mock.patch.object(pc_pair_client, "_http_json", side_effect=fake_http),
+            mock.patch.object(pc_pair_client.time, "sleep"),
+        ):
+            hello = pc_pair_client._wait_for_phone_hello("http://10.245.201.195:9933", timeout_s=5.0, poll_interval_s=0.01)
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(hello["phone_name"], "Pixel-8")
+
+        # Exhausted timeout returns clean exit code 1 from main() without raw traceback
+        with (
+            mock.patch.object(pc_pair_client, "_http_json", side_effect=urllib.error.URLError(ConnectionRefusedError(10061, "refused"))),
+            mock.patch.object(pc_pair_client.time, "sleep"),
+        ):
+            rc = pc_pair_client.main(["--host", "10.245.201.195", "--timeout", "0.05", "--no-gui"])
+        self.assertEqual(rc, 1)
+
+    def test_scan_skips_wsl_vethernet_and_discovers_phone(self) -> None:
+        ipconfig_multi = """
+Ethernet adapter vEthernet (WSL (Hyper-V firewall)):
+   IPv4 Address. . . . . . . . . . . : 172.24.160.1
+   Subnet Mask . . . . . . . . . . . : 255.255.240.0
+
+Wireless LAN adapter Wi-Fi:
+   IPv4 Address. . . . . . . . . . . : 10.245.201.42
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.245.201.1
+"""
+        cands = pc_pair_client.parse_windows_ipconfig_lan_candidates(ipconfig_multi)
+        self.assertEqual(cands[0], "10.245.201.42")
+        self.assertNotIn("172.24.160.1", cands)
+
+        def fake_http(base_url: str, path: str, **kwargs):
+            if base_url == "http://10.245.201.195:9933" and path == "/v1/pair/hello":
+                return 200, {"ok": True, "protocol": "madhu-pair-v1"}
+            raise urllib.error.URLError("refused")
+
+        with (
+            mock.patch.object(pc_pair_client, "detect_lan_ipv4_candidates", return_value=["10.245.201.42"]),
+            mock.patch.object(pc_pair_client, "_http_json", side_effect=fake_http),
+        ):
+            found = pc_pair_client.scan_lan_for_phone(port=9933, timeout=0.05)
+        self.assertEqual(found, "10.245.201.195")
+
+    def test_code_without_host_autodiscovers_via_lan_scan(self) -> None:
+        state = _MockPhoneState(pin6="012254", pin4="4829")
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(state))
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                store = Path(tmp) / "trusted_devices.json"
+                with (
+                    mock.patch.object(pc_pair_client, "scan_lan_for_phone", return_value="127.0.0.1") as scan_mock,
+                    mock.patch.object(pc_pair_client, "detect_default_gateway", return_value="10.245.201.1"),
+                ):
+                    res = pc_pair_client.pair_with_code(
+                        short_code="012254",
+                        host=None,
+                        port=port,
+                        store_path=store,
+                        timeout_s=5.0,
+                    )
+                scan_mock.assert_called_once_with(port=port)
+                self.assertEqual(res["status"], "approved")
         finally:
             httpd.shutdown()
             httpd.server_close()

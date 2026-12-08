@@ -107,6 +107,28 @@ class InvertedLanPairingTest {
     }
 
     @Test(timeout = 15_000)
+    fun serverRestartsCleanlyOnSamePortWithReuseAddress() {
+        val server1 = InvertedPairingServer(port = 0, autoStopAfterClaimMs = 0L)
+        val boundPort = server1.start().getOrThrow()
+        assertTrue(server1.isRunning.value)
+        assertNull(server1.lastError.value)
+        val (code1, _) = httpGet("http://127.0.0.1:$boundPort", "/v1/pair/hello")
+        assertEquals(200, code1)
+        server1.stop()
+
+        val server2 = InvertedPairingServer(port = boundPort, autoStopAfterClaimMs = 0L)
+        try {
+            val reboundPort = server2.start().getOrThrow()
+            assertEquals(boundPort, reboundPort)
+            assertTrue(server2.isRunning.value)
+            val (code2, _) = httpGet("http://127.0.0.1:$reboundPort", "/v1/pair/hello")
+            assertEquals(200, code2)
+        } finally {
+            server2.stop()
+        }
+    }
+
+    @Test(timeout = 15_000)
     fun manualShortCodeModeEnforcesLockoutAndSingleClaim() {
         var persistedToken = ""
         val server = InvertedPairingServer(
@@ -165,6 +187,28 @@ class InvertedLanPairingTest {
             assertFalse(cJson["whitelisted"]?.jsonPrimitive?.booleanOrNull ?: true)
         } finally {
             server.stop()
+        }
+    }
+
+    @Test(timeout = 15_000)
+    fun serverRestartsCleanlyOnSamePortWithReuseAddress() {
+        val server1 = InvertedPairingServer(port = 0, autoStopAfterClaimMs = 0L)
+        val boundPort = server1.start().getOrThrow()
+        assertTrue(server1.isRunning.value)
+        assertNull(server1.lastError.value)
+        val (code1, _) = httpGet("http://127.0.0.1:$boundPort", "/v1/pair/hello")
+        assertEquals(200, code1)
+        server1.stop()
+
+        val server2 = InvertedPairingServer(port = boundPort, autoStopAfterClaimMs = 0L)
+        try {
+            val reboundPort = server2.start().getOrThrow()
+            assertEquals(boundPort, reboundPort)
+            assertTrue(server2.isRunning.value)
+            val (code2, _) = httpGet("http://127.0.0.1:$reboundPort", "/v1/pair/hello")
+            assertEquals(200, code2)
+        } finally {
+            server2.stop()
         }
     }
 

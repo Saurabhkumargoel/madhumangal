@@ -80,6 +80,63 @@ def parse_windows_route_gateway(text: str) -> str | None:
     return best[1] if best else None
 
 
+_VIRTUAL_ADAPTER_KEYWORDS = (
+    "wsl", "vethernet", "hyper-v", "virtual", "vmware", "vbox",
+    "docker", "loopback", "bluetooth", "tailscale", "zerotier",
+    "tunnel", "teredo", "isatap",
+)
+
+
+def parse_windows_ipconfig_lan_candidates(text: str) -> list[str]:
+    sections: list[tuple[str, list[str]]] = []
+    cur_header = ""
+    cur_lines: list[str] = []
+    for line in text.splitlines():
+        if line and not line[0].isspace() and line.rstrip().endswith(":"):
+            if cur_header or cur_lines:
+                sections.append((cur_header, cur_lines))
+            cur_header = line.strip()
+            cur_lines = []
+        else:
+            cur_lines.append(line)
+    if cur_header or cur_lines:
+        sections.append((cur_header, cur_lines))
+
+    physical_gw: list[str] = []
+    physical_no_gw: list[str] = []
+    virtual_ips: list[str] = []
+    for header, lines in sections:
+        hdr_low = header.lower()
+        is_virtual = any(k in hdr_low for k in _VIRTUAL_ADAPTER_KEYWORDS)
+        sec_ips: list[str] = []
+        has_gw = False
+        for line in lines:
+            low = line.lower()
+            m = re.search(r"(\d+\.\d+\.\d+\.\d+)", line)
+            if not m:
+                continue
+            addr = m.group(1)
+            if "ipv4 address" in low and not addr.startswith(("127.", "169.254.")):
+                sec_ips.append(addr)
+            elif "default gateway" in low and addr != "0.0.0.0":
+                has_gw = True
+        if not sec_ips:
+            continue
+        if is_virtual:
+            virtual_ips.extend(sec_ips)
+        elif has_gw:
+            if "wi-fi" in hdr_low or "wlan" in hdr_low or "wireless" in hdr_low:
+                physical_gw = sec_ips + physical_gw
+            else:
+                physical_gw.extend(sec_ips)
+        else:
+            physical_no_gw.extend(sec_ips)
+
+    ordered = physical_gw + physical_no_gw if (physical_gw or physical_no_gw) else virtual_ips
+    seen: set[str] = set()
+    return [ip for ip in ordered if not (ip in seen or seen.add(ip))]
+
+
 def parse_windows_ipconfig(text: str) -> tuple[str | None, str | None]:
     gw, ip = None, None
     for line in text.splitlines():
@@ -116,23 +173,28 @@ def detect_default_gateway() -> str | None:
     return parse_linux_proc_route(proc.read_text(encoding="utf-8", errors="replace")) if proc.is_file() else None
 
 
-def detect_local_ipv4() -> str | None:
+def detect_lan_ipv4_candidates() -> list[str]:
+    candidates: list[str] = []
     if platform.system().lower().startswith("win"):
         try:
-            _, ip = parse_windows_ipconfig(subprocess.run(["ipconfig"], capture_output=True, text=True, timeout=3, check=False).stdout)
-            if ip:
-                return ip
+            out = subprocess.run(["ipconfig"], capture_output=True, text=True, timeout=3, check=False).stdout
+            candidates.extend(parse_windows_ipconfig_lan_candidates(out))
         except OSError:
             pass
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("192.0.2.1", 80))
             ip = sock.getsockname()[0]
-            if ip and not ip.startswith("127."):
-                return ip
+            if ip and not ip.startswith(("127.", "169.254.")) and ip not in candidates:
+                candidates.append(ip)
     except OSError:
         pass
-    return None
+    return candidates
+
+
+def detect_local_ipv4() -> str | None:
+    cands = detect_lan_ipv4_candidates()
+    return cands[0] if cands else None
 
 
 def _http_json(base_url: str, path: str, method: str = "GET", payload: dict | None = None, headers: dict[str, str] | None = None, timeout: float = 5.0) -> tuple[int, dict]:
@@ -151,20 +213,64 @@ def _http_json(base_url: str, path: str, method: str = "GET", payload: dict | No
             return err.code, {"error": raw}
 
 
-def scan_subnet_for_phone(subnet_prefix: str, port: int = DEFAULT_PORT) -> str | None:
+def scan_subnet_for_phone(subnet_prefix: str, port: int = DEFAULT_PORT, timeout: float = 0.35) -> str | None:
     def probe(last: int) -> str | None:
         host = f"{subnet_prefix}.{last}"
         try:
-            code, data = _http_json(f"http://{host}:{port}", "/v1/pair/hello", timeout=0.35)
+            code, data = _http_json(f"http://{host}:{port}", "/v1/pair/hello", timeout=timeout)
             return host if code == 200 and data.get("protocol") == "madhu-pair-v1" else None
         except Exception:
             return None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
-        for res in pool.map(probe, range(1, 255)):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
+        futures = [pool.submit(probe, last) for last in range(1, 255)]
+        for fut in concurrent.futures.as_completed(futures):
+            res = fut.result()
             if res:
                 return res
     return None
+
+
+def scan_lan_for_phone(port: int = DEFAULT_PORT, prefixes: list[str] | None = None, timeout: float = 0.35) -> str | None:
+    if prefixes is None:
+        seen: set[str] = set()
+        prefixes = []
+        for ip in detect_lan_ipv4_candidates():
+            pref = ip.rsplit(".", 1)[0]
+            if pref not in seen:
+                seen.add(pref)
+                prefixes.append(pref)
+    for pref in prefixes:
+        print(f"Scanning {pref}.1-254 on port {port}...")
+        found = scan_subnet_for_phone(pref, port=port, timeout=timeout)
+        if found:
+            return found
+    return None
+
+
+def _wait_for_phone_hello(base_url: str, timeout_s: float, poll_interval_s: float = 1.0) -> dict:
+    print(f"Connecting to {base_url}...")
+    deadline = time.monotonic() + max(0.5, timeout_s)
+    last_err = "no response"
+    printed_wait = False
+    while True:
+        try:
+            code, hello = _http_json(base_url, "/v1/pair/hello", timeout=2.0)
+            if code == 200 and hello.get("ok"):
+                return hello
+            last_err = f"HTTP {code}: {hello}"
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as exc:
+            last_err = str(getattr(exc, "reason", exc))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(
+                f"Could not connect to phone pairing server at {base_url} within {timeout_s:.0f}s ({last_err}). "
+                "Verify 'Pair with PC' is open on the phone and both devices are on the same Wi-Fi."
+            )
+        if not printed_wait:
+            print(f"Waiting for phone pairing server at {base_url} ({last_err})...")
+            printed_wait = True
+        time.sleep(min(poll_interval_s, remaining))
 
 
 def load_or_create_pc_id(store_path: Path) -> str:
@@ -267,9 +373,7 @@ def pair_with_qr(
         _launch_tk_qr_window(uri, pc_name, stop_gui)
     try:
         base_url = f"http://{host}:{port}"
-        code, hello = _http_json(base_url, "/v1/pair/hello")
-        if code != 200 or not hello.get("ok"):
-            raise RuntimeError(f"Phone hello failed ({code}): {hello}")
+        hello = _wait_for_phone_hello(base_url, timeout_s=timeout_s)
         code, knock = _http_json(base_url, "/v1/pair/knock", method="POST", payload={"pc_id": pc_id, "pc_name": pc_name, "pc_nonce": nonce, "sec_hash": sha256_hex(secret)})
         if code != 200 or not knock.get("ok"):
             raise RuntimeError(f"Phone knock failed ({code}): {knock}")
@@ -289,20 +393,27 @@ def pair_with_code(
     kind, last_octet, pin = parse_short_code(short_code)
     target_host = host
     if not target_host:
-        if kind == "hotspot":
-            target_host = detect_default_gateway()
+        if kind == "lan" and last_octet is not None:
+            candidates = detect_lan_ipv4_candidates()
+            for ip in candidates:
+                cand_host = f"{ip.rsplit('.', 1)[0]}.{last_octet}"
+                try:
+                    c, h = _http_json(f"http://{cand_host}:{port}", "/v1/pair/hello", timeout=0.6)
+                    if c == 200 and h.get("ok"):
+                        target_host = cand_host
+                        break
+                except (urllib.error.URLError, OSError):
+                    continue
+            if not target_host:
+                target_host = scan_lan_for_phone(port=port) or (f"{candidates[0].rsplit('.', 1)[0]}.{last_octet}" if candidates else None)
         else:
-            local_ip = detect_local_ipv4()
-            if local_ip and last_octet is not None:
-                target_host = f"{local_ip.rsplit('.', 1)[0]}.{last_octet}"
+            target_host = scan_lan_for_phone(port=port) or detect_default_gateway()
     if not target_host:
-        raise RuntimeError("Could not resolve phone IP automatically; pass --host <phone_ip>")
+        raise RuntimeError("Could not resolve phone IP automatically via LAN scan or gateway; pass --host <phone_ip>")
 
     pc_id = load_or_create_pc_id(store_path)
     pc_name, nonce, base_url = socket.gethostname(), secrets.token_hex(8), f"http://{target_host}:{port}"
-    code, hello = _http_json(base_url, "/v1/pair/hello")
-    if code != 200 or not hello.get("ok"):
-        raise RuntimeError(f"Phone hello failed ({code}): {hello}")
+    hello = _wait_for_phone_hello(base_url, timeout_s=timeout_s)
     code, knock = _http_json(base_url, "/v1/pair/knock", method="POST", payload={"pc_id": pc_id, "pc_name": pc_name, "pc_nonce": nonce, "mode": "code"})
     if code != 200 or not knock.get("ok"):
         raise RuntimeError(f"Phone knock failed ({code}): {knock}")
@@ -330,15 +441,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--store", type=Path, default=DEFAULT_STORE, help="Trusted devices JSON output path")
     args = parser.parse_args(argv)
     code_val = args.code or (input("Enter phone pairing code (e.g. 482-915 or 104-4829): ").strip() if args.manual else None)
-    if code_val:
-        pair_with_code(code_val, host=args.host, port=args.port, store_path=args.store, timeout_s=args.timeout)
+    try:
+        if code_val:
+            pair_with_code(code_val, host=args.host, port=args.port, store_path=args.store, timeout_s=args.timeout)
+            return 0
+        if args.host:
+            host = args.host
+        elif args.scan:
+            host = scan_lan_for_phone(port=args.port)
+            if not host:
+                print(
+                    f"Error: No Madhumangal pairing server found on active LAN /24 subnet(s) on port {args.port}. "
+                    "Ensure 'Pair with PC' is open on your phone or pass --host <phone_ip>.",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            host = detect_default_gateway()
+        if not host:
+            print("Error: Could not auto-detect phone gateway. Pass --host <phone_ip>, --scan, or --code <short_code>.", file=sys.stderr)
+            return 1
+        pair_with_qr(host=host, port=args.port, store_path=args.store, timeout_s=args.timeout, show_gui=not args.no_gui)
         return 0
-    host = args.host or (scan_subnet_for_phone(detect_local_ipv4().rsplit(".", 1)[0], args.port) if args.scan and detect_local_ipv4() else None) or detect_default_gateway()
-    if not host:
-        print("Error: Could not auto-detect phone gateway. Pass --host <phone_ip>, --scan, or --code <short_code>.", file=sys.stderr)
+    except (TimeoutError, RuntimeError, ValueError, urllib.error.URLError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 1
-    pair_with_qr(host=host, port=args.port, store_path=args.store, timeout_s=args.timeout, show_gui=not args.no_gui)
-    return 0
 
 
 if __name__ == "__main__":

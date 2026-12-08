@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -61,7 +62,10 @@ class InvertedPairingServer(
         synchronized(lock) {
             if (_isRunning.value) return@runCatching _actualPort.value
             refreshCodes()
-            val ss = ServerSocket(port, 16, InetAddress.getByName("0.0.0.0"))
+            val ss = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(InetAddress.getByName("0.0.0.0"), port), 16)
+            }
             serverSocket = ss
             _actualPort.value = ss.localPort
             _remainingSeconds.value = timeoutSeconds
@@ -90,7 +94,10 @@ class InvertedPairingServer(
             }, "InvertedPairingAccept").apply { isDaemon = true; start() }
             ss.localPort
         }
-    }.onFailure { _lastError.value = it.message }
+    }.onFailure { err ->
+        val msg = err.message?.takeIf { it.isNotBlank() } ?: err::class.java.simpleName
+        _lastError.value = "Bind failed on :$port ($msg)"
+    }
 
     fun stop() {
         synchronized(lock) {

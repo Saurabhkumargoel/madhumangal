@@ -83,7 +83,11 @@ fun ZeroFirewallPairingDialog(
         )
     }
 
-    LaunchedEffect(server) { server.start() }
+    LaunchedEffect(server) {
+        withContext(Dispatchers.IO) {
+            server.start()
+        }
+    }
     DisposableEffect(server) { onDispose { server.stop() } }
 
     val isRunning by server.isRunning.collectAsState()
@@ -128,12 +132,19 @@ fun ZeroFirewallPairingDialog(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Zero-Firewall PC Pairing", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                        val listeningUrl = if (!localIp.isNullOrBlank()) "http://$localIp:$actualPort" else "http://0.0.0.0:$actualPort"
                         val badge = when {
                             pairedOutcome != null -> "Paired & token saved!"
-                            isRunning -> "Listening :$actualPort • ${remainingSec}s left"
-                            else -> lastError ?: "Server stopped"
+                            isRunning -> "Listening $listeningUrl • Code $hotspotCode • ${remainingSec}s"
+                            lastError != null -> lastError!!
+                            else -> "Starting listener on :9933..."
                         }
-                        Text(badge, fontSize = 11.sp, color = if (pairedOutcome != null) Color(0xFF10B981) else PrimaryBlue)
+                        val badgeColor = when {
+                            pairedOutcome != null -> Color(0xFF10B981)
+                            lastError != null && !isRunning -> ActiveRed
+                            else -> PrimaryBlue
+                        }
+                        Text(badge, fontSize = 11.sp, color = badgeColor)
                     }
                     TextButton(onClick = onDismiss) { Text("Close", color = TextMuted, fontSize = 12.sp) }
                 }
