@@ -121,3 +121,22 @@ def test_resolve_tg_repo_root_finds_madhu_subdir(tmp_path: Path) -> None:
 
     resolved = daemon.resolve_tg_repo_root(transcribe_dir)
     assert resolved == tg_dir.resolve()
+
+
+def test_invoke_agy_uses_canonical_argv(tmp_path: Path) -> None:
+    completed = mock.Mock(returncode=0)
+    with mock.patch("agy_runner.subprocess.run", return_value=completed) as mock_run:
+        rc = daemon.invoke_agy(tmp_path, "fix build", agy_bin="agy")
+    assert rc == 0
+    cmd = mock_run.call_args[0][0]
+    assert cmd == [
+        "agy",
+        "-p",
+        "fix build",
+        "--effort",
+        "low",
+        "--output-format",
+        "text",
+        "--dangerously-skip-permissions",
+    ]
+    assert "--yes" not in cmd

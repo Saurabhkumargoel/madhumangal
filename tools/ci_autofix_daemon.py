@@ -17,6 +17,7 @@ TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from agy_runner import run_agy  # noqa: E402
 from ci_watch_and_notify import (  # noqa: E402
     get_github_token,
     get_tg_creds,
@@ -146,15 +147,7 @@ def build_agy_prompt(repo: str, sha: str, job_name: str, log_tail: str) -> str:
 
 
 def invoke_agy(repo_dir: Path, prompt: str, agy_bin: str = "agy") -> int:
-    proc = subprocess.run(
-        [agy_bin, "--yes", prompt],
-        cwd=str(repo_dir),
-        capture_output=True,
-        text=True,
-        timeout=900,
-        check=False,
-    )
-    return proc.returncode
+    return run_agy(repo_dir, prompt, agy_bin=agy_bin, timeout=900).returncode
 
 
 def run_local_gates(repo_dir: Path, py_exe: str) -> tuple[bool, str]:

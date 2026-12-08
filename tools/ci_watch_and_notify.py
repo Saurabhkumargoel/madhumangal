@@ -12,9 +12,14 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any
+
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from http_client import request_json, request_text  # noqa: E402
 
 DEFAULT_REPO = "Saurabhkumargoel/madhumangal"
 TARGET_APKS = ("madhumangal-dev-arm64-v8a.apk", "madhumangal-dev-universal.apk")
@@ -114,9 +119,7 @@ def github_get_json(url: str, token: str = "") -> dict[str, Any]:
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+    return request_json(url, headers=headers, timeout=30)
 
 
 def github_get_text(url: str, token: str = "") -> str:
@@ -126,22 +129,17 @@ def github_get_text(url: str, token: str = "") -> str:
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+    return request_text(url, headers=headers, timeout=30)
 
 
 def send_telegram_message(token: str, chat_id: str, text: str) -> dict[str, Any]:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8")
-    req = urllib.request.Request(
+    return request_json(
         url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
         method="POST",
+        payload={"chat_id": chat_id, "text": text},
+        timeout=20,
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
 def format_success_message(repo: str, sha: str, run: dict[str, Any], release: dict[str, Any]) -> str:
