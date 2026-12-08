@@ -20,8 +20,9 @@ object ScreenScanIntentDetector {
         "what's on my screen",
         "whats on my screen",
         "what is on the screen",
-        "what's on the screen",
+        "whats on the screen",
         "what is on screen",
+        "whats on screen",
         "screenshot and read",
         "take screenshot and read",
         "capture and read screen",
@@ -101,6 +102,7 @@ object ScreenScanIntentDetector {
         val stripped = stripOptionalWakePrefix(query, botName, wakeAliases)
         val normalized = DynamicWakeWordMatcher.normalizeUnicode(stripped)
             .lowercase(Locale.ROOT)
+            .replace(APOSTROPHE_REGEX, "")
             .replace(PUNCTUATION_REGEX, " ")
             .replace(WHITESPACE_REGEX, " ")
             .trim()
@@ -237,6 +239,7 @@ object ScreenScanIntentDetector {
         }.trim()
     }
 
-    private val PUNCTUATION_REGEX = Regex("[,।.!?\\-–—\"'’]+")
+    private val APOSTROPHE_REGEX = Regex("['’]+")
+    private val PUNCTUATION_REGEX = Regex("[,।.!?\\-–—\"]+")
     private val WHITESPACE_REGEX = Regex("\\s+")
 }

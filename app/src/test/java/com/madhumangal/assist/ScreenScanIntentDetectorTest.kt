@@ -14,6 +14,7 @@ class ScreenScanIntentDetectorTest {
             "Madhu, read screen" to Pair(ScreenScanAction.READ_AND_OVERLAY, true),
             "what is on my screen" to Pair(ScreenScanAction.READ_AND_OVERLAY, true),
             "hey madhu what's on my screen?" to Pair(ScreenScanAction.READ_AND_OVERLAY, true),
+            "what’s on the screen?" to Pair(ScreenScanAction.READ_AND_OVERLAY, true),
             "screenshot and read" to Pair(ScreenScanAction.READ_AND_OVERLAY, true),
             "scan screen" to Pair(ScreenScanAction.SCAN_AND_OVERLAY, false),
             "Madhu scan qr on screen" to Pair(ScreenScanAction.SCAN_AND_OVERLAY, false)
