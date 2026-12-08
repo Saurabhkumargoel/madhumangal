@@ -2,4 +2,6 @@
     <string name="service_name">Continuous Audio Service</string>
     <string name="notification_title">Madhumangal Active</string>
     <string name="notification_text">Listening continuously in background...</string>
+    <string name="accessibility_service_label">Madhumangal Screen Text Reader</string>
+    <string name="accessibility_service_description">Reads visible on-screen text coordinates locally (100% FOSS, zero cloud upload) when you ask your assistant to read or scan the screen.</string>
 </resources>

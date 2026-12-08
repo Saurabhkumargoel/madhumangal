@@ -1,7 +1,6 @@
 package com.madhumangal
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,8 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.madhumangal.assist.FloatingAssistBubbleService
 import com.madhumangal.assist.MadhumangalVoiceInteractionSession
-import com.madhumangal.assist.ScreenCaptureManager
-import com.madhumangal.assist.ScreenQrOcrProcessor
+import com.madhumangal.assist.ScreenScanAction
+import com.madhumangal.assist.ScreenScanCoordinator
+import com.madhumangal.assist.ScreenScanIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,30 +35,6 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
-
-    private val screenCaptureManager by lazy { ScreenCaptureManager(this) }
-
-    private val screenCaptureLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) {
-            screenCaptureManager.captureOnce(
-                resultCode = result.resultCode,
-                data = data,
-                onCaptured = { bitmap ->
-                    val scanResult = ScreenQrOcrProcessor.processBitmap(bitmap)
-                    ScreenQrOcrProcessor.routeToAssistant(
-                        result = scanResult,
-                        voiceAssistantManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
-                    )
-                },
-                onError = { msg ->
-                    (applicationContext as MadhumangalApplication).voiceAssistantManager.speak(msg)
-                }
-            )
-        }
-    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -195,7 +171,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
             FloatingAssistBubbleService.ACTION_SCAN -> {
-                screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
+                val voiceManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
+                ScreenScanCoordinator.triggerHandsFreeScan(
+                    context = applicationContext,
+                    scanIntent = ScreenScanIntent(
+                        action = ScreenScanAction.SCAN_AND_OVERLAY,
+                        shouldSpeakSummary = false,
+                        prioritizeQr = true,
+                        matchedPhrase = "bubble_scan"
+                    ),
+                    voiceAssistantManager = voiceManager
+                )
             }
             FloatingAssistBubbleService.ACTION_ASK -> {
                 (applicationContext as MadhumangalApplication).voiceAssistantManager.activateAssistantMode(speakPrompt = true)

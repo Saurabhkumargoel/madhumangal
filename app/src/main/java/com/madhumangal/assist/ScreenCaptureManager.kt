@@ -15,8 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Trigger-only, RAM-only screen capture manager using MediaProjection and ImageReader.
- * Holds a single Bitmap strictly in memory (zero disk writes) and recycles it immediately
- * after processing.
+ * Registers a MediaProjection.Callback (required on Android 14+), holds a single Bitmap
+ * strictly in memory (zero disk writes), and recycles it immediately after processing.
  */
 class ScreenCaptureManager(private val context: Context) {
 
@@ -29,15 +29,24 @@ class ScreenCaptureManager(private val context: Context) {
         resultCode: Int,
         data: Intent,
         onCaptured: (Bitmap) -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        onSecurityRevoked: (() -> Unit)? = null
     ) {
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection: MediaProjection? = manager.getMediaProjection(resultCode, data)
+        val projection: MediaProjection? = try {
+            manager.getMediaProjection(resultCode, data)
+        } catch (se: SecurityException) {
+            onSecurityRevoked?.invoke()
+            onError(se.message ?: "Screen capture permission expired")
+            return
+        }
         if (projection == null) {
+            onSecurityRevoked?.invoke()
             onError("MediaProjection unavailable")
             return
         }
 
+        val mainHandler = Handler(Looper.getMainLooper())
         val metrics = context.resources.displayMetrics
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
@@ -47,11 +56,24 @@ class ScreenCaptureManager(private val context: Context) {
         val handled = AtomicBoolean(false)
         var virtualDisplay: VirtualDisplay? = null
 
+        val projectionCallback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                if (handled.compareAndSet(false, true)) {
+                    runCatching { virtualDisplay?.release() }
+                    runCatching { imageReader.close() }
+                }
+            }
+        }
+
         val cleanup = {
+            runCatching { projection.unregisterCallback(projectionCallback) }
             runCatching { virtualDisplay?.release() }
             runCatching { imageReader.close() }
             runCatching { projection.stop() }
         }
+
+        // Android 14+ requires registering a MediaProjection.Callback before createVirtualDisplay().
+        runCatching { projection.registerCallback(projectionCallback, mainHandler) }
 
         imageReader.setOnImageAvailableListener({ reader ->
             if (!handled.compareAndSet(false, true)) return@setOnImageAvailableListener
@@ -89,17 +111,30 @@ class ScreenCaptureManager(private val context: Context) {
                 bitmap?.recycle()
                 cleanup()
             }
-        }, Handler(Looper.getMainLooper()))
+        }, mainHandler)
 
-        virtualDisplay = projection.createVirtualDisplay(
-            "MadhumangalRamScreenCapture",
-            width,
-            height,
-            densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader.surface,
-            null,
-            Handler(Looper.getMainLooper())
-        )
+        try {
+            virtualDisplay = projection.createVirtualDisplay(
+                "MadhumangalRamScreenCapture",
+                width,
+                height,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader.surface,
+                null,
+                mainHandler
+            )
+        } catch (se: SecurityException) {
+            if (handled.compareAndSet(false, true)) {
+                cleanup()
+                onSecurityRevoked?.invoke()
+                onError(se.message ?: "Screen capture permission required")
+            }
+        } catch (e: Exception) {
+            if (handled.compareAndSet(false, true)) {
+                cleanup()
+                onError(e.message ?: "Screen capture failed")
+            }
+        }
     }
 }

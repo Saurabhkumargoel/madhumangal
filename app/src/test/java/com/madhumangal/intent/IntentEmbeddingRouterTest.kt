@@ -22,6 +22,10 @@ class IntentEmbeddingRouterTest {
 
         val scanMatch = router.route("scan qr code")
         assertEquals(IntentTarget.MODE_SCAN, scanMatch.target)
+
+        assertEquals(IntentTarget.MODE_SCAN, router.route("read screen").target)
+        assertEquals(IntentTarget.MODE_SCAN, router.route("screen padho").target)
+        assertEquals(IntentTarget.MODE_SCAN, router.route("स्क्रीन पढ़ो").target)
     }
 
     @Test

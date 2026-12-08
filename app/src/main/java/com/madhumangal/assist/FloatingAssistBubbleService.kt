@@ -14,6 +14,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.madhumangal.MadhumangalApplication
 import com.madhumangal.MainActivity
 import kotlin.math.abs
 
@@ -149,6 +150,22 @@ class FloatingAssistBubbleService : Service() {
     private fun triggerAction(action: String) {
         isExpanded = false
         expandedMenu?.visibility = View.GONE
+        if (action == ACTION_SCAN) {
+            val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+            if (vm != null) {
+                ScreenScanCoordinator.triggerHandsFreeScan(
+                    context = applicationContext,
+                    scanIntent = ScreenScanIntent(
+                        action = ScreenScanAction.SCAN_AND_OVERLAY,
+                        shouldSpeakSummary = false,
+                        prioritizeQr = true,
+                        matchedPhrase = "bubble_scan"
+                    ),
+                    voiceAssistantManager = vm
+                )
+                return
+            }
+        }
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_BUBBLE_ACTION, action)

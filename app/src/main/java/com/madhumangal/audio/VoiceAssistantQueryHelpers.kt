@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import com.madhumangal.assist.ScreenScanAction
+import com.madhumangal.assist.ScreenScanIntent
+import com.madhumangal.assist.ScreenScanIntentDetector
 import com.madhumangal.core.audio.AudioRecordingState
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.plugins.voiceinterrupter.DynamicWakeWordMatcher
@@ -111,6 +114,13 @@ internal object VoiceAssistantQueryHelpers {
     fun splitTtsSentences(cleanText: String): List<String> =
         cleanText.split(Regex("(?<=[.?!।\n])\\s+")).map { it.trim() }.filter { it.isNotBlank() }
             .ifEmpty { listOf(cleanText) }
+
+    fun detectScreenScanIntent(query: String, prefs: UserPreferences): ScreenScanIntent? {
+        val botName = prefs.customBotName.trim().ifBlank { "Madhu" }
+        val aliases = buildWakeAliases(prefs, botName)
+        val detected = ScreenScanIntentDetector.detect(query, botName, aliases)
+        return detected.takeIf { it.action != ScreenScanAction.NONE }
+    }
 
     /**
      * Resolves deterministic local/utility voice queries synchronously; returns null if AI delegation is needed.
