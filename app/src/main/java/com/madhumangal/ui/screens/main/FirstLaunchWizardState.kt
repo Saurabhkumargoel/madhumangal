@@ -61,11 +61,9 @@ object FirstLaunchWizardReducer {
     }
 
     fun selectBotLanguage(state: FirstLaunchWizardState, lang: String): FirstLaunchWizardState {
-        val normalized = lang.trim().lowercase().takeIf { it in SUPPORTED_BOT_LANGUAGE_SET } ?: DEFAULT_BOT_LANGUAGE
+        val normalized = lang.trim().lowercase().takeIf { it in SUPPORTED_BOT_LANGUAGES } ?: DEFAULT_BOT_LANGUAGE
         return state.copy(botLanguage = normalized)
     }
-
-    private val DEFAULT_BOT_LANGUAGE_SET = SUPPORTED_BOT_LANGUAGES
 
     fun updateAssistantName(state: FirstLaunchWizardState, name: String): FirstLaunchWizardState =
         state.copy(assistantName = name)
