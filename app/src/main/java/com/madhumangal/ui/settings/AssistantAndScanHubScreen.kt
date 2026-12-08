@@ -94,7 +94,7 @@ fun AssistantAndScanHubScreen(
                     }.isSuccess
                     if (!opened) {
                         runCatching {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPLICATIONS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }.onFailure {
                             Toast.makeText(context, "Open Android Settings > Apps > Default apps > Digital assistant", Toast.LENGTH_LONG).show()
                         }
