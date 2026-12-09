@@ -1,10 +1,21 @@
 package com.madhumangal.assist
 
+import android.content.res.Resources
+import android.os.Build
+import android.view.WindowInsets
+import android.view.WindowManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class BubblePoint(val x: Int, val y: Int)
+
+internal data class BubbleDisplayBounds(
+    val widthPx: Int,
+    val heightPx: Int,
+    val navBarHeightPx: Int,
+    val statusBarHeightPx: Int
+)
 
 /**
  * Pure coordinate math for [FloatingAssistBubbleService] spawn and edge-snapping.
@@ -49,6 +60,38 @@ object FloatingBubblePositioner {
             .coerceAtLeast(minY)
         val clampedY = currentY.coerceIn(minY, maxY)
         return BubblePoint(x = snappedX, y = clampedY)
+    }
+
+    internal fun resolveDisplayBounds(wm: WindowManager, resources: Resources): BubbleDisplayBounds {
+        val metrics = resources.displayMetrics
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            val insets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.navigationBars() or WindowInsets.Type.statusBars()
+            )
+            val navInsets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.navigationBars()
+            )
+            val statusInsets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.statusBars()
+            )
+            return BubbleDisplayBounds(
+                widthPx = bounds.width(),
+                heightPx = bounds.height(),
+                navBarHeightPx = navInsets.bottom.coerceAtLeast(insets.bottom - statusInsets.top),
+                statusBarHeightPx = statusInsets.top
+            )
+        }
+        val navResId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val navH = if (navResId > 0) resources.getDimensionPixelSize(navResId) else 0
+        val statusResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusH = if (statusResId > 0) resources.getDimensionPixelSize(statusResId) else 0
+        return BubbleDisplayBounds(
+            widthPx = metrics.widthPixels,
+            heightPx = metrics.heightPixels,
+            navBarHeightPx = navH,
+            statusBarHeightPx = statusH
+        )
     }
 }
 

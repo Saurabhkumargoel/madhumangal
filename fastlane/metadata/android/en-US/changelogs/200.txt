@@ -1,0 +1,1 @@
+v0.2.0: Floating 48dp assistant pill (Mic, Interrupt, OCR, Expand), local bitmap OCR & voice overlay fixes, semantic ask cache & embeddings viewer, Smart/Advanced/Dev tier polish, and Madhumangal Connect desktop pairing.

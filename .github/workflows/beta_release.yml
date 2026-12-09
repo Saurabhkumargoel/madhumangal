@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Beta release tag (e.g. v0.1.0-beta.1)"
+        description: "Beta release tag (e.g. v0.2.0-beta.1)"
         required: false
         type: string
         default: ""
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${INPUT_TAG:-v0.1.0-beta.${GITHUB_RUN_NUMBER}}"
+            TAG="${INPUT_TAG:-v0.2.0-beta.${GITHUB_RUN_NUMBER}}"
           else
             TAG="${GITHUB_REF_NAME}"
           fi

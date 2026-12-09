@@ -1,45 +1,51 @@
 package com.madhumangal.assist
 
+import android.Manifest
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.core.content.ContextCompat
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.MainActivity
 import com.madhumangal.R
+import com.madhumangal.audio.AudioRecordingService
+import com.madhumangal.core.audio.AudioRecordingState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Floating collapsible overlay bubble (SYSTEM_ALERT_WINDOW, opt-in via Settings or Assistant Mode).
- * Spawns at bottom-right with safe navigation bar margin and expands into Listen, Screen Capture,
- * Screen Record, Ask, and Stop Bubble actions.
+ * Floating collapsible assistant overlay (SYSTEM_ALERT_WINDOW, opt-in via Settings or Assistant Mode).
+ * Defaults to a >= 48dp minimized floating pill with Mic, Interrupt, OCR, and Expand controls,
+ * and expands on touch into a full action card while keeping FLAG_NOT_FOCUSABLE when minimized.
  */
 class FloatingAssistBubbleService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var rootView: LinearLayout? = null
-    private var expandedMenu: LinearLayout? = null
+    private var bubbleViews: FloatingBubbleViews? = null
     private var isExpanded = false
     private var backCallback: OnBackInvokedCallback? = null
     private lateinit var layoutParams: WindowManager.LayoutParams
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var stateObserverJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,16 +59,17 @@ class FloatingAssistBubbleService : Service() {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
         val density = resources.displayMetrics.density
-        val defaultBubblePx = (52 * density).toInt()
+        val defaultPillWidthPx = (280 * density).toInt()
+        val defaultPillHeightPx = (FloatingAssistBubbleViewBuilder.MIN_PILL_HEIGHT_DP * density).toInt()
         val marginPx = (16 * density).toInt()
-        val (screenW, screenH, navBarH) = resolveDisplayBounds(wm)
+        val bounds = FloatingBubblePositioner.resolveDisplayBounds(wm, resources)
         val initialPos = FloatingBubblePositioner.computeDefaultBottomRightPosition(
-            screenWidthPx = screenW,
-            screenHeightPx = screenH,
-            bubbleWidthPx = defaultBubblePx,
-            bubbleHeightPx = defaultBubblePx,
+            screenWidthPx = bounds.widthPx,
+            screenHeightPx = bounds.heightPx,
+            bubbleWidthPx = defaultPillWidthPx,
+            bubbleHeightPx = defaultPillHeightPx,
             marginPx = marginPx,
-            navBarHeightPx = navBarH
+            navBarHeightPx = bounds.navBarHeightPx
         )
         layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -75,13 +82,33 @@ class FloatingAssistBubbleService : Service() {
             x = initialPos.x
             y = initialPos.y
         }
-        rootView = buildBubbleView()
-        wm.addView(rootView, layoutParams)
+
+        val appTitle = runCatching { getString(R.string.app_name) }.getOrDefault("Assistant")
+        val views = FloatingAssistBubbleViewBuilder.build(
+            context = this,
+            title = appTitle,
+            screenWidthPx = bounds.widthPx,
+            onBackPressed = { if (isExpanded) setExpanded(false) },
+            onToggleMic = { toggleListening() },
+            onToggleMute = { toggleMuteMic() },
+            onInterrupt = { interruptAssistant() },
+            onOcr = { triggerAction(ACTION_SCREEN_CAPTURE, collapseAfter = isExpanded) },
+            onExpand = { setExpanded(true) },
+            onCollapse = { setExpanded(false) },
+            onScreenRecord = { triggerAction(ACTION_SCREEN_RECORD, collapseAfter = true) },
+            onAsk = { triggerAction(ACTION_ASK, collapseAfter = true) },
+            onOpenApp = { triggerAction(ACTION_OPEN_APP, collapseAfter = true) },
+            onStopBubble = { stopBubbleCleanly() }
+        )
+        attachDragAndTap(views.pillBodyHandle)
+        bubbleViews = views
+        wm.addView(views.rootContainer, layoutParams)
+        startObservingAssistantState()
         FloatingBubbleState.markStarted()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Settings.canDrawOverlays(this) || rootView == null) {
+        if (!Settings.canDrawOverlays(this) || bubbleViews == null) {
             stopBubbleCleanly()
             return START_NOT_STICKY
         }
@@ -90,88 +117,63 @@ class FloatingAssistBubbleService : Service() {
     }
 
     override fun onDestroy() {
+        stateObserverJob?.cancel()
+        serviceScope.cancel()
         removeOverlayViews()
         FloatingBubbleState.markStopped()
         super.onDestroy()
     }
 
-    private fun buildBubbleView(): LinearLayout {
-        val density = resources.displayMetrics.density
-        val pad = (12 * density).toInt()
-        val container = object : LinearLayout(this) {
-            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if (isExpanded && event.keyCode == KeyEvent.KEYCODE_BACK) {
-                    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                        setExpanded(false)
-                    }
-                    return true
-                }
-                return super.dispatchKeyEvent(event)
+    private fun startObservingAssistantState() {
+        stateObserverJob?.cancel()
+        val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+        val speakingFlow = vm?.isBotSpeaking ?: MutableStateFlow(false)
+        val thinkingFlow = vm?.isAiThinking ?: MutableStateFlow(false)
+        stateObserverJob = serviceScope.launch {
+            combine(
+                AudioRecordingState.isRunning,
+                AudioRecordingState.isMicMuted,
+                speakingFlow,
+                thinkingFlow
+            ) { running, muted, speaking, thinking ->
+                listOf(running, muted, speaking, thinking)
+            }.collect { state ->
+                bubbleViews?.updateState(
+                    isListening = state[0],
+                    isMuted = state[1],
+                    isBotSpeaking = state[2],
+                    isAiThinking = state[3]
+                )
             }
-        }.apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isFocusable = true
-            isFocusableInTouchMode = true
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6141820"))
-                cornerRadius = 28 * density
-                setStroke((1 * density).toInt(), Color.parseColor("#4DFFFFFF"))
-            }
-            setPadding(pad, pad / 2, pad, pad / 2)
-        }
-
-        val bubbleIcon = TextView(this).apply {
-            text = "M"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
-        }
-        attachDragAndTap(bubbleIcon)
-        container.addView(bubbleIcon)
-
-        val menu = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            visibility = View.GONE
-        }
-        menu.addView(actionButton("Listen") { triggerAction(ACTION_LISTEN) })
-        menu.addView(iconActionButton(R.drawable.ic_screenshot_capture, "Screen Capture") { triggerAction(ACTION_SCREEN_CAPTURE) })
-        menu.addView(iconActionButton(R.drawable.ic_screen_record, "Screen Record") { triggerAction(ACTION_SCREEN_RECORD) })
-        menu.addView(actionButton("Ask") { triggerAction(ACTION_ASK) })
-        menu.addView(actionButton("App") { triggerAction(ACTION_OPEN_APP) })
-        menu.addView(actionButton("Stop", "#FCA5A5") { stopBubbleCleanly() })
-        expandedMenu = menu
-        container.addView(menu)
-        return container
-    }
-
-    private fun iconActionButton(drawableRes: Int, description: String, onClick: () -> Unit): ImageButton {
-        val sizePx = (32 * resources.displayMetrics.density).toInt()
-        val padPx = (6 * resources.displayMetrics.density).toInt()
-        return ImageButton(this).apply {
-            setImageResource(drawableRes)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = description
-            background = null
-            setPadding(padPx, padPx, padPx, padPx)
-            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
-            setOnClickListener { onClick() }
         }
     }
 
-    private fun actionButton(
-        label: String,
-        textColorHex: String = "#93C5FD",
-        onClick: () -> Unit
-    ): TextView {
-        val density = resources.displayMetrics.density
-        return TextView(this).apply {
-            text = label
-            setTextColor(Color.parseColor(textColorHex))
-            textSize = 13f
-            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-            setOnClickListener { onClick() }
+    private fun toggleListening() {
+        val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+        if (AudioRecordingState.isRunning.value) {
+            vm?.stopBotListening(stopService = true)
+            return
         }
+        val hasMicPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasMicPermission) {
+            AudioRecordingService.start(applicationContext)
+            vm?.activateAssistantMode(speakPrompt = false)
+        } else {
+            triggerAction(ACTION_LISTEN, collapseAfter = true)
+        }
+    }
+
+    private fun toggleMuteMic() {
+        val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager ?: return
+        vm.setMicMuted(!AudioRecordingState.isMicMuted.value)
+    }
+
+    private fun interruptAssistant() {
+        val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager ?: return
+        vm.interruptAi()
     }
 
     private fun attachDragAndTap(handle: View) {
@@ -197,12 +199,14 @@ class FloatingAssistBubbleService : Service() {
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
                     layoutParams.x = initialX + dx
                     layoutParams.y = initialY + dy
-                    rootView?.let { runCatching { windowManager?.updateViewLayout(it, layoutParams) } }
+                    bubbleViews?.rootContainer?.let {
+                        runCatching { windowManager?.updateViewLayout(it, layoutParams) }
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        toggleExpanded()
+                        setExpanded(!isExpanded)
                     } else {
                         snapToEdge()
                     }
@@ -215,86 +219,62 @@ class FloatingAssistBubbleService : Service() {
 
     private fun snapToEdge() {
         val wm = windowManager ?: return
-        val view = rootView ?: return
+        val view = bubbleViews?.rootContainer ?: return
         val density = resources.displayMetrics.density
         val marginPx = (16 * density).toInt()
-        val defaultSize = (52 * density).toInt()
-        val bubbleW = view.width.takeIf { it > 0 } ?: defaultSize
-        val bubbleH = view.height.takeIf { it > 0 } ?: defaultSize
-        val (screenW, screenH, navBarH, statusBarH) = resolveDisplayBounds(wm)
+        val defaultW = (280 * density).toInt()
+        val defaultH = (FloatingAssistBubbleViewBuilder.MIN_PILL_HEIGHT_DP * density).toInt()
+        val bubbleW = view.width.takeIf { it > 0 } ?: defaultW
+        val bubbleH = view.height.takeIf { it > 0 } ?: defaultH
+        val bounds = FloatingBubblePositioner.resolveDisplayBounds(wm, resources)
         val snapped = FloatingBubblePositioner.snapToNearestHorizontalEdge(
             currentX = layoutParams.x,
             currentY = layoutParams.y,
-            screenWidthPx = screenW,
-            screenHeightPx = screenH,
+            screenWidthPx = bounds.widthPx,
+            screenHeightPx = bounds.heightPx,
             bubbleWidthPx = bubbleW,
             bubbleHeightPx = bubbleH,
             marginPx = marginPx,
-            navBarHeightPx = navBarH,
-            statusBarHeightPx = statusBarH
+            navBarHeightPx = bounds.navBarHeightPx,
+            statusBarHeightPx = bounds.statusBarHeightPx
         )
         layoutParams.x = snapped.x
         layoutParams.y = snapped.y
         runCatching { wm.updateViewLayout(view, layoutParams) }
     }
 
-    private fun resolveDisplayBounds(wm: WindowManager): DisplayBounds {
-        val metrics = resources.displayMetrics
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = wm.currentWindowMetrics.bounds
-            val insets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.navigationBars() or WindowInsets.Type.statusBars()
-            )
-            val navInsets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.navigationBars()
-            )
-            val statusInsets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.statusBars()
-            )
-            return DisplayBounds(
-                widthPx = bounds.width(),
-                heightPx = bounds.height(),
-                navBarHeightPx = navInsets.bottom.coerceAtLeast(insets.bottom - statusInsets.top),
-                statusBarHeightPx = statusInsets.top
-            )
-        }
-        val navResId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        val navH = if (navResId > 0) resources.getDimensionPixelSize(navResId) else 0
-        val statusResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        val statusH = if (statusResId > 0) resources.getDimensionPixelSize(statusResId) else 0
-        return DisplayBounds(
-            widthPx = metrics.widthPixels,
-            heightPx = metrics.heightPixels,
-            navBarHeightPx = navH,
-            statusBarHeightPx = statusH
-        )
+    private fun clampExpandedInsideScreen() {
+        val wm = windowManager ?: return
+        val view = bubbleViews?.rootContainer ?: return
+        val density = resources.displayMetrics.density
+        val marginPx = (12 * density).toInt()
+        val bounds = FloatingBubblePositioner.resolveDisplayBounds(wm, resources)
+        val w = view.width.takeIf { it > 0 } ?: (320 * density).toInt()
+        val h = view.height.takeIf { it > 0 } ?: (220 * density).toInt()
+        val maxX = (bounds.widthPx - w - marginPx).coerceAtLeast(marginPx)
+        val minY = (bounds.statusBarHeightPx + marginPx).coerceAtLeast(marginPx)
+        val maxY = (bounds.heightPx - h - bounds.navBarHeightPx - marginPx).coerceAtLeast(minY)
+        layoutParams.x = layoutParams.x.coerceIn(marginPx, maxX)
+        layoutParams.y = layoutParams.y.coerceIn(minY, maxY)
+        runCatching { wm.updateViewLayout(view, layoutParams) }
     }
 
-    private data class DisplayBounds(
-        val widthPx: Int,
-        val heightPx: Int,
-        val navBarHeightPx: Int,
-        val statusBarHeightPx: Int
-    )
-
-    private fun toggleExpanded() {
-        setExpanded(!isExpanded)
-    }
-
-    private fun setExpanded(expanded: Boolean) {
+    internal fun setExpanded(expanded: Boolean) {
         isExpanded = expanded
-        expandedMenu?.visibility = if (expanded) View.VISIBLE else View.GONE
+        val views = bubbleViews ?: return
+        views.minimizedPill.visibility = if (expanded) View.GONE else View.VISIBLE
+        views.expandedCard.visibility = if (expanded) View.VISIBLE else View.GONE
         if (expanded) {
             layoutParams.flags = layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-            rootView?.let {
-                runCatching { windowManager?.updateViewLayout(it, layoutParams) }
-                it.requestFocus()
-            }
+            runCatching { windowManager?.updateViewLayout(views.rootContainer, layoutParams) }
+            views.rootContainer.requestFocus()
             registerBackCallback()
+            views.rootContainer.post { clampExpandedInsideScreen() }
         } else {
             unregisterBackCallback()
             layoutParams.flags = layoutParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            rootView?.let { runCatching { windowManager?.updateViewLayout(it, layoutParams) } }
+            runCatching { windowManager?.updateViewLayout(views.rootContainer, layoutParams) }
+            views.rootContainer.post { snapToEdge() }
         }
     }
 
@@ -308,20 +288,18 @@ class FloatingAssistBubbleService : Service() {
     private fun removeOverlayViews() {
         unregisterBackCallback()
         isExpanded = false
-        expandedMenu?.visibility = View.GONE
-        rootView?.let { view ->
+        bubbleViews?.rootContainer?.let { view ->
             runCatching { windowManager?.removeViewImmediate(view) }
                 .onFailure { runCatching { windowManager?.removeView(view) } }
         }
-        rootView = null
-        expandedMenu = null
+        bubbleViews = null
     }
 
     private fun registerBackCallback() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
             val cb = OnBackInvokedCallback { setExpanded(false) }
             backCallback = cb
-            rootView?.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+            bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 cb
             )
@@ -331,14 +309,14 @@ class FloatingAssistBubbleService : Service() {
     private fun unregisterBackCallback() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { cb ->
-                runCatching { rootView?.findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
+                runCatching { bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
             }
             backCallback = null
         }
     }
 
-    private fun triggerAction(action: String) {
-        setExpanded(false)
+    private fun triggerAction(action: String, collapseAfter: Boolean) {
+        if (collapseAfter) setExpanded(false)
         if (action == ACTION_SCREEN_CAPTURE || action == ACTION_SCREEN_RECORD || action == ACTION_SCAN) {
             val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
             if (vm != null) {
