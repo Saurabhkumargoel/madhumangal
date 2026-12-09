@@ -221,6 +221,8 @@ internal object FloatingAssistBubbleViewBuilder {
             gravity = Gravity.CENTER
             minWidth = hitTargetPx
             minHeight = hitTargetPx
+            minimumWidth = hitTargetPx
+            minimumHeight = hitTargetPx
             setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
             background = pillDrawable("#22FFFFFF", "#44FFFFFF", 14f, density)
             contentDescription = "Minimize overlay to pill"
@@ -310,6 +312,8 @@ internal object FloatingAssistBubbleViewBuilder {
             gravity = Gravity.CENTER
             minWidth = (44 * density).toInt()
             minHeight = hitPx
+            minimumWidth = (44 * density).toInt()
+            minimumHeight = hitPx
             setPadding(hPad, 0, hPad, 0)
             contentDescription = description
             layoutParams = LinearLayout.LayoutParams(
@@ -339,6 +343,7 @@ internal object FloatingAssistBubbleViewBuilder {
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             minHeight = minHeightPx
+            minimumHeight = minHeightPx
             setPadding(hPad, 0, hPad, 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
