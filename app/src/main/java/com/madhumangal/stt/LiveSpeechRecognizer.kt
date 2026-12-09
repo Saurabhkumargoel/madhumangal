@@ -167,6 +167,10 @@ class LiveSpeechRecognizer(
                     }
 
                     override fun onRmsChanged(rmsdB: Float) {
+                        if (AudioRecordingState.isMicMuted.value || !AudioRecordingState.isRunning.value) {
+                            AudioRecordingState.clearLiveAudioLevels()
+                            return
+                        }
                         if (!AudioRecordingState.isAudioRecordCapturing.value) {
                             AudioRecordingState.currentAmplitude.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                             AudioRecordingState.currentDb.value = (-45 + (rmsdB * 3f).toInt()).coerceIn(-60, 0)

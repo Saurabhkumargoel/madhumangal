@@ -180,6 +180,10 @@ internal object AudioLivePipelineHelper {
     }
 
     fun updateLevelMeters(audioBuffer: ByteArray, length: Int) {
+        if (AudioRecordingState.isMicMuted.value || !AudioRecordingState.isRunning.value) {
+            AudioRecordingState.clearLiveAudioLevels()
+            return
+        }
         var maxAmp = 0
         var i = 0
         while (i < length - 1) {

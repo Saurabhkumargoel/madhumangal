@@ -115,13 +115,14 @@ def run_op(
     max_retries: int = 1,
     watch_ci: bool = False,
     require_green_head: bool = False,
+    sha_override: str | None = None,
     repo: str = DEFAULT_REPO,
     dry_run: bool = False,
     lock_timeout_sec: int = 30,
 ) -> int:
     """Execute agy under master_ops.lock with UTF-8 env, optional retry, and optional CI watch."""
     if require_green_head:
-        sha = get_head_sha(repo_root)
+        sha = (sha_override or "").strip() or get_head_sha(repo_root)
         is_green, msg = check_head_ci_green(repo=repo, sha=sha, repo_root=repo_root)
         if not is_green:
             print(f"[agy_op_runner] --require-green-head blocked launch: {msg}", file=sys.stderr)
@@ -183,7 +184,7 @@ def run_op(
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run agy safely for master_ops with UTF-8 env and lock.")
-    group = parser.add_mutually_exclusive_group(required=True)
+    group = parser.add_mutually_exclusive_group(required=False)
     group.add_argument("--prompt-file", type=Path, help="Path to UTF-8 prompt file")
     group.add_argument("--prompt", type=str, help="Inline prompt string")
     parser.add_argument("--effort", default=CANONICAL_AGY_EFFORT, help="agy effort level (default: low)")
@@ -192,6 +193,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--require-green-head",
         action="store_true",
         help="Verify latest Android CI on HEAD is green before launching agy",
+    )
+    parser.add_argument(
+        "--sha",
+        type=str,
+        default=None,
+        help="Explicit commit SHA for --require-green-head check (defaults to git HEAD)",
     )
     parser.add_argument("--retry-on-fail", action="store_true", help="Retry once if agy exits non-zero")
     parser.add_argument("--max-retries", type=int, default=1, help="Max retries when --retry-on-fail is set")
@@ -207,6 +214,18 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["PYTHONUTF8"] = "1"
     os.environ["PYTHONIOENCODING"] = "utf-8"
     args = parse_args(argv)
+    repo_root = args.repo_root.resolve()
+    if args.prompt_file is None and args.prompt is None:
+        if args.require_green_head:
+            sha = (args.sha or "").strip() or get_head_sha(repo_root)
+            is_green, msg = check_head_ci_green(repo=args.repo, sha=sha, repo_root=repo_root)
+            if not is_green:
+                print(f"[agy_op_runner] --require-green-head blocked launch: {msg}", file=sys.stderr)
+                return 1
+            print(f"[agy_op_runner] {msg}")
+            return 0
+        print("Either --prompt-file, --prompt, or --require-green-head is required.", file=sys.stderr)
+        return 2
     if args.prompt_file is not None:
         prompt = args.prompt_file.read_text(encoding="utf-8-sig").strip()
     else:
@@ -215,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Prompt cannot be empty.", file=sys.stderr)
         return 2
     return run_op(
-        repo_root=args.repo_root.resolve(),
+        repo_root=repo_root,
         prompt=prompt,
         effort=args.effort,
         agy_bin=args.agy_bin,
@@ -224,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         max_retries=args.max_retries,
         watch_ci=args.watch_ci,
         require_green_head=args.require_green_head,
+        sha_override=args.sha,
         repo=args.repo,
         dry_run=args.dry_run,
     )

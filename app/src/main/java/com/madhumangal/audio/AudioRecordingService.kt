@@ -174,6 +174,7 @@ class AudioRecordingService : Service() {
             vadFrameTracker.reset()
 
             AudioRecordingState.isRunning.value = true; AudioRecordingState.isAudioRecordCapturing.value = false
+            AudioRecordingState.isMicMuted.value = false
             AudioRecordingState.currentSessionId.value = "session_$sessionTimestamp"; AudioRecordingState.statusMessage.value = "RECORDING LIVE"
             AudioRecordingState.elapsedSeconds.value = 0L; AudioRecordingState.liveTranscript.value = ""; AudioRecordingState.liveSttError.value = null
 
@@ -271,7 +272,7 @@ class AudioRecordingService : Service() {
                 while (isRecording && !Thread.currentThread().isInterrupted) {
                     val record = audioRecord ?: break
                     val read = try { record.read(audioBuffer, 0, audioBuffer.size) } catch (_: Throwable) { -1 }
-                    if (read > 0 && isRecording && !isSttPausedForTts) {
+                    if (read > 0 && isRecording && !isSttPausedForTts && !AudioRecordingState.isMicMuted.value) {
                         val dualFrame = dualBusSplitter.split(audioBuffer, read)
                         val analysisPcm = dualFrame.analysisPcm16kHz
                         vadFrameTracker.markSpeechFrame(analysisPcm.size, vadFrameTracker.isSpeechFrame(analysisPcm, analysisPcm.size))
@@ -288,54 +289,36 @@ class AudioRecordingService : Service() {
     }
 
     fun stopRecording() {
-        val wasRecording: Boolean
-        val threadToJoin: Thread?
-        val micDecision = activeMicDecision
-        val activeTs = sessionTimestamp
-        val startedMs = sessionStartTimeMillis
-        val checkpointId = liveCheckpointSegmentId
+        val wasRecording: Boolean; val threadToJoin: Thread?; val micDecision = activeMicDecision
+        val activeTs = sessionTimestamp; val startedMs = sessionStartTimeMillis; val checkpointId = liveCheckpointSegmentId
         val activeGoogleError = AudioRecordingState.liveSttError.value
         val activeSttModel = latestPrefs?.selectedSttModel ?: UserPreferences.STT_MODEL_GOOGLE_SPEECH
         synchronized(lifecycleLock) {
-            wasRecording = isRecording
-            isRecording = false
-            AudioRecordingState.reset()
-            startPipelineJob?.cancel(); startPipelineJob = null
-            timerJob?.cancel(); timerJob = null
+            wasRecording = isRecording; isRecording = false; AudioRecordingState.reset()
+            startPipelineJob?.cancel(); startPipelineJob = null; timerJob?.cancel(); timerJob = null
             threadToJoin = recordingThread; recordingThread = null
         }
 
         AudioLivePipelineHelper.releaseSilently { threadToJoin?.interrupt(); threadToJoin?.join(500) }
         mainHandler.post { AudioLivePipelineHelper.releaseSilently { liveSpeechRecognizer?.stopListening(); liveSpeechRecognizer = null } }
         AudioLivePipelineHelper.releaseSilently {
-            liveSttPluginSession?.close()
-            voskLiveTranscriber?.flushRemaining(); voskLiveTranscriber?.close()
+            liveSttPluginSession?.close(); voskLiveTranscriber?.flushRemaining(); voskLiveTranscriber?.close()
         }
         liveSttPluginSession = null; voskLiveTranscriber = null
-
-        AudioLivePipelineHelper.releaseSilently { acousticEchoCanceler?.release() }
-        acousticEchoCanceler = null
-        AudioLivePipelineHelper.releaseSilently { audioRecord?.stop(); audioRecord?.release() }
-        audioRecord = null
+        AudioLivePipelineHelper.releaseSilently { acousticEchoCanceler?.release() }; acousticEchoCanceler = null
+        AudioLivePipelineHelper.releaseSilently { audioRecord?.stop(); audioRecord?.release() }; audioRecord = null
         isSttPausedForTts = false
 
-        val liveText = LiveTranscriptBus.finishSession(clearTranscript = false)
-        val cycleText = speechAccumulator.consumeCycleSpeech()
-        val accumulatedLive = liveText.ifBlank { cycleText }
-
+        val accumulatedLive = LiveTranscriptBus.finishSession(clearTranscript = false).ifBlank { speechAccumulator.consumeCycleSpeech() }
         if (wasRecording) {
             LiveSessionFinalizer.persistStopOutcome(
-                appContext = applicationContext, micDecision = micDecision,
-                flushBuffer = { bufferManager.flushSegment() }, sessionTimestamp = activeTs,
-                startTimeMillis = startedMs, accumulatedLiveText = accumulatedLive,
-                selectedSttModel = activeSttModel, activeGoogleError = activeGoogleError,
-                checkpointSegmentId = checkpointId
+                appContext = applicationContext, micDecision = micDecision, flushBuffer = { bufferManager.flushSegment() },
+                sessionTimestamp = activeTs, startTimeMillis = startedMs, accumulatedLiveText = accumulatedLive,
+                selectedSttModel = activeSttModel, activeGoogleError = activeGoogleError, checkpointSegmentId = checkpointId
             )
             AppLogger.i("AUDIO", "Recording stopped and buffer flushed")
         }
-
-        AudioServiceNotificationHelper.stopForegroundAndCancel(this, NOTIFICATION_ID)
-        stopSelf()
+        AudioServiceNotificationHelper.stopForegroundAndCancel(this, NOTIFICATION_ID); stopSelf()
     }
 
     private fun onAudioSegmentSaved(file: File, startMs: Long, endMs: Long, dur: Int, overlap: Int, speech: String) {
@@ -347,19 +330,18 @@ class AudioRecordingService : Service() {
     }
 
     fun pauseSttForTts() {
-        isSttPausedForTts = true
-        AudioRecordingState.isSpeechDetected.value = false
+        isSttPausedForTts = true; AudioRecordingState.isSpeechDetected.value = false
         mainHandler.post {
             AudioLivePipelineHelper.releaseSilently { liveSpeechRecognizer?.stopListening() }
             if (activeMicDecision.useExternalSpeechRecognizer) {
-                AudioLivePipelineHelper.releaseSilently { liveSttPluginSession?.close() }
-                liveSttPluginSession = null
+                AudioLivePipelineHelper.releaseSilently { liveSttPluginSession?.close() }; liveSttPluginSession = null
             }
         }
     }
 
     fun resumeSttAfterTts() {
         isSttPausedForTts = false
+        if (AudioRecordingState.isMicMuted.value) return
         LiveSessionFinalizer.resumeExternalSttAfterTts(
             appContext = applicationContext, prefs = latestPrefs, micDecision = activeMicDecision,
             serviceScope = serviceScope, mainHandler = mainHandler, isStillActive = { isRecording && !isSttPausedForTts },
@@ -379,12 +361,30 @@ class AudioRecordingService : Service() {
         @Volatile var instance: AudioRecordingService? = null
             private set
 
+        fun setMicMuted(muted: Boolean) {
+            AudioRecordingState.isMicMuted.value = muted
+            if (muted) {
+                AudioRecordingState.clearLiveAudioLevels(); instance?.pauseSttForTts()
+                if (AudioRecordingState.isRunning.value) AudioRecordingState.statusMessage.value = "MIC MUTED"
+            } else {
+                val active = instance
+                if (active != null && active.isRecording) {
+                    AudioRecordingState.statusMessage.value = "RECORDING LIVE"; active.resumeSttAfterTts()
+                }
+            }
+        }
+
+        fun start(context: Context) {
+            val intent = Intent(context, AudioRecordingService::class.java).apply { action = ACTION_START }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+        }
+
         fun stop(context: Context) {
             try {
                 val activeService = instance
                 if (activeService != null) activeService.stopRecording() else {
-                    cancelRemnantNotification(context)
-                    AudioRecordingState.reset()
+                    cancelRemnantNotification(context); AudioRecordingState.reset()
                     context.stopService(Intent(context, AudioRecordingService::class.java).apply { action = ACTION_STOP })
                 }
             } catch (e: Exception) {

@@ -156,6 +156,63 @@ class AgyOpRunnerTests(unittest.TestCase):
             self.assertIn("AGENTS.md", out)
             self.assertIn("01_rule.md", out)
 
+    def test_require_green_head_with_sha_standalone_returns_zero_when_green(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stdout = io.StringIO()
+            with (
+                patch.object(mod, "get_github_token", return_value=""),
+                patch.object(
+                    mod,
+                    "github_get_json",
+                    return_value={"workflow_runs": [{"id": 101, "status": "completed", "conclusion": "success"}]},
+                ) as mock_get,
+                patch.object(mod.subprocess, "run") as mock_subproc,
+                contextlib.redirect_stdout(stdout),
+            ):
+                rc = mod.main(
+                    [
+                        "--require-green-head",
+                        "--sha",
+                        "ae49f32000000000",
+                        "--repo-root",
+                        str(root),
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            mock_subproc.assert_not_called()
+            self.assertIn("ae49f32", mock_get.call_args[0][0])
+            self.assertIn("CI is green", stdout.getvalue())
+
+    def test_require_green_head_with_sha_standalone_returns_one_when_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stderr = io.StringIO()
+            with (
+                patch.object(mod, "get_github_token", return_value=""),
+                patch.object(
+                    mod,
+                    "github_get_json",
+                    return_value={"workflow_runs": [{"id": 102, "status": "completed", "conclusion": "failure"}]},
+                ),
+                patch.object(mod.subprocess, "run") as mock_subproc,
+                contextlib.redirect_stderr(stderr),
+            ):
+                rc = mod.main(
+                    [
+                        "--require-green-head",
+                        "--sha",
+                        "badc0de000000000",
+                        "--repo-root",
+                        str(root),
+                    ]
+                )
+
+            self.assertEqual(rc, 1)
+            mock_subproc.assert_not_called()
+            self.assertIn("--require-green-head", stderr.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

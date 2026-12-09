@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object AudioRecordingState {
     val isRunning = MutableStateFlow(false)
     val isAudioRecordCapturing = MutableStateFlow(false)
+    val isMicMuted = MutableStateFlow(false)
     val currentAmplitude = MutableStateFlow(0f)
     val currentDb = MutableStateFlow(-60)
     val elapsedSeconds = MutableStateFlow(0L)
@@ -21,13 +22,20 @@ object AudioRecordingState {
     val currentSessionId = MutableStateFlow("")
     val muteRecognizerBeepsAfterFirstStart = MutableStateFlow(false)
 
+    fun isRealMicCaptureActive(): Boolean = isRunning.value && !isMicMuted.value
+
+    fun clearLiveAudioLevels() {
+        currentAmplitude.value = 0f
+        currentDb.value = -60
+        isSpeechDetected.value = false
+    }
+
     fun reset() {
         isRunning.value = false
         isAudioRecordCapturing.value = false
-        currentAmplitude.value = 0f
-        currentDb.value = -60
+        isMicMuted.value = false
+        clearLiveAudioLevels()
         elapsedSeconds.value = 0L
-        isSpeechDetected.value = false
         statusMessage.value = "STANDBY"
         liveSttError.value = null
         currentSessionId.value = ""

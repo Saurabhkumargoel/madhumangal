@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,8 +32,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,7 +79,10 @@ fun VoiceOrbSection(
     isHindi: Boolean,
     userPreferences: UserPreferences,
     onToggleRecording: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isMicMuted: Boolean = false,
+    onToggleMuteMic: (() -> Unit)? = null,
+    onStopListening: (() -> Unit)? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -101,6 +107,7 @@ fun VoiceOrbSection(
 
     val activeOrbColor by animateColorAsState(
         targetValue = when {
+            isRecording && isMicMuted -> Color(0xFFF59E0B)
             isBotSpeaking -> AccentPurple
             isAiThinking -> PrimaryBlue
             isWaitingForFollowUpQuery -> Color(0xFF10B981)
@@ -195,7 +202,7 @@ fun VoiceOrbSection(
             ) {
                 Icon(
                     imageVector = when {
-                        !isRecording -> Icons.Default.MicOff
+                        !isRecording || isMicMuted -> Icons.Default.MicOff
                         isBotSpeaking -> Icons.Default.VolumeUp
                         isAiThinking -> Icons.Default.AutoAwesome
                         isWaitingForFollowUpQuery -> Icons.Default.Hearing
@@ -212,6 +219,7 @@ fun VoiceOrbSection(
 
         val statusText = when {
             !isRecording -> if (isHindi) "शुरू करने के लिए टैप करें" else "Tap Orb to Start Listening"
+            isMicMuted -> if (isHindi) "माइक म्यूट है" else "Mic Muted • Tap Unmute to Resume"
             isBotSpeaking -> if (isHindi) "$botDisplayName बोल रहा है • बोलने पर चुप होगा" else "$botDisplayName is Speaking • Speak to Interrupt"
             isAiThinking -> if (isHindi) "$botDisplayName सोच रहा है..." else "$botDisplayName is thinking..."
             isWaitingForFollowUpQuery -> if (isHindi) "मैं सुन रहा हूँ! सवाल पूछें (${activeWindowSecondsRemaining}s)" else "Listening for question... (${activeWindowSecondsRemaining}s)"
@@ -222,6 +230,7 @@ fun VoiceOrbSection(
         Text(
             text = statusText,
             color = when {
+                isRecording && isMicMuted -> Color(0xFFF59E0B)
                 isBotSpeaking -> AccentPurple
                 isWaitingForFollowUpQuery -> Color(0xFF10B981)
                 isRecording -> PrimaryBlue
@@ -235,17 +244,52 @@ fun VoiceOrbSection(
         if (isRecording) {
             Spacer(modifier = Modifier.height(8.dp))
             AnimatedSoundwaveBars(
-                isRecording = isRecording,
-                amplitude = currentAmplitude,
-                isSpeechDetected = isSpeechDetected,
+                isRecording = isRecording && !isMicMuted,
+                amplitude = if (isMicMuted) 0f else currentAmplitude,
+                isSpeechDetected = isSpeechDetected && !isMicMuted,
                 accentColor = activeOrbColor
             )
             Text(
-                text = "${currentDb} dB • " + if (isSpeechDetected) "Speech Active" else "Quiet",
-                color = if (isSpeechDetected) Color(0xFF10B981) else TextMuted,
+                text = if (isMicMuted) "MIC MUTED" else "${currentDb} dB • " + if (isSpeechDetected) "Speech Active" else "Quiet",
+                color = if (isMicMuted) Color(0xFFF59E0B) else if (isSpeechDetected) Color(0xFF10B981) else TextMuted,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace
             )
+            if (onToggleMuteMic != null || onStopListening != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onToggleMuteMic != null) {
+                        val muteColor = if (isMicMuted) Color(0xFFF59E0B) else PrimaryBlue
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = muteColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, muteColor.copy(alpha = 0.55f)),
+                            modifier = Modifier.clickable { onToggleMuteMic() }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (isMicMuted) Icons.Default.Mic else Icons.Default.MicOff, contentDescription = null, tint = muteColor, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isMicMuted) "Unmute Mic" else "Mute Mic", color = muteColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    if (onStopListening != null) {
+                        val stopColor = Color(0xFFEF4444)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = stopColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, stopColor.copy(alpha = 0.55f)),
+                            modifier = Modifier.clickable { onStopListening() }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Stop, contentDescription = null, tint = stopColor, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Stop Listening", color = stopColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

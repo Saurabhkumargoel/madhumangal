@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,8 @@ fun DumbHomeTab(
         onToggleRecording = onToggleRecording
     )
 
+    val isMicMuted by viewModel.isMicMuted.collectAsState()
+    val conversationEntries by viewModel.assistantConversationEntries.collectAsState()
     var showStudioDialog by remember { mutableStateOf(false) }
     var showDevLayoutInspector by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
@@ -125,7 +128,10 @@ fun DumbHomeTab(
                 botDisplayName = botDisplayName,
                 isHindi = isHindi,
                 userPreferences = userPreferences,
-                onToggleRecording = onToggleRecording
+                onToggleRecording = onToggleRecording,
+                isMicMuted = isMicMuted,
+                onToggleMuteMic = viewModel::toggleAssistantMicMute,
+                onStopListening = viewModel::stopAssistantListening
             )
 
             if (quickActions.isNotEmpty()) {
@@ -158,6 +164,12 @@ fun DumbHomeTab(
                 userPreferences = userPreferences,
                 isHindi = isHindi,
                 onSilenceBot = { voiceController.silenceBot() }
+            )
+
+            AssistantSessionHistoryCard(
+                entries = conversationEntries,
+                botDisplayName = botDisplayName,
+                isHindi = isHindi
             )
 
             if (bottomActions.isNotEmpty()) {

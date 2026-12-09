@@ -1,9 +1,11 @@
 package com.madhumangal.assist
 
+import android.Manifest
 import android.app.assist.AssistContent
 import android.app.assist.AssistStructure
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -13,9 +15,11 @@ import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.view.View
+import androidx.core.content.ContextCompat
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.MainActivity
 import com.madhumangal.R
+import com.madhumangal.audio.AudioRecordingService
 import com.madhumangal.core.audio.AudioRecordingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -52,14 +57,29 @@ class MadhumangalVoiceInteractionSession(
     private var screenshotReceived = false
     private var dispatched = false
     private var overlay: VoiceInteractionSessionOverlay? = null
+    private var activeBotName: String = "Assistant"
 
     private val dispatchTimeoutRunnable = Runnable { dispatchFusedAssistResult() }
 
     override fun onCreateContentView(): View {
+        val app = context.applicationContext as? MadhumangalApplication
         val created = VoiceInteractionSessionOverlay.build(
             context = context,
             initialTitle = "${resolveFallbackName()} Assistant",
             onClose = { dismissSessionCleanly() },
+            onToggleMuteMic = {
+                val nextMuted = !AudioRecordingState.isMicMuted.value
+                app?.voiceAssistantManager?.setMicMuted(nextMuted)
+            },
+            onStopListening = {
+                app?.voiceAssistantManager?.stopBotListening(stopService = true)
+                overlay?.statusView?.text = VoiceInteractionSessionOverlay.resolveAssistantStatusText(
+                    hasMicPermission = hasMicPermission(), isRunning = false, isMicMuted = false,
+                    isBotSpeaking = false, isAiThinking = false, isSpeechDetected = false
+                )
+                overlay?.waveformView?.updateAudioState(0f, isActive = false, isMuted = false)
+                overlay?.updateMicControls(isCapturing = false, isMuted = false)
+            },
             onScreenCapture = {
                 triggerScreenAction(
                     action = ScreenScanAction.READ_AND_OVERLAY,
@@ -98,12 +118,31 @@ class MadhumangalVoiceInteractionSession(
         resetSessionState()
 
         val app = context.applicationContext as? MadhumangalApplication
-        app?.voiceAssistantManager?.activateAssistantMode(speakPrompt = false)
+        val micGranted = hasMicPermission()
+        if (micGranted) {
+            if (!AudioRecordingState.isRunning.value) {
+                AudioRecordingService.start(context.applicationContext)
+            }
+            app?.voiceAssistantManager?.activateAssistantMode(speakPrompt = false)
+        } else {
+            overlay?.waveformView?.updateAudioState(0f, isActive = false, isMuted = false)
+        }
 
-        overlay?.statusView?.text = "Listening…"
+        val capturing = micGranted && AudioRecordingState.isRunning.value
+        val muted = AudioRecordingState.isMicMuted.value
+        overlay?.statusView?.text = VoiceInteractionSessionOverlay.resolveAssistantStatusText(
+            hasMicPermission = micGranted, isRunning = capturing, isMicMuted = muted,
+            isBotSpeaking = app?.voiceAssistantManager?.isBotSpeaking?.value == true,
+            isAiThinking = app?.voiceAssistantManager?.isAiThinking?.value == true,
+            isSpeechDetected = AudioRecordingState.isSpeechDetected.value
+        )
+        overlay?.updateMicControls(isCapturing = capturing, isMuted = muted)
         overlay?.previewView?.text = "Ready for voice command or screen scan"
         startUiObservers(app)
     }
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onHandleAssist(
         data: Bundle?,
@@ -166,27 +205,50 @@ class MadhumangalVoiceInteractionSession(
             launch {
                 app.preferencesRepository.userPreferencesFlow.collectLatest { prefs ->
                     val name = prefs.customBotName.trim().ifBlank { resolveFallbackName() }
+                    activeBotName = name
                     overlay?.titleView?.text = "$name Assistant"
+                    overlay?.renderConversationHistory(app.voiceAssistantManager.conversationEntries.value, name)
                 }
             }
             launch {
-                AudioRecordingState.liveTranscript.collectLatest { transcript ->
-                    val trimmed = transcript.trim()
-                    if (trimmed.isNotEmpty()) {
-                        overlay?.statusView?.text = trimmed
+                combine(
+                    AudioRecordingState.isRunning,
+                    AudioRecordingState.isMicMuted,
+                    AudioRecordingState.isSpeechDetected,
+                    app.voiceAssistantManager.isBotSpeaking,
+                    app.voiceAssistantManager.isAiThinking
+                ) { isRunning, isMuted, isSpeech, isSpeaking, isThinking ->
+                    AssistantStatusTuple(isRunning, isMuted, isSpeech, isSpeaking, isThinking)
+                }.collectLatest { snap ->
+                    val micGranted = hasMicPermission()
+                    val activeRunning = micGranted && snap.first
+                    overlay?.statusView?.text = VoiceInteractionSessionOverlay.resolveAssistantStatusText(
+                        hasMicPermission = micGranted, isRunning = activeRunning, isMicMuted = snap.second,
+                        isBotSpeaking = snap.fourth, isAiThinking = snap.fifth, isSpeechDetected = snap.third
+                    )
+                    overlay?.updateMicControls(isCapturing = activeRunning, isMuted = snap.second)
+                    if (!activeRunning || snap.second) {
+                        overlay?.waveformView?.updateAudioState(0f, isActive = activeRunning, isMuted = snap.second)
                     }
                 }
             }
             launch {
-                app.voiceAssistantManager.lastAiResponse.collectLatest { reply ->
-                    val trimmed = reply?.trim().orEmpty()
-                    if (trimmed.isNotEmpty()) {
-                        overlay?.statusView?.text = trimmed
-                    }
+                AudioRecordingState.currentAmplitude.collectLatest { amp ->
+                    val activeRunning = hasMicPermission() && AudioRecordingState.isRunning.value
+                    overlay?.waveformView?.updateAudioState(amp, isActive = activeRunning, isMuted = AudioRecordingState.isMicMuted.value)
+                }
+            }
+            launch {
+                app.voiceAssistantManager.conversationEntries.collectLatest { entries ->
+                    overlay?.renderConversationHistory(entries, activeBotName)
                 }
             }
         }
     }
+
+    private data class AssistantStatusTuple(
+        val first: Boolean, val second: Boolean, val third: Boolean, val fourth: Boolean, val fifth: Boolean
+    )
 
     private fun scheduleOrDispatch() {
         if (dispatched) return

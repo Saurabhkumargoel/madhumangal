@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.madhumangal.MadhumangalApplication
+import com.madhumangal.audio.AssistantTranscriptEntry
 import com.madhumangal.audio.AudioRecordingState
 import com.madhumangal.core.audio.LiveTranscriptBus
 import com.madhumangal.core.audio.LiveTranscriptState
@@ -64,6 +65,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     val isServiceRunning: StateFlow<Boolean> = AudioRecordingState.isRunning
+    val isMicMuted: StateFlow<Boolean> = com.madhumangal.core.audio.AudioRecordingState.isMicMuted
     val currentAmplitude: StateFlow<Float> = AudioRecordingState.currentAmplitude
     val currentDb: StateFlow<Int> = AudioRecordingState.currentDb
     val elapsedSeconds: StateFlow<Long> = AudioRecordingState.elapsedSeconds
@@ -73,6 +75,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val statusMessage: StateFlow<String> = AudioRecordingState.statusMessage
     val liveSttError: StateFlow<String?> = AudioRecordingState.liveSttError
     val liveTranscriptState: StateFlow<LiveTranscriptState> = LiveTranscriptBus.state
+    val assistantConversationEntries: StateFlow<List<AssistantTranscriptEntry>> = app.voiceAssistantManager.conversationEntries
+
+    fun toggleAssistantMicMute() = app.voiceAssistantManager.setMicMuted(!com.madhumangal.core.audio.AudioRecordingState.isMicMuted.value)
+    fun stopAssistantListening() = app.voiceAssistantManager.stopBotListening(stopService = true)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
