@@ -65,6 +65,34 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Cache Robolectric Android SDK artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+
+      - name: Pre-fetch Robolectric SDK artifacts with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          M2_BASE="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          for VER in 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            DIR="$M2_BASE/$VER"
+            mkdir -p "$DIR"
+            for EXT in .pom .pom.sha512 .jar .jar.sha512; do
+              FILE="android-all-instrumented-${VER}${EXT}"
+              DEST="$DIR/$FILE"
+              if [ ! -s "$DEST" ]; then
+                REL="org/robolectric/android-all-instrumented/${VER}/${FILE}"
+                TMP="${DEST}.tmp"
+                if ! curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "https://repo1.maven.org/maven2/${REL}" -o "$TMP"; then
+                  curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "https://maven-central.storage-download.googleapis.com/maven2/${REL}" -o "$TMP"
+                fi
+                mv "$TMP" "$DEST"
+              fi
+            done
+          done
+
       - name: Run Gradle unit tests and build Normal + Shizuku Debug APKs
         run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest assembleNormalDebug :shizuku-addon:assembleDebug --no-daemon
 
