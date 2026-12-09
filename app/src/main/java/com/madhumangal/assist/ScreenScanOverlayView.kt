@@ -12,10 +12,14 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.madhumangal.R
+import com.madhumangal.data.UserPreferences
 import kotlin.math.roundToInt
 
 /**
@@ -25,7 +29,7 @@ import kotlin.math.roundToInt
  */
 internal class ScreenScanOverlayView(
     context: Context,
-    private val rawResult: DualScreenScanResult,
+    private var rawResult: DualScreenScanResult,
     private val isHindi: Boolean,
     private val accessibilityEnabled: Boolean,
     private val onCopyText: (String) -> Unit,
@@ -35,7 +39,10 @@ internal class ScreenScanOverlayView(
     private val onCopyAll: () -> Unit,
     private val onOpenAccessibilitySettings: () -> Unit,
     private val onScreenRecord: (() -> Unit)? = null,
+    private val onSwitchReadingMode: ((ScreenReadingMode) -> Unit)? = null,
+    private val onMoreTextActions: ((String) -> Unit)? = null,
     overlayBackgroundColor: Int = Color.parseColor("#52090D16"),
+    overlayBorderColor: Int = Color.parseColor(UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX),
     private val onClose: () -> Unit
 ) : FrameLayout(context) {
 
@@ -43,12 +50,18 @@ internal class ScreenScanOverlayView(
     private val textLayer = FrameLayout(context)
     private val qrLayer = FrameLayout(context)
     private val actionLayer = FrameLayout(context)
+    private val modeButtons = mutableMapOf<ScreenReadingMode, TextView>()
+    private var countBadgeView: TextView? = null
+    private var activeReadingMode: ScreenReadingMode = rawResult.readingMode
     private var selectedTextView: TextView? = null
     private var layoutPopulated = false
     private var backCallback: OnBackInvokedCallback? = null
 
     init {
-        setBackgroundColor(overlayBackgroundColor)
+        background = GradientDrawable().apply {
+            setColor(overlayBackgroundColor)
+            setStroke(dp(3), overlayBorderColor)
+        }
         isClickable = true
         isFocusable = true
         isFocusableInTouchMode = true
@@ -108,6 +121,7 @@ internal class ScreenScanOverlayView(
             maxLines = ((h - dp(6)) / dp(15)).coerceIn(1, 8)
             setPadding(dp(6), dp(3), dp(6), dp(3))
             gravity = Gravity.CENTER_VERTICAL
+            setTextIsSelectable(true)
             background = createBoxDrawable(fillHex = "#DE0F172A", strokeHex = "#60A5FA", strokeDp = 1.5f, radiusDp = 6f)
         }
         tv.setOnClickListener {
@@ -146,20 +160,25 @@ internal class ScreenScanOverlayView(
             setPadding(dp(8), dp(4), dp(8), dp(4))
         }
         bar.addView(pillButton(if (isHindi) "कॉपी" else "Copy", "#2563EB") {
-            onCopyText(block.text)
+            onCopyText(ScreenScanOverlayStyle.resolveSelectedOrFullText(anchor, block.text))
             actionLayer.removeAllViews()
         })
         bar.addView(horizontalSpacer(6))
         bar.addView(pillButton(if (isHindi) "सुनें" else "Read Aloud", "#0D9488") {
-            onSpeakText(block.text)
+            onSpeakText(ScreenScanOverlayStyle.resolveSelectedOrFullText(anchor, block.text))
         })
+        bar.addView(horizontalSpacer(6))
+        bar.addView(pillButton("⋮", "#334155") {
+            val selected = ScreenScanOverlayStyle.resolveSelectedOrFullText(anchor, block.text)
+            onMoreTextActions?.invoke(selected) ?: ScreenTextSystemActions.launchSystemTextActions(context, selected)
+        }.apply { contentDescription = if (isHindi) "अधिक टेक्स्ट विकल्प" else "More text actions" })
         bar.addView(horizontalSpacer(6))
         bar.addView(pillButton("✕", "#475569") {
             anchor.background = createBoxDrawable("#DE0F172A", "#60A5FA", 1.5f, 6f)
             actionLayer.removeAllViews()
         })
 
-        val estW = dp(210)
+        val estW = dp(250)
         val estH = dp(40)
         val popupX = (boxLeft + (boxW - estW) / 2).coerceIn(dp(8), (maxW - estW - dp(8)).coerceAtLeast(dp(8)))
         val belowY = boxTop + boxH + dp(4)
@@ -247,15 +266,28 @@ internal class ScreenScanOverlayView(
         }
 
         val countBadge = TextView(context).apply {
-            val qrCount = rawResult.qrCodes.size
-            val txtCount = rawResult.textBlocks.size
-            text = if (isHindi) "$qrCount क्यूआर • $txtCount टेक्स्ट" else "$qrCount QR • $txtCount Text"
             setTextColor(Color.parseColor("#93C5FD"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(4), 0, dp(8), 0)
         }
+        countBadgeView = countBadge
+        updateCountBadge()
         bar.addView(countBadge)
+
+        ScreenReadingMode.entries.forEach { mode ->
+            val btn = pillButton(mode.shortLabel(isHindi), "#1E293B") {
+                activeReadingMode = mode
+                refreshModeButtonStyles()
+                onSwitchReadingMode?.invoke(mode)
+            }.apply {
+                contentDescription = mode.label(isHindi)
+            }
+            modeButtons[mode] = btn
+            bar.addView(btn)
+            bar.addView(horizontalSpacer(4))
+        }
+        refreshModeButtonStyles()
 
         if (!rawResult.isEmpty) {
             bar.addView(pillButton(if (isHindi) "सब सुनें" else "Read All", "#0D9488") { onSpeakAll() })
@@ -270,7 +302,7 @@ internal class ScreenScanOverlayView(
             bar.addView(horizontalSpacer(6))
         }
         if (onScreenRecord != null) {
-            bar.addView(pillButton(if (isHindi) "स्क्रीन रिकॉर्ड" else "Screen Record", "#7C3AED") {
+            bar.addView(iconPillButton(R.drawable.ic_screen_record, if (isHindi) "स्क्रीन रिकॉर्ड" else "Screen Record", "#7C3AED") {
                 onScreenRecord.invoke()
             })
             bar.addView(horizontalSpacer(6))
@@ -322,34 +354,43 @@ internal class ScreenScanOverlayView(
         super.onDetachedFromWindow()
     }
 
-    private fun pillButton(label: String, bgHex: String, onClick: () -> Unit): TextView =
-        TextView(context).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(bgHex))
-                cornerRadius = dp(14).toFloat()
-            }
-            setOnClickListener { onClick() }
+    fun updateResultLive(updated: DualScreenScanResult) {
+        rawResult = updated
+        activeReadingMode = updated.readingMode
+        updateCountBadge()
+        refreshModeButtonStyles()
+        if (width > 0 && height > 0) {
+            populatePositionedLayers(width, height)
         }
-
-    private fun createBoxDrawable(
-        fillHex: String,
-        strokeHex: String,
-        strokeDp: Float,
-        radiusDp: Float
-    ): GradientDrawable = GradientDrawable().apply {
-        setColor(Color.parseColor(fillHex))
-        cornerRadius = radiusDp * density
-        setStroke((strokeDp * density).roundToInt().coerceAtLeast(1), Color.parseColor(strokeHex))
     }
 
-    private fun horizontalSpacer(widthDp: Int): View = View(context).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(widthDp), 1)
+    private fun updateCountBadge() {
+        val qrCount = rawResult.qrCodes.size
+        val txtCount = rawResult.textBlocks.size
+        countBadgeView?.text = if (isHindi) "$qrCount क्यूआर • $txtCount टेक्स्ट" else "$qrCount QR • $txtCount Text"
     }
 
-    private fun dp(value: Int): Int = (value * density).roundToInt()
+    private fun refreshModeButtonStyles() {
+        modeButtons.forEach { (mode, btn) ->
+            val bgHex = if (mode == activeReadingMode) "#16A34A" else "#334155"
+            btn.background = GradientDrawable().apply {
+                setColor(Color.parseColor(bgHex))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+    }
+
+    private fun iconPillButton(drawableRes: Int, description: String, bgHex: String, onClick: () -> Unit): ImageButton =
+        ScreenScanOverlayStyle.iconPillButton(context, drawableRes, description, bgHex, density, onClick)
+
+    private fun pillButton(label: String, bgHex: String, onClick: () -> Unit): TextView =
+        ScreenScanOverlayStyle.pillButton(context, label, bgHex, density, onClick)
+
+    private fun createBoxDrawable(fillHex: String, strokeHex: String, strokeDp: Float, radiusDp: Float): GradientDrawable =
+        ScreenScanOverlayStyle.createBoxDrawable(fillHex, strokeHex, strokeDp, radiusDp, density)
+
+    private fun horizontalSpacer(widthDp: Int): View =
+        ScreenScanOverlayStyle.horizontalSpacer(context, widthDp, density)
+
+    private fun dp(value: Int): Int = ScreenScanOverlayStyle.dp(value, density)
 }

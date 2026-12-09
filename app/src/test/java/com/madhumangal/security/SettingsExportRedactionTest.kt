@@ -94,4 +94,28 @@ class SettingsExportRedactionTest {
         assertTrue(restored!!.muteRecognizerBeepsAfterFirstStart)
         assertFalse(restored.allowBackgroundBotListening)
     }
+
+    @Test
+    fun exportAndImportRoundTripsOverlayAppearanceAndCaptureSpeakToggle() {
+        val prefs = UserPreferences(
+            autoSpeakOnScreenCapture = true,
+            screenCaptureDefaultMode = UserPreferences.SCREEN_CAPTURE_MODE_MEDIA_PROJECTION,
+            captureOverlayCenterColorHex = "#1E1B4B",
+            captureOverlayBorderColorHex = "#10B981",
+            captureOverlayOpacity = 0.65f
+        )
+        val json = SettingsExportHelper.exportToJson(prefs)
+        val restored = SettingsExportHelper.importFromJson(json)
+        assertNotNull(restored)
+        assertTrue(restored!!.autoSpeakOnScreenCapture)
+        assertEquals(UserPreferences.SCREEN_CAPTURE_MODE_MEDIA_PROJECTION, restored.screenCaptureDefaultMode)
+        assertEquals("#1E1B4B", restored.captureOverlayCenterColorHex)
+        assertEquals("#10B981", restored.captureOverlayBorderColorHex)
+        assertEquals(0.65f, restored.captureOverlayOpacity, 0.001f)
+
+        // Verify clamping to 0.0f..0.85f on import
+        val overMaxJson = JSONObject(json).apply { put("captureOverlayOpacity", 0.99) }.toString()
+        val clamped = SettingsExportHelper.importFromJson(overMaxJson)
+        assertEquals(0.85f, clamped!!.captureOverlayOpacity, 0.001f)
+    }
 }

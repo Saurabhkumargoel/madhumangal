@@ -161,8 +161,10 @@ internal class MainViewModelPrefsDelegate(
     fun updateAllowBackgroundBotListening(allow: Boolean) = launchPref { prefsRepo.updateAllowBackgroundBotListening(allow) }
     fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) = launchPref { prefsRepo.updateMuteRecognizerBeepsAfterFirstStart(mute) }
     fun updateAutoSpeakEnabled(enabled: Boolean) = launchPref { prefsRepo.updateAutoSpeakEnabled(enabled) }
+    fun updateAutoSpeakOnScreenCapture(enabled: Boolean) = launchPref { prefsRepo.updateAutoSpeakOnScreenCapture(enabled) }
     fun updateScreenCaptureDefaultMode(mode: String) = launchPref { prefsRepo.updateScreenCaptureDefaultMode(mode) }
     fun updateCaptureOverlayCenterColorHex(colorHex: String) = launchPref { prefsRepo.updateCaptureOverlayCenterColorHex(colorHex) }
+    fun updateCaptureOverlayBorderColorHex(colorHex: String) = launchPref { prefsRepo.updateCaptureOverlayBorderColorHex(colorHex) }
     fun updateCaptureOverlayOpacity(opacity: Float) = launchPref { prefsRepo.updateCaptureOverlayOpacity(opacity) }
     fun updatePersonalizedModeEnabled(enabled: Boolean) = launchPref { prefsRepo.updatePersonalizedModeEnabled(enabled) }
     fun updateIdeaCaptureMode(mode: String) = launchPref { prefsRepo.updateIdeaCaptureMode(mode) }

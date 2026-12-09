@@ -18,7 +18,48 @@ object ScreenCaptureConsentStore {
     var latestScanResult: DualScreenScanResult? = null
 
     @Volatile
+    var latestTreeBlocks: List<DetectedTextBlock> = emptyList()
+
+    @Volatile
+    var latestOcrBlocks: List<DetectedTextBlock> = emptyList()
+
+    @Volatile
+    var latestQrCodes: List<DetectedQrCode> = emptyList()
+
+    @Volatile
+    var activeReadingMode: ScreenReadingMode = ScreenReadingMode.HYBRID
+
+    @Volatile
     var pendingScanIntent: ScreenScanIntent? = null
+
+    fun cacheCapturedLayers(
+        result: DualScreenScanResult,
+        treeBlocks: List<DetectedTextBlock> = result.textBlocks.filter { it.source != TextBlockSource.LOCAL_OCR },
+        ocrBlocks: List<DetectedTextBlock> = result.textBlocks.filter { it.source == TextBlockSource.LOCAL_OCR }
+    ) {
+        latestScanResult = result
+        latestQrCodes = result.qrCodes
+        if (treeBlocks.isNotEmpty()) latestTreeBlocks = treeBlocks
+        if (ocrBlocks.isNotEmpty()) latestOcrBlocks = ocrBlocks
+        activeReadingMode = result.readingMode
+    }
+
+    fun buildResultForMode(mode: ScreenReadingMode): DualScreenScanResult? {
+        val base = latestScanResult ?: return null
+        val mergedText = when (mode) {
+            ScreenReadingMode.SYSTEM_TREE -> ScreenCoordinateScaler.deduplicateTextBlocks(latestTreeBlocks)
+            ScreenReadingMode.PIXEL_OCR -> ScreenCoordinateScaler.deduplicateTextBlocks(latestOcrBlocks)
+            ScreenReadingMode.HYBRID -> ScreenCoordinateScaler.mergeHybridTextBlocks(latestTreeBlocks, latestOcrBlocks)
+        }
+        activeReadingMode = mode
+        return base.copy(
+            textBlocks = mergedText,
+            readingMode = mode,
+            ocrEngineAvailable = mode == ScreenReadingMode.SYSTEM_TREE ||
+                latestOcrBlocks.isNotEmpty() ||
+                ScreenQrOcrProcessor.optionalLocalOcrExtractor != null
+        ).also { latestScanResult = it }
+    }
 
     fun saveConsent(resultCode: Int, data: Intent) {
         synchronized(lock) {

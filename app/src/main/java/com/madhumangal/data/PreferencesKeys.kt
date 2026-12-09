@@ -113,8 +113,10 @@ internal object PreferencesKeys {
     val ALLOW_BACKGROUND_BOT_LISTENING = booleanPreferencesKey("allow_background_bot_listening")
     val MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START = booleanPreferencesKey("mute_recognizer_beeps_after_first_start")
     val AUTO_SPEAK_ENABLED = booleanPreferencesKey("auto_speak_enabled")
+    val AUTO_SPEAK_ON_SCREEN_CAPTURE = booleanPreferencesKey("auto_speak_on_screen_capture")
     val SCREEN_CAPTURE_DEFAULT_MODE = stringPreferencesKey("screen_capture_default_mode")
     val CAPTURE_OVERLAY_CENTER_COLOR_HEX = stringPreferencesKey("capture_overlay_center_color_hex")
+    val CAPTURE_OVERLAY_BORDER_COLOR_HEX = stringPreferencesKey("capture_overlay_border_color_hex")
     val CAPTURE_OVERLAY_OPACITY = floatPreferencesKey("capture_overlay_opacity")
 }
 
@@ -242,12 +244,16 @@ internal fun mapPreferencesToUserPreferences(
         allowBackgroundBotListening = preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] ?: true,
         muteRecognizerBeepsAfterFirstStart = preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] ?: false,
         autoSpeakEnabled = preferences[PreferencesKeys.AUTO_SPEAK_ENABLED] ?: true,
+        autoSpeakOnScreenCapture = preferences[PreferencesKeys.AUTO_SPEAK_ON_SCREEN_CAPTURE] ?: false,
         screenCaptureDefaultMode = preferences[PreferencesKeys.SCREEN_CAPTURE_DEFAULT_MODE]
             ?.takeIf { it.isNotBlank() } ?: UserPreferences.SCREEN_CAPTURE_MODE_AUTO,
         captureOverlayCenterColorHex = preferences[PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX]
             ?.takeIf { it.isNotBlank() } ?: UserPreferences.DEFAULT_CAPTURE_OVERLAY_COLOR_HEX,
-        captureOverlayOpacity = (preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY]
-            ?: UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY).coerceIn(0.05f, 0.90f)
+        captureOverlayBorderColorHex = preferences[PreferencesKeys.CAPTURE_OVERLAY_BORDER_COLOR_HEX]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX,
+        captureOverlayOpacity = UserPreferences.normalizeCaptureOverlayOpacity(
+            preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY] ?: UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY
+        )
     )
 }
 
@@ -359,7 +365,9 @@ internal fun writeUserPreferencesToMutablePrefs(
     preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] = p.allowBackgroundBotListening
     preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] = p.muteRecognizerBeepsAfterFirstStart
     preferences[PreferencesKeys.AUTO_SPEAK_ENABLED] = p.autoSpeakEnabled
+    preferences[PreferencesKeys.AUTO_SPEAK_ON_SCREEN_CAPTURE] = p.autoSpeakOnScreenCapture
     preferences[PreferencesKeys.SCREEN_CAPTURE_DEFAULT_MODE] = p.screenCaptureDefaultMode
     preferences[PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX] = p.captureOverlayCenterColorHex
-    preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY] = p.captureOverlayOpacity.coerceIn(0.05f, 0.90f)
+    preferences[PreferencesKeys.CAPTURE_OVERLAY_BORDER_COLOR_HEX] = p.captureOverlayBorderColorHex
+    preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY] = UserPreferences.normalizeCaptureOverlayOpacity(p.captureOverlayOpacity)
 }

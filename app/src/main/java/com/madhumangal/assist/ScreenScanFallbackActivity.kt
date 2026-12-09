@@ -22,12 +22,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -48,13 +58,20 @@ class ScreenScanFallbackActivity : ComponentActivity() {
         val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
 
         setContent {
+            var currentResult by remember { mutableStateOf(result) }
             ScreenScanFallbackScreen(
-                result = result,
+                result = currentResult,
                 isHindi = isHindi,
                 canDrawOverlays = Settings.canDrawOverlays(this),
+                onSwitchMode = { mode ->
+                    ScreenCaptureConsentStore.buildResultForMode(mode)?.let { currentResult = it }
+                },
                 onCopy = { copyText(it) },
                 onOpenLink = { openLink(it) },
                 onSpeak = { vm?.speak(it) },
+                onMoreTextActions = { selected ->
+                    ScreenTextSystemActions.launchSystemTextActions(this, selected)
+                },
                 onGrantOverlay = {
                     startActivity(
                         Intent(
@@ -103,9 +120,11 @@ private fun ScreenScanFallbackScreen(
     result: DualScreenScanResult,
     isHindi: Boolean,
     canDrawOverlays: Boolean,
+    onSwitchMode: (ScreenReadingMode) -> Unit,
     onCopy: (String) -> Unit,
     onOpenLink: (String) -> Unit,
     onSpeak: (String) -> Unit,
+    onMoreTextActions: (String) -> Unit,
     onGrantOverlay: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -122,6 +141,16 @@ private fun ScreenScanFallbackScreen(
                     Text(if (isHindi) "बंद करें" else "Close", color = Color.White)
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ScreenReadingMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = result.readingMode == mode,
+                        onClick = { onSwitchMode(mode) },
+                        label = { Text(mode.shortLabel(isHindi), fontSize = 11.sp) }
+                    )
+                }
+            }
             if (!canDrawOverlays) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = onGrantOverlay, modifier = Modifier.fillMaxWidth()) {
@@ -129,38 +158,47 @@ private fun ScreenScanFallbackScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                items(result.qrCodes) { qr ->
-                    Surface(
-                        color = Color(0xFF064E3B),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFF34D399)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("${qr.formatName}: ${qr.payload}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                                Button(onClick = { onCopy(qr.payload) }) { Text("Copy") }
-                                if (qr.isUrl) {
-                                    Button(onClick = { onOpenLink(qr.payload) }) { Text("Open Link") }
+            SelectionContainer(modifier = Modifier.weight(1f)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                    items(result.qrCodes) { qr ->
+                        Surface(
+                            color = Color(0xFF064E3B),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF34D399)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text("${qr.formatName}: ${qr.payload}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                    Button(onClick = { onCopy(qr.payload) }) { Text("Copy") }
+                                    if (qr.isUrl) {
+                                        Button(onClick = { onOpenLink(qr.payload) }) { Text("Open Link") }
+                                    }
+                                    OutlinedButton(onClick = { onSpeak(qr.payload) }) { Text("Read", color = Color.White) }
                                 }
-                                OutlinedButton(onClick = { onSpeak(qr.payload) }) { Text("Read", color = Color.White) }
                             }
                         }
                     }
-                }
-                items(result.textBlocks) { block ->
-                    Surface(
-                        color = Color(0xFF1E293B),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFF60A5FA)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(block.text, color = Color.White, fontSize = 13.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                                Button(onClick = { onCopy(block.text) }) { Text("Copy") }
-                                OutlinedButton(onClick = { onSpeak(block.text) }) { Text("Read Aloud", color = Color.White) }
+                    items(result.textBlocks) { block ->
+                        Surface(
+                            color = Color(0xFF1E293B),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF60A5FA)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(block.text, color = Color.White, fontSize = 13.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                    Button(onClick = { onCopy(block.text) }) { Text("Copy") }
+                                    OutlinedButton(onClick = { onSpeak(block.text) }) { Text("Read Aloud", color = Color.White) }
+                                    IconButton(onClick = { onMoreTextActions(block.text) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = if (isHindi) "अधिक टेक्स्ट विकल्प" else "More text actions",
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

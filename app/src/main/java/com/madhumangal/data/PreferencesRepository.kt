@@ -303,9 +303,11 @@ class PreferencesRepository(
     suspend fun updateAllowBackgroundBotListening(allow: Boolean) = setKey(PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING, allow)
     suspend fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) = setKey(PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START, mute)
     suspend fun updateAutoSpeakEnabled(enabled: Boolean) = setKey(PreferencesKeys.AUTO_SPEAK_ENABLED, enabled)
+    suspend fun updateAutoSpeakOnScreenCapture(enabled: Boolean) = setKey(PreferencesKeys.AUTO_SPEAK_ON_SCREEN_CAPTURE, enabled)
     suspend fun updateScreenCaptureDefaultMode(mode: String) = setKey(PreferencesKeys.SCREEN_CAPTURE_DEFAULT_MODE, UserPreferences.normalizeScreenCaptureMode(mode))
     suspend fun updateCaptureOverlayCenterColorHex(colorHex: String) = setKey(PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX, UserPreferences.normalizeCaptureColorHex(colorHex))
-    suspend fun updateCaptureOverlayOpacity(opacity: Float) = setKey(PreferencesKeys.CAPTURE_OVERLAY_OPACITY, opacity.coerceIn(0.05f, 0.90f))
+    suspend fun updateCaptureOverlayBorderColorHex(colorHex: String) = setKey(PreferencesKeys.CAPTURE_OVERLAY_BORDER_COLOR_HEX, UserPreferences.normalizeCaptureColorHex(colorHex, UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX))
+    suspend fun updateCaptureOverlayOpacity(opacity: Float) = setKey(PreferencesKeys.CAPTURE_OVERLAY_OPACITY, UserPreferences.normalizeCaptureOverlayOpacity(opacity))
 
     suspend fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
         val cleanId = pluginId.trim()

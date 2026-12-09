@@ -44,7 +44,8 @@ object ScreenQrOcrProcessor {
         targetWidth: Int = bitmap?.width ?: 0,
         targetHeight: Int = bitmap?.height ?: 0,
         captureBackend: String = "dual_foss",
-        localOcrExtractor: ScreenBitmapOcrExtractor? = optionalLocalOcrExtractor
+        localOcrExtractor: ScreenBitmapOcrExtractor? = optionalLocalOcrExtractor,
+        readingMode: ScreenReadingMode = ScreenReadingMode.HYBRID
     ): DualScreenScanResult {
         val rawQrCodes = if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
             decodeAllQrCodesFromBitmap(bitmap)
@@ -72,11 +73,11 @@ object ScreenQrOcrProcessor {
             rawQrCodes
         }
 
-        val ocrTextBlocks = if (structuredTextBlocks.isEmpty() &&
+        val shouldRunOcr = readingMode != ScreenReadingMode.SYSTEM_TREE &&
             bitmap != null && bitmap.width > 0 && bitmap.height > 0 && localOcrExtractor != null
-        ) {
-            val extracted = runCatching { localOcrExtractor.extractTextBlocks(bitmap) }.getOrDefault(emptyList())
-            if (targetWidth > 0 && targetHeight > 0 && (bitmap.width != targetWidth || bitmap.height != targetHeight)) {
+        val ocrTextBlocks = if (shouldRunOcr) {
+            val extracted = runCatching { localOcrExtractor!!.extractTextBlocks(bitmap!!) }.getOrDefault(emptyList())
+            if (targetWidth > 0 && targetHeight > 0 && (bitmap!!.width != targetWidth || bitmap.height != targetHeight)) {
                 extracted.map { block ->
                     block.copy(
                         bounds = ScreenCoordinateScaler.scaleBox(
@@ -97,13 +98,19 @@ object ScreenQrOcrProcessor {
             emptyList()
         }
 
-        val fusedText = ScreenCoordinateScaler.deduplicateTextBlocks(structuredTextBlocks + ocrTextBlocks)
+        val fusedText = when (readingMode) {
+            ScreenReadingMode.SYSTEM_TREE -> ScreenCoordinateScaler.deduplicateTextBlocks(structuredTextBlocks)
+            ScreenReadingMode.PIXEL_OCR -> ScreenCoordinateScaler.deduplicateTextBlocks(ocrTextBlocks)
+            ScreenReadingMode.HYBRID -> ScreenCoordinateScaler.mergeHybridTextBlocks(structuredTextBlocks, ocrTextBlocks)
+        }
         return fuseLayers(
             qrCodes = scaledQrCodes,
             textBlocks = fusedText,
             sourceWidth = targetWidth,
             sourceHeight = targetHeight,
-            captureBackend = captureBackend
+            captureBackend = captureBackend,
+            readingMode = readingMode,
+            ocrEngineAvailable = readingMode == ScreenReadingMode.SYSTEM_TREE || localOcrExtractor != null
         )
     }
 
@@ -116,7 +123,9 @@ object ScreenQrOcrProcessor {
         textBlocks: List<DetectedTextBlock>,
         sourceWidth: Int,
         sourceHeight: Int,
-        captureBackend: String = "dual_foss"
+        captureBackend: String = "dual_foss",
+        readingMode: ScreenReadingMode = ScreenReadingMode.HYBRID,
+        ocrEngineAvailable: Boolean = true
     ): DualScreenScanResult {
         val cleanQrs = deduplicateQrCodes(qrCodes)
         val cleanText = ScreenCoordinateScaler.deduplicateTextBlocks(textBlocks)
@@ -125,7 +134,9 @@ object ScreenQrOcrProcessor {
             textBlocks = cleanText,
             sourceWidth = sourceWidth,
             sourceHeight = sourceHeight,
-            captureBackend = captureBackend
+            captureBackend = captureBackend,
+            readingMode = readingMode,
+            ocrEngineAvailable = ocrEngineAvailable
         )
     }
 
@@ -198,8 +209,10 @@ object ScreenQrOcrProcessor {
         voiceAssistantManager: VoiceAssistantManager,
         shouldSpeakDetails: Boolean = true,
         isHindi: Boolean = false,
-        accessibilityEnabled: Boolean = true
+        accessibilityEnabled: Boolean = true,
+        shouldSpeak: Boolean = true
     ) {
+        if (!shouldSpeak) return
         val summary = ScreenScanIntentDetector.buildSpokenSummary(
             result = result,
             shouldSpeakDetails = shouldSpeakDetails,

@@ -140,5 +140,40 @@ object ScreenCoordinateScaler {
         return kept
     }
 
+    /**
+     * Merges System Tree blocks and Pixel OCR blocks with bounding-box and text-context
+     * alignment so Hybrid mode preserves complementary blocks without duplicating overlapping text.
+     */
+    fun mergeHybridTextBlocks(
+        treeBlocks: List<DetectedTextBlock>,
+        ocrBlocks: List<DetectedTextBlock>
+    ): List<DetectedTextBlock> {
+        val merged = mutableListOf<DetectedTextBlock>()
+        for (block in deduplicateTextBlocks(treeBlocks)) {
+            merged.add(block)
+        }
+        for (ocr in deduplicateTextBlocks(ocrBlocks)) {
+            val ocrNorm = ocr.text.trim().replace(WHITESPACE_REGEX, " ")
+            val matchIndex = merged.indexOfFirst { existing ->
+                val existingNorm = existing.text.trim().replace(WHITESPACE_REGEX, " ")
+                val overlap = intersectionOverMinArea(existing.bounds, ocr.bounds)
+                overlap >= 0.55f && (
+                    existingNorm.equals(ocrNorm, ignoreCase = true) ||
+                        existingNorm.contains(ocrNorm, ignoreCase = true) ||
+                        ocrNorm.contains(existingNorm, ignoreCase = true)
+                    )
+            }
+            if (matchIndex < 0) {
+                merged.add(ocr)
+            } else {
+                val existing = merged[matchIndex]
+                if (ocrNorm.length > existing.text.length && ocr.bounds.area >= existing.bounds.area * 0.8f) {
+                    merged[matchIndex] = ocr.copy(text = ocrNorm)
+                }
+            }
+        }
+        return merged.sortedWith(compareBy<DetectedTextBlock>({ it.bounds.top }, { it.bounds.left }))
+    }
+
     private val WHITESPACE_REGEX = Regex("\\s+")
 }

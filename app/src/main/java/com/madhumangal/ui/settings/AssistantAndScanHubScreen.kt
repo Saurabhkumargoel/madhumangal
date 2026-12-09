@@ -174,94 +174,16 @@ fun AssistantAndScanHubScreen(
             }
         }
 
+        AssistantScanCaptureSettingsCards(
+            viewModel = viewModel,
+            userPreferences = userPreferences,
+            isHindi = isHindi,
+            isAccessibilityEnabled = isAccessibilityEnabled,
+            showAdvancedCapture = showAdvancedCapture,
+            showDevOverlayTuner = showDevOverlayTuner
+        )
+
         if (showAdvancedCapture) {
-            SettingsOptionCard {
-                Text("Screen Capture Mode Defaults", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-                Text("Default capture pipeline used when triggering Quick Screen Scan.", fontSize = 11.sp, color = TextMuted)
-                Spacer(modifier = Modifier.height(6.dp))
-                SettingsChipRow(
-                    options = listOf(
-                        Triple(UserPreferences.SCREEN_CAPTURE_MODE_AUTO, "Auto", PrimaryBlue),
-                        Triple(UserPreferences.SCREEN_CAPTURE_MODE_ACCESSIBILITY, "Accessibility", PrimaryBlue),
-                        Triple(UserPreferences.SCREEN_CAPTURE_MODE_MEDIA_PROJECTION, "Pixel OCR", PrimaryBlue)
-                    ),
-                    selected = userPreferences.screenCaptureDefaultMode,
-                    onSelect = { viewModel.updateScreenCaptureDefaultMode(it) }
-                )
-            }
-
-            SettingsOptionCard {
-                Text("Quick Screen Scan Trial", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-            Text(
-                text = if (isAccessibilityEnabled) {
-                    "Screen Capture reads Accessibility/Assist text & nodes (no consent prompt). Screen Record runs MediaProjection pixel scan for OCR/QR on canvas & images."
-                } else {
-                    "Enable Accessibility Text Reader for prompt-free Screen Capture, or use Screen Record for MediaProjection pixel OCR/QR."
-                },
-                fontSize = 11.sp,
-                color = if (isAccessibilityEnabled) Color(0xFF10B981) else TextMuted
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Button(
-                onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isAccessibilityEnabled) "Accessibility Active" else "Enable Text Reader", fontSize = 11.sp, color = Color.White)
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        val vm = (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager
-                        if (vm != null) {
-                            ScreenScanCoordinator.triggerHandsFreeScan(
-                                context = context.applicationContext,
-                                scanIntent = ScreenScanIntent(
-                                    action = ScreenScanAction.READ_AND_OVERLAY,
-                                    shouldSpeakSummary = true,
-                                    prioritizeQr = false,
-                                    matchedPhrase = "quick_screen_capture",
-                                    captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY
-                                ),
-                                voiceAssistantManager = vm,
-                                isHindi = isHindi
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Screen Capture", fontSize = 11.sp, color = PrimaryBlue)
-                }
-                OutlinedButton(
-                    onClick = {
-                        val vm = (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager
-                        if (vm != null) {
-                            ScreenScanCoordinator.triggerHandsFreeScan(
-                                context = context.applicationContext,
-                                scanIntent = ScreenScanIntent(
-                                    action = ScreenScanAction.SCAN_AND_OVERLAY,
-                                    shouldSpeakSummary = false,
-                                    prioritizeQr = true,
-                                    matchedPhrase = "quick_screen_record",
-                                    captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
-                                ),
-                                voiceAssistantManager = vm,
-                                isHindi = isHindi
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Screen Record", fontSize = 11.sp, color = PrimaryBlue)
-                }
-            }
-        }
-
         SettingsOptionCard {
             Text("Zero-Firewall PC QR & Code Pairing", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
             Text(
@@ -318,42 +240,6 @@ fun AssistantAndScanHubScreen(
                 }
             }
         }
-        }
-
-        if (showDevOverlayTuner) {
-            SettingsOptionCard {
-                val colorPresets = listOf("#090D16" to "Obsidian", "#0F172A" to "Slate", "#1E1B4B" to "Indigo", "#064E3B" to "Emerald", "#3B0764" to "Violet")
-                val parsedBaseColor = runCatching {
-                    Color(android.graphics.Color.parseColor(userPreferences.captureOverlayCenterColorHex))
-                }.getOrDefault(Color(0xFF090D16))
-                Text("Capture Overlay Center Color & Opacity (Dev)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ActiveRed)
-                Text("Color ${userPreferences.captureOverlayCenterColorHex} • Opacity ${(userPreferences.captureOverlayOpacity * 100).roundToInt()}%", fontSize = 11.sp, color = TextMuted)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    colorPresets.forEach { (hex, label) ->
-                        val selected = userPreferences.captureOverlayCenterColorHex.equals(hex, ignoreCase = true)
-                        val swatchColor = Color(android.graphics.Color.parseColor(hex))
-                        Surface(
-                            shape = CircleShape,
-                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) PrimaryBlue else TextMuted.copy(alpha = 0.4f)),
-                            modifier = Modifier.size(32.dp).clip(CircleShape).clickable { viewModel.updateCaptureOverlayCenterColorHex(hex) }
-                        ) {
-                            Box(modifier = Modifier.background(swatchColor.copy(alpha = userPreferences.captureOverlayOpacity)))
-                        }
-                    }
-                }
-                Slider(
-                    value = userPreferences.captureOverlayOpacity,
-                    onValueChange = { viewModel.updateCaptureOverlayOpacity(it) },
-                    valueRange = 0.05f..0.90f
-                )
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(28.dp).background(parsedBaseColor.copy(alpha = userPreferences.captureOverlayOpacity)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Live Overlay Tint Preview", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                }
-            }
         }
     }
 }

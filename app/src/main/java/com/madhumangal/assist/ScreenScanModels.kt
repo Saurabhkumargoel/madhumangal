@@ -43,6 +43,54 @@ data class DetectedTextBlock(
 )
 
 /**
+ * Live selectable screen reading pipeline modes exposed on the active capture overlay
+ * and settings.
+ */
+enum class ScreenReadingMode {
+    SYSTEM_TREE,
+    PIXEL_OCR,
+    HYBRID;
+
+    fun label(isHindi: Boolean): String = when (this) {
+        SYSTEM_TREE -> if (isHindi) "सिस्टम ट्री" else "System Tree"
+        PIXEL_OCR -> if (isHindi) "पिक्सेल OCR" else "Pixel OCR"
+        HYBRID -> if (isHindi) "हाइब्रिड" else "Hybrid"
+    }
+
+    fun shortLabel(isHindi: Boolean): String = when (this) {
+        SYSTEM_TREE -> if (isHindi) "ट्री" else "Tree"
+        PIXEL_OCR -> "OCR"
+        HYBRID -> if (isHindi) "हाइब्रिड" else "Hybrid"
+    }
+
+    fun next(): ScreenReadingMode = when (this) {
+        SYSTEM_TREE -> PIXEL_OCR
+        PIXEL_OCR -> HYBRID
+        HYBRID -> SYSTEM_TREE
+    }
+
+    fun toCaptureMode(): ScreenScanCaptureMode = when (this) {
+        SYSTEM_TREE -> ScreenScanCaptureMode.ACCESSIBILITY_ONLY
+        PIXEL_OCR -> ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
+        HYBRID -> ScreenScanCaptureMode.AUTO
+    }
+
+    companion object {
+        fun fromCaptureMode(mode: ScreenScanCaptureMode): ScreenReadingMode = when (mode) {
+            ScreenScanCaptureMode.ACCESSIBILITY_ONLY -> SYSTEM_TREE
+            ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL -> PIXEL_OCR
+            ScreenScanCaptureMode.AUTO -> HYBRID
+        }
+
+        fun fromPreferenceValue(value: String): ScreenReadingMode = when (value.trim().uppercase()) {
+            "ACCESSIBILITY_ONLY", "SYSTEM_TREE" -> SYSTEM_TREE
+            "MEDIA_PROJECTION_PIXEL", "PIXEL_OCR" -> PIXEL_OCR
+            else -> HYBRID
+        }
+    }
+}
+
+/**
  * Unified dual-layer screen scan output preserving BOTH QR/barcode bounding boxes
  * and on-screen text block bounding boxes simultaneously.
  */
@@ -51,7 +99,9 @@ data class DualScreenScanResult(
     val textBlocks: List<DetectedTextBlock> = emptyList(),
     val sourceWidth: Int = 0,
     val sourceHeight: Int = 0,
-    val captureBackend: String = ""
+    val captureBackend: String = "",
+    val readingMode: ScreenReadingMode = ScreenReadingMode.HYBRID,
+    val ocrEngineAvailable: Boolean = true
 ) {
     val hasQrCodes: Boolean get() = qrCodes.isNotEmpty()
     val hasTextBlocks: Boolean get() = textBlocks.isNotEmpty()

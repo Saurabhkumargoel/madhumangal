@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
                     context = applicationContext,
                     scanIntent = ScreenScanIntent(
                         action = if (action == FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE) ScreenScanAction.READ_AND_OVERLAY else ScreenScanAction.SCAN_AND_OVERLAY,
-                        shouldSpeakSummary = action == FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE,
+                        shouldSpeakSummary = voiceManager.currentPreferences.autoSpeakOnScreenCapture,
                         prioritizeQr = action != FloatingAssistBubbleService.ACTION_SCREEN_CAPTURE,
                         matchedPhrase = "bubble_$action",
                         captureMode = captureMode

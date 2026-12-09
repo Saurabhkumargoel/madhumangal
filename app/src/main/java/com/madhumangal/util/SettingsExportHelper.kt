@@ -78,6 +78,11 @@ object SettingsExportHelper {
             put("devAdvancedVisibleSettings", JSONArray(prefs.devAdvancedVisibleSettings))
             put("allowBackgroundBotListening", prefs.allowBackgroundBotListening)
             put("muteRecognizerBeepsAfterFirstStart", prefs.muteRecognizerBeepsAfterFirstStart)
+            put("autoSpeakOnScreenCapture", prefs.autoSpeakOnScreenCapture)
+            put("screenCaptureDefaultMode", prefs.screenCaptureDefaultMode)
+            put("captureOverlayCenterColorHex", prefs.captureOverlayCenterColorHex)
+            put("captureOverlayBorderColorHex", prefs.captureOverlayBorderColorHex)
+            put("captureOverlayOpacity", UserPreferences.normalizeCaptureOverlayOpacity(prefs.captureOverlayOpacity).toDouble())
         }
         return root.toString(2)
     }
@@ -157,7 +162,21 @@ object SettingsExportHelper {
                 selectedCalendarApp = root.optString("selectedCalendarApp", UserPreferences.CALENDAR_APP_GOOGLE),
                 devAdvancedVisibleSettings = optStringSet("devAdvancedVisibleSettings", UserPreferences.DEFAULT_ADVANCED_VISIBLE_SETTINGS),
                 allowBackgroundBotListening = root.optBoolean("allowBackgroundBotListening", true),
-                muteRecognizerBeepsAfterFirstStart = root.optBoolean("muteRecognizerBeepsAfterFirstStart", false)
+                muteRecognizerBeepsAfterFirstStart = root.optBoolean("muteRecognizerBeepsAfterFirstStart", false),
+                autoSpeakOnScreenCapture = root.optBoolean("autoSpeakOnScreenCapture", false),
+                screenCaptureDefaultMode = UserPreferences.normalizeScreenCaptureMode(
+                    root.optString("screenCaptureDefaultMode", UserPreferences.SCREEN_CAPTURE_MODE_AUTO)
+                ),
+                captureOverlayCenterColorHex = UserPreferences.normalizeCaptureColorHex(
+                    root.optString("captureOverlayCenterColorHex", UserPreferences.DEFAULT_CAPTURE_OVERLAY_COLOR_HEX)
+                ),
+                captureOverlayBorderColorHex = UserPreferences.normalizeCaptureColorHex(
+                    root.optString("captureOverlayBorderColorHex", UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX),
+                    UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX
+                ),
+                captureOverlayOpacity = UserPreferences.normalizeCaptureOverlayOpacity(
+                    root.optDouble("captureOverlayOpacity", UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY.toDouble()).toFloat()
+                )
             )
         } catch (e: Exception) {
             AppLogger.e("SETTINGS_IMPORT", "Failed to parse settings JSON: ${e.message}", e)

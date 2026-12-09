@@ -81,18 +81,22 @@ class MadhumangalVoiceInteractionSession(
                 overlay?.updateMicControls(isCapturing = false, isMuted = false)
             },
             onScreenCapture = {
+                val speakOnCapture = (context.applicationContext as? MadhumangalApplication)
+                    ?.voiceAssistantManager?.currentPreferences?.autoSpeakOnScreenCapture == true
                 triggerScreenAction(
                     action = ScreenScanAction.READ_AND_OVERLAY,
                     prioritizeQr = false,
-                    speakSummary = true,
+                    speakSummary = speakOnCapture,
                     captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY
                 )
             },
             onScreenRecord = {
+                val speakOnCapture = (context.applicationContext as? MadhumangalApplication)
+                    ?.voiceAssistantManager?.currentPreferences?.autoSpeakOnScreenCapture == true
                 triggerScreenAction(
                     action = ScreenScanAction.SCAN_AND_OVERLAY,
                     prioritizeQr = true,
-                    speakSummary = false,
+                    speakSummary = speakOnCapture,
                     captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
                 )
             },

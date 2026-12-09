@@ -69,6 +69,7 @@ class VoiceAssistantManager(
     @Volatile private var isTtsReady = false
     @Volatile private var suppressNextFollowUpWindow = false
     private var latestPrefs: UserPreferences = UserPreferences()
+    val currentPreferences: UserPreferences get() = latestPrefs
     @Volatile private var testPrefsOverride = false
     private var delegate: AssistantDelegate? = null
     private var speechSentences: List<String> = emptyList()

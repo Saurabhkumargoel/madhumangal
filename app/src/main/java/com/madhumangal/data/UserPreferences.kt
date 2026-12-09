@@ -96,8 +96,10 @@ data class UserPreferences(
     val allowBackgroundBotListening: Boolean = true,
     val muteRecognizerBeepsAfterFirstStart: Boolean = false,
     val autoSpeakEnabled: Boolean = true,
+    val autoSpeakOnScreenCapture: Boolean = false,
     val screenCaptureDefaultMode: String = SCREEN_CAPTURE_MODE_AUTO,
     val captureOverlayCenterColorHex: String = DEFAULT_CAPTURE_OVERLAY_COLOR_HEX,
+    val captureOverlayBorderColorHex: String = DEFAULT_CAPTURE_BORDER_COLOR_HEX,
     val captureOverlayOpacity: Float = DEFAULT_CAPTURE_OVERLAY_OPACITY
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
@@ -161,16 +163,29 @@ data class UserPreferences(
         const val SCREEN_CAPTURE_MODE_AUTO = "AUTO"
         const val SCREEN_CAPTURE_MODE_ACCESSIBILITY = "ACCESSIBILITY_ONLY"
         const val SCREEN_CAPTURE_MODE_MEDIA_PROJECTION = "MEDIA_PROJECTION_PIXEL"
+        const val SCREEN_CAPTURE_MODE_SYSTEM_TREE = "SYSTEM_TREE"
+        const val SCREEN_CAPTURE_MODE_PIXEL_OCR = "PIXEL_OCR"
+        const val SCREEN_CAPTURE_MODE_HYBRID = "HYBRID"
         const val DEFAULT_CAPTURE_OVERLAY_COLOR_HEX = "#090D16"
+        const val DEFAULT_CAPTURE_BORDER_COLOR_HEX = "#22C55E"
         const val DEFAULT_CAPTURE_OVERLAY_OPACITY = 0.32f
+        const val MIN_CAPTURE_OVERLAY_OPACITY = 0.0f
+        const val MAX_CAPTURE_OVERLAY_OPACITY = 0.85f
 
-        fun normalizeScreenCaptureMode(mode: String): String = mode.trim().uppercase()
-            .takeIf { it == SCREEN_CAPTURE_MODE_AUTO || it == SCREEN_CAPTURE_MODE_ACCESSIBILITY || it == SCREEN_CAPTURE_MODE_MEDIA_PROJECTION }
-            ?: SCREEN_CAPTURE_MODE_AUTO
+        fun normalizeScreenCaptureMode(mode: String): String = when (mode.trim().uppercase()) {
+            SCREEN_CAPTURE_MODE_ACCESSIBILITY, SCREEN_CAPTURE_MODE_SYSTEM_TREE -> SCREEN_CAPTURE_MODE_ACCESSIBILITY
+            SCREEN_CAPTURE_MODE_MEDIA_PROJECTION, SCREEN_CAPTURE_MODE_PIXEL_OCR -> SCREEN_CAPTURE_MODE_MEDIA_PROJECTION
+            SCREEN_CAPTURE_MODE_AUTO, SCREEN_CAPTURE_MODE_HYBRID -> SCREEN_CAPTURE_MODE_AUTO
+            else -> SCREEN_CAPTURE_MODE_AUTO
+        }
 
-        fun normalizeCaptureColorHex(colorHex: String): String = colorHex.trim().uppercase()
-            .takeIf { Regex("^#[0-9A-F]{6}$").matches(it) }
-            ?: DEFAULT_CAPTURE_OVERLAY_COLOR_HEX
+        fun normalizeCaptureColorHex(colorHex: String, fallback: String = DEFAULT_CAPTURE_OVERLAY_COLOR_HEX): String =
+            colorHex.trim().uppercase()
+                .takeIf { Regex("^#[0-9A-F]{6}$").matches(it) }
+                ?: fallback
+
+        fun normalizeCaptureOverlayOpacity(opacity: Float): Float =
+            opacity.coerceIn(MIN_CAPTURE_OVERLAY_OPACITY, MAX_CAPTURE_OVERLAY_OPACITY)
 
         const val CALENDAR_APP_GOOGLE = "GOOGLE_CALENDAR"
         const val CALENDAR_APP_SAMSUNG = "SAMSUNG_CALENDAR"

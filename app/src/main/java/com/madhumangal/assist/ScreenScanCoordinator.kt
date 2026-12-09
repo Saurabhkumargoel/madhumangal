@@ -52,17 +52,20 @@ object ScreenScanCoordinator {
             val textBlocks = accessibility.extractVisibleTextBlocks(screenW, screenH)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 accessibility.captureScreenBitmap { bitmap ->
+                    val mode = ScreenReadingMode.fromCaptureMode(scanIntent.captureMode)
                     val result = try {
                         ScreenQrOcrProcessor.process(
                             bitmap = bitmap,
                             structuredTextBlocks = textBlocks,
                             targetWidth = screenW,
                             targetHeight = screenH,
-                            captureBackend = "accessibility_dual"
+                            captureBackend = "accessibility_dual",
+                            readingMode = mode
                         )
                     } finally {
                         bitmap?.recycle()
                     }
+                    ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
                     presentScanResult(
                         context = appCtx,
                         result = result,
@@ -82,13 +85,15 @@ object ScreenScanCoordinator {
                         textBlocks = textBlocks,
                         sourceWidth = screenW,
                         sourceHeight = screenH,
-                        captureBackend = "accessibility_text_only"
+                        captureBackend = "accessibility_text_only",
+                        readingMode = ScreenReadingMode.SYSTEM_TREE
                     )
+                    ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
                     presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
                 } else {
                     val msg = if (isHindi) "स्क्रीन पर टेक्स्ट नोड्स नहीं मिले। कैनवास/इमेज के लिए Screen Record आज़माएं।"
                     else "No readable text nodes found. Try Screen Record for canvas/image OCR & QR."
-                    voiceAssistantManager.speak(msg)
+                    if (scanIntent.shouldSpeakSummary) voiceAssistantManager.speak(msg)
                     Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
                 }
                 return
@@ -112,15 +117,17 @@ object ScreenScanCoordinator {
                     textBlocks = textBlocks,
                     sourceWidth = screenW,
                     sourceHeight = screenH,
-                    captureBackend = "accessibility_text_only"
+                    captureBackend = "accessibility_text_only",
+                    readingMode = ScreenReadingMode.SYSTEM_TREE
                 )
+                ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
                 presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
                 return
             }
         } else if (scanIntent.captureMode == ScreenScanCaptureMode.ACCESSIBILITY_ONLY) {
             val msg = if (isHindi) "प्रॉम्प्ट-मुक्त Screen Capture के लिए Accessibility Text Reader चालू करें, या Screen Record उपयोग करें।"
             else "Enable Accessibility Text Reader for prompt-free Screen Capture, or use Screen Record."
-            voiceAssistantManager.speak(msg)
+            if (scanIntent.shouldSpeakSummary) voiceAssistantManager.speak(msg)
             Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
             return
         }
@@ -152,13 +159,14 @@ object ScreenScanCoordinator {
         isHindi: Boolean,
         accessibilityEnabled: Boolean
     ) {
-        ScreenCaptureConsentStore.latestScanResult = result
+        ScreenCaptureConsentStore.cacheCapturedLayers(result)
         ScreenQrOcrProcessor.routeToAssistant(
             result = result,
             voiceAssistantManager = voiceAssistantManager,
             shouldSpeakDetails = scanIntent.shouldSpeakSummary,
             isHindi = isHindi,
-            accessibilityEnabled = accessibilityEnabled
+            accessibilityEnabled = accessibilityEnabled,
+            shouldSpeak = scanIntent.shouldSpeakSummary
         )
         if (!result.isEmpty) {
             if (Settings.canDrawOverlays(context)) {

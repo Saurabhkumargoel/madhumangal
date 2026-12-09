@@ -73,6 +73,11 @@ internal object MainViewModelSettingsBackupHelper {
                     put("showRecorderTab", prefs.showRecorderTab)
                     put("showMediaTab", prefs.showMediaTab)
                     put("showAssistantTab", prefs.showAssistantTab)
+                    put("autoSpeakOnScreenCapture", prefs.autoSpeakOnScreenCapture)
+                    put("screenCaptureDefaultMode", prefs.screenCaptureDefaultMode)
+                    put("captureOverlayCenterColorHex", prefs.captureOverlayCenterColorHex)
+                    put("captureOverlayBorderColorHex", prefs.captureOverlayBorderColorHex)
+                    put("captureOverlayOpacity", UserPreferences.normalizeCaptureOverlayOpacity(prefs.captureOverlayOpacity).toDouble())
                 })
             }
             if (includeStorage) {
@@ -187,6 +192,11 @@ internal object MainViewModelSettingsBackupHelper {
         if (obj.has("showMediaTab")) prefsRepo.updateShowMediaTab(obj.optBoolean("showMediaTab", true))
         if (obj.has("showAssistantTab")) prefsRepo.updateShowAssistantTab(obj.optBoolean("showAssistantTab", true))
         if (obj.has("homeTab")) prefsRepo.updateHomeTab(obj.optString("homeTab", "DUMB_ASSISTANT"))
+        if (obj.has("autoSpeakOnScreenCapture")) prefsRepo.updateAutoSpeakOnScreenCapture(obj.optBoolean("autoSpeakOnScreenCapture", false))
+        if (obj.has("screenCaptureDefaultMode")) prefsRepo.updateScreenCaptureDefaultMode(obj.optString("screenCaptureDefaultMode", UserPreferences.SCREEN_CAPTURE_MODE_AUTO))
+        if (obj.has("captureOverlayCenterColorHex")) prefsRepo.updateCaptureOverlayCenterColorHex(obj.optString("captureOverlayCenterColorHex", UserPreferences.DEFAULT_CAPTURE_OVERLAY_COLOR_HEX))
+        if (obj.has("captureOverlayBorderColorHex")) prefsRepo.updateCaptureOverlayBorderColorHex(obj.optString("captureOverlayBorderColorHex", UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX))
+        if (obj.has("captureOverlayOpacity")) prefsRepo.updateCaptureOverlayOpacity(obj.optDouble("captureOverlayOpacity", UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY.toDouble()).toFloat())
         if (obj.has("settingsMode")) {
             val mode = runCatching { SettingsMode.valueOf(obj.optString("settingsMode", "SMART").uppercase(Locale.ROOT)) }
                 .getOrDefault(SettingsMode.SMART)

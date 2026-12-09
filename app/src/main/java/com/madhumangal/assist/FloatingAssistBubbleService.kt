@@ -15,12 +15,15 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.MainActivity
+import com.madhumangal.R
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
@@ -132,13 +135,27 @@ class FloatingAssistBubbleService : Service() {
             visibility = View.GONE
         }
         menu.addView(actionButton("Listen") { triggerAction(ACTION_LISTEN) })
-        menu.addView(actionButton("Screen Capture") { triggerAction(ACTION_SCREEN_CAPTURE) })
-        menu.addView(actionButton("Screen Record") { triggerAction(ACTION_SCREEN_RECORD) })
+        menu.addView(iconActionButton(R.drawable.ic_screenshot_capture, "Screen Capture") { triggerAction(ACTION_SCREEN_CAPTURE) })
+        menu.addView(iconActionButton(R.drawable.ic_screen_record, "Screen Record") { triggerAction(ACTION_SCREEN_RECORD) })
         menu.addView(actionButton("Ask") { triggerAction(ACTION_ASK) })
-        menu.addView(actionButton("Stop Bubble", "#FCA5A5") { stopBubbleCleanly() })
+        menu.addView(actionButton("Stop", "#FCA5A5") { stopBubbleCleanly() })
         expandedMenu = menu
         container.addView(menu)
         return container
+    }
+
+    private fun iconActionButton(drawableRes: Int, description: String, onClick: () -> Unit): ImageButton {
+        val sizePx = (32 * resources.displayMetrics.density).toInt()
+        val padPx = (6 * resources.displayMetrics.density).toInt()
+        return ImageButton(this).apply {
+            setImageResource(drawableRes)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = description
+            background = null
+            setPadding(padPx, padPx, padPx, padPx)
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun actionButton(
@@ -333,7 +350,7 @@ class FloatingAssistBubbleService : Service() {
                     context = applicationContext,
                     scanIntent = ScreenScanIntent(
                         action = if (action == ACTION_SCREEN_CAPTURE) ScreenScanAction.READ_AND_OVERLAY else ScreenScanAction.SCAN_AND_OVERLAY,
-                        shouldSpeakSummary = action == ACTION_SCREEN_CAPTURE,
+                        shouldSpeakSummary = vm.currentPreferences.autoSpeakOnScreenCapture,
                         prioritizeQr = action != ACTION_SCREEN_CAPTURE,
                         matchedPhrase = "bubble_$action",
                         captureMode = captureMode

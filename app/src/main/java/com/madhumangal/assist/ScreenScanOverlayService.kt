@@ -69,7 +69,7 @@ class ScreenScanOverlayService : Service() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(EXTRA_DATA_INTENT)
                 }
-                val shouldSpeakDetails = intent.getBooleanExtra(EXTRA_SPEAK_DETAILS, true)
+                val shouldSpeakDetails = intent.getBooleanExtra(EXTRA_SPEAK_DETAILS, false)
                 val isHindi = intent.getBooleanExtra(EXTRA_IS_HINDI, false)
                 if (resultCode != Activity.RESULT_OK || data == null) {
                     stopForegroundCompat()
@@ -112,9 +112,10 @@ class ScreenScanOverlayService : Service() {
                     structuredTextBlocks = structuredBlocks,
                     targetWidth = screenW,
                     targetHeight = screenH,
-                    captureBackend = "media_projection_dual"
+                    captureBackend = "media_projection_dual",
+                    readingMode = ScreenCaptureConsentStore.activeReadingMode
                 )
-                ScreenCaptureConsentStore.latestScanResult = result
+                ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = structuredBlocks)
                 val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
                 val a11yEnabled = MadhumangalAccessibilityService.isEnabled(this)
                 if (vm != null) {
@@ -123,7 +124,8 @@ class ScreenScanOverlayService : Service() {
                         voiceAssistantManager = vm,
                         shouldSpeakDetails = shouldSpeakDetails,
                         isHindi = isHindi,
-                        accessibilityEnabled = a11yEnabled
+                        accessibilityEnabled = a11yEnabled,
+                        shouldSpeak = shouldSpeakDetails
                     )
                 }
                 if (!result.isEmpty) {
@@ -158,6 +160,12 @@ class ScreenScanOverlayService : Service() {
         removeOverlayView()
         val a11yEnabled = MadhumangalAccessibilityService.isEnabled(this)
         val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+        val prefs = vm?.currentPreferences ?: com.madhumangal.data.UserPreferences()
+        val appearance = ScreenTextSystemActions.resolveOverlayAppearance(
+            centerColorHex = prefs.captureOverlayCenterColorHex,
+            borderColorHex = prefs.captureOverlayBorderColorHex,
+            opacity = prefs.captureOverlayOpacity
+        )
 
         val view = ScreenScanOverlayView(
             context = this,
@@ -168,8 +176,9 @@ class ScreenScanOverlayService : Service() {
             onOpenLink = { openUri(it) },
             onSpeakText = { vm?.speak(it) },
             onSpeakAll = {
+                val latest = ScreenCaptureConsentStore.latestScanResult ?: result
                 val summary = ScreenScanIntentDetector.buildSpokenSummary(
-                    result = result,
+                    result = latest,
                     shouldSpeakDetails = true,
                     isHindi = isHindi,
                     accessibilityEnabled = a11yEnabled
@@ -177,7 +186,8 @@ class ScreenScanOverlayService : Service() {
                 vm?.speak(summary)
             },
             onCopyAll = {
-                val combined = buildCombinedCopyText(result)
+                val latest = ScreenCaptureConsentStore.latestScanResult ?: result
+                val combined = buildCombinedCopyText(latest)
                 if (combined.isNotBlank()) copyToClipboard(combined)
             },
             onOpenAccessibilitySettings = {
@@ -197,7 +207,7 @@ class ScreenScanOverlayService : Service() {
                         context = applicationContext,
                         scanIntent = ScreenScanIntent(
                             action = ScreenScanAction.SCAN_AND_OVERLAY,
-                            shouldSpeakSummary = false,
+                            shouldSpeakSummary = prefs.autoSpeakOnScreenCapture,
                             prioritizeQr = true,
                             matchedPhrase = "overlay_screen_record",
                             captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
@@ -208,6 +218,17 @@ class ScreenScanOverlayService : Service() {
                 }
                 stopSelf()
             },
+            onSwitchReadingMode = { mode ->
+                val updated = ScreenCaptureConsentStore.buildResultForMode(mode)
+                if (updated != null) {
+                    overlayView?.updateResultLive(updated)
+                }
+            },
+            onMoreTextActions = { selected ->
+                ScreenTextSystemActions.launchSystemTextActions(this, selected)
+            },
+            overlayBackgroundColor = appearance.centerTintColorInt,
+            overlayBorderColor = appearance.borderColorInt,
             onClose = {
                 vm?.stopSpeech()
                 removeOverlayView()
