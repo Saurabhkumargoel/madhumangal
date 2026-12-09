@@ -96,6 +96,20 @@ class BetaSigningGatesTests(unittest.TestCase):
         self.assertIn("sha256sum *.apk > SHA256SUMS.txt", wf_text)
         self.assertIn("--clobber", wf_text)
 
+    def test_workflows_resolve_key_password_and_clean_base64(self) -> None:
+        for wf_name in ("beta_release.yml", "resign_beta_releases.yml"):
+            wf_text = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+            self.assertIn("tr -d '[:space:]' | base64 --decode", wf_text, wf_name)
+            self.assertIn("keytool -importkeystore", wf_text, wf_name)
+            self.assertIn("-srckeypass:env BETA_KEY_PASSWORD", wf_text, wf_name)
+            self.assertIn("-srckeypass:env BETA_KEYSTORE_PASSWORD", wf_text, wf_name)
+            self.assertIn("BETA_KEY_PASSWORD=$RESOLVED_KEY_PASSWORD", wf_text, wf_name)
+            self.assertIn("Failed to unlock beta signing key", wf_text, wf_name)
+
+        resign_text = (REPO_ROOT / ".github" / "workflows" / "resign_beta_releases.yml").read_text(encoding="utf-8")
+        self.assertIn("retrying with BETA_KEYSTORE_PASSWORD", resign_text)
+        self.assertIn('--key-pass "env:BETA_KEYSTORE_PASSWORD"', resign_text)
+
     def test_meta_inf_strip_regex_preserves_non_signature_entries(self) -> None:
         sig_pattern = re.compile(r"^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$", re.IGNORECASE)
         with tempfile.TemporaryDirectory() as tmp:

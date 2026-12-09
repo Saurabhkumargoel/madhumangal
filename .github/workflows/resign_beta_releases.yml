@@ -64,10 +64,43 @@ jobs:
             exit 1
           fi
           KEYSTORE_FILE="$RUNNER_TEMP/beta-release.jks"
-          printf "%s" "$BETA_KS_B64" | base64 --decode > "$KEYSTORE_FILE"
+          printf "%s" "$BETA_KS_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
           chmod 600 "$KEYSTORE_FILE"
 
           export BETA_KEYSTORE_PASSWORD="$BETA_KS_PASSWORD"
+          export BETA_KEY_PASSWORD="$BETA_K_PASSWORD"
+          PROBE_KS="$RUNNER_TEMP/probe-key.p12"
+          rm -f "$PROBE_KS"
+          RESOLVED_KEY_PASSWORD="$BETA_K_PASSWORD"
+          if ! keytool -importkeystore \
+            -srckeystore "$KEYSTORE_FILE" \
+            -srcstorepass:env BETA_KEYSTORE_PASSWORD \
+            -srckeypass:env BETA_KEY_PASSWORD \
+            -srcalias "$BETA_KS_ALIAS" \
+            -destkeystore "$PROBE_KS" \
+            -deststoretype PKCS12 \
+            -deststorepass:env BETA_KEYSTORE_PASSWORD \
+            -noprompt >/dev/null 2>&1; then
+            rm -f "$PROBE_KS"
+            if keytool -importkeystore \
+              -srckeystore "$KEYSTORE_FILE" \
+              -srcstorepass:env BETA_KEYSTORE_PASSWORD \
+              -srckeypass:env BETA_KEYSTORE_PASSWORD \
+              -srcalias "$BETA_KS_ALIAS" \
+              -destkeystore "$PROBE_KS" \
+              -deststoretype PKCS12 \
+              -deststorepass:env BETA_KEYSTORE_PASSWORD \
+              -noprompt >/dev/null 2>&1; then
+              echo "::warning::BETA_KEY_PASSWORD failed to unlock key alias; using BETA_KEYSTORE_PASSWORD."
+              RESOLVED_KEY_PASSWORD="$BETA_KS_PASSWORD"
+            else
+              rm -f "$PROBE_KS"
+              echo "::error::Failed to unlock beta signing key with BETA_KEY_PASSWORD or BETA_KEYSTORE_PASSWORD."
+              exit 1
+            fi
+          fi
+          rm -f "$PROBE_KS"
+
           EXPECTED_SHA256="$(
             keytool -list -v \
               -keystore "$KEYSTORE_FILE" \
@@ -84,7 +117,7 @@ jobs:
             echo "BETA_KEYSTORE_PATH=$KEYSTORE_FILE"
             echo "BETA_KEYSTORE_PASSWORD=$BETA_KS_PASSWORD"
             echo "BETA_KEY_ALIAS=$BETA_KS_ALIAS"
-            echo "BETA_KEY_PASSWORD=$BETA_K_PASSWORD"
+            echo "BETA_KEY_PASSWORD=$RESOLVED_KEY_PASSWORD"
             echo "EXPECTED_SHA256=$EXPECTED_SHA256"
             echo "BETA_CERT_SHA256_PREFIX=${EXPECTED_SHA256:0:16}"
           } >> "$GITHUB_ENV"
