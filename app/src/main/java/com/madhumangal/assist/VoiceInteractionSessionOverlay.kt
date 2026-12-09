@@ -74,6 +74,7 @@ internal class VoiceInteractionSessionOverlay(
             onClose: () -> Unit,
             onScreenCapture: () -> Unit,
             onScreenRecord: () -> Unit,
+            onStartBubble: () -> Unit,
             onOpenApp: () -> Unit
         ): VoiceInteractionSessionOverlay {
             val density = context.resources.displayMetrics.density
@@ -151,6 +152,7 @@ internal class VoiceInteractionSessionOverlay(
                 gravity = Gravity.START
                 addView(actionChip(context, "Screen Capture", density, onScreenCapture))
                 addView(actionChip(context, "Screen Record", density, onScreenRecord))
+                addView(actionChip(context, "Start Bubble", density, onStartBubble))
                 addView(actionChip(context, "Open App", density, onOpenApp))
             }
             val actionScroll = HorizontalScrollView(context).apply {

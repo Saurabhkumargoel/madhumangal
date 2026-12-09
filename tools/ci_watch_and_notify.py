@@ -272,14 +272,14 @@ def watch_and_notify(
 
                 if dry_run:
                     print(msg)
-                    return 0
+                    return 0 if conclusion == "success" else 1
                 if not tg_token or not tg_chat_id:
                     print("Telegram credentials not configured; skipping send.", file=sys.stderr)
                     print(msg)
                     return 1
                 send_telegram_message(tg_token, tg_chat_id, msg)
                 print(f"Sent Telegram notification for {sha[:7]} ({conclusion}).")
-                return 0
+                return 0 if conclusion == "success" else 1
 
         if once:
             state_desc = runs[0].get("status", "unknown") if runs else "no runs found"

@@ -2,20 +2,20 @@ package com.madhumangal.ui.screens
 
 import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
-import com.madhumangal.ui.permissions.AppPermissionId
+import com.madhumangal.ui.permissions.PermissionItemState
 import com.madhumangal.ui.permissions.PermissionQuickState
 
 enum class FirstLaunchStep(val index: Int) {
-    SETUP(0)
+    PERMISSIONS(0),
+    SETTINGS(1)
 }
 
 data class FirstLaunchWizardState(
-    val step: FirstLaunchStep = FirstLaunchStep.SETUP,
+    val step: FirstLaunchStep = FirstLaunchStep.PERMISSIONS,
     val appLanguage: String = FirstLaunchWizardReducer.DEFAULT_APP_LANGUAGE,
     val botLanguage: String = FirstLaunchWizardReducer.DEFAULT_BOT_LANGUAGE,
     val assistantName: String = FirstLaunchWizardReducer.DEFAULT_ASSISTANT_NAME,
-    val operatingMode: String = FirstLaunchWizardReducer.DEFAULT_OPERATING_MODE,
-    val selectedPermissions: Set<AppPermissionId> = FirstLaunchWizardReducer.DEFAULT_SELECTED_PERMISSIONS
+    val operatingMode: String = FirstLaunchWizardReducer.DEFAULT_OPERATING_MODE
 )
 
 data class FirstLaunchWizardCompletion(
@@ -29,10 +29,10 @@ data class FirstLaunchWizardCompletion(
 )
 
 /**
- * Pure state machine driving the full-screen initial setup.
- * Defaults to Google SpeechRecognizer, English app UI, Hindi bot voice,
- * and Smart Mode with zero Vosk download or telemetry prompts.
- * Optional permissions never block Skip or Proceed.
+ * Pure state machine driving the 2-page initial setup:
+ * Step 1 (PERMISSIONS): hard-gates Continue & Skip until all compulsory permissions are granted.
+ * Step 2 (SETTINGS): App Language (en), Bot Language (hi), Google SpeechRecognizer, Back & Finish.
+ * Zero Vosk download or telemetry prompts. Optional permissions never block Continue or Skip.
  */
 object FirstLaunchWizardReducer {
     const val DEFAULT_ASSISTANT_NAME = "Madhu"
@@ -41,16 +41,13 @@ object FirstLaunchWizardReducer {
     const val DEFAULT_OPERATING_MODE = "REPLY"
     const val DEFAULT_STT_MODEL = UserPreferences.STT_MODEL_GOOGLE_SPEECH
 
-    val DEFAULT_SELECTED_PERMISSIONS: Set<AppPermissionId> = setOf(
-        AppPermissionId.MICROPHONE
-    )
-
     val SUPPORTED_APP_LANGUAGES = setOf("en", "hi")
     val SUPPORTED_BOT_LANGUAGES = setOf("hi", "en", "auto")
     val SUPPORTED_OPERATING_MODES = setOf("REPLY", "RECORD", "INTERRUPT")
 
     fun initial(initialIsHindi: Boolean = false): FirstLaunchWizardState =
         FirstLaunchWizardState(
+            step = FirstLaunchStep.PERMISSIONS,
             appLanguage = if (initialIsHindi) "hi" else DEFAULT_APP_LANGUAGE,
             botLanguage = DEFAULT_BOT_LANGUAGE
         )
@@ -77,43 +74,37 @@ object FirstLaunchWizardReducer {
         return state.copy(operatingMode = normalized)
     }
 
-    fun togglePermissionSelection(
-        state: FirstLaunchWizardState,
-        permissionId: AppPermissionId
-    ): FirstLaunchWizardState {
-        val next = if (permissionId in state.selectedPermissions) {
-            state.selectedPermissions - permissionId
-        } else {
-            state.selectedPermissions + permissionId
-        }
-        return state.copy(selectedPermissions = next)
-    }
+    fun hasAllCompulsoryPermissions(quickState: PermissionQuickState): Boolean =
+        quickState.coreUngrantedCount == 0
 
-    fun setPermissionSelected(
-        state: FirstLaunchWizardState,
-        permissionId: AppPermissionId,
-        selected: Boolean
-    ): FirstLaunchWizardState {
-        val next = if (selected) {
-            state.selectedPermissions + permissionId
-        } else {
-            state.selectedPermissions - permissionId
-        }
-        return state.copy(selectedPermissions = next)
-    }
+    fun missingCompulsoryPermissions(quickState: PermissionQuickState): List<PermissionItemState> =
+        quickState.coreItems.filter { !it.isGranted }
 
-    fun permissionsToRequestOnProceed(
-        state: FirstLaunchWizardState,
-        quickState: PermissionQuickState
-    ): Set<AppPermissionId> =
-        state.selectedPermissions.filterTo(linkedSetOf()) { !quickState.isGranted(it) }
+    fun canContinueToSettings(quickState: PermissionQuickState): Boolean =
+        hasAllCompulsoryPermissions(quickState)
 
     fun canProceed(
         @Suppress("UNUSED_PARAMETER") state: FirstLaunchWizardState,
-        @Suppress("UNUSED_PARAMETER") quickState: PermissionQuickState
-    ): Boolean = true
+        quickState: PermissionQuickState
+    ): Boolean = hasAllCompulsoryPermissions(quickState)
 
-    fun canSkip(@Suppress("UNUSED_PARAMETER") state: FirstLaunchWizardState): Boolean = true
+    fun canSkip(
+        @Suppress("UNUSED_PARAMETER") state: FirstLaunchWizardState,
+        quickState: PermissionQuickState
+    ): Boolean = hasAllCompulsoryPermissions(quickState)
+
+    fun goToSettings(
+        state: FirstLaunchWizardState,
+        quickState: PermissionQuickState
+    ): FirstLaunchWizardState =
+        if (hasAllCompulsoryPermissions(quickState)) {
+            state.copy(step = FirstLaunchStep.SETTINGS)
+        } else {
+            state
+        }
+
+    fun goBackToPermissions(state: FirstLaunchWizardState): FirstLaunchWizardState =
+        state.copy(step = FirstLaunchStep.PERMISSIONS)
 
     fun buildCompletion(state: FirstLaunchWizardState): FirstLaunchWizardCompletion {
         val cleanName = state.assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }

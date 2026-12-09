@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Iterator
 
@@ -17,7 +18,55 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from agy_runner import CANONICAL_AGY_EFFORT, build_agy_command  # noqa: E402
-from ci_watch_and_notify import DEFAULT_REPO, get_head_sha, watch_and_notify  # noqa: E402
+from ci_watch_and_notify import (  # noqa: E402
+    DEFAULT_REPO,
+    get_github_token,
+    get_head_sha,
+    github_get_json,
+    load_env_file,
+    watch_and_notify,
+)
+
+
+def discover_workspace_rules(repo_root: Path) -> list[Path]:
+    """Discover workspace agrules, .agent/.agents rules, and AGENTS.md files."""
+    found: list[Path] = []
+    agents_md = repo_root / "AGENTS.md"
+    if agents_md.is_file():
+        found.append(agents_md)
+    for candidate in (
+        repo_root / ".agrules",
+        repo_root / "agrules",
+        repo_root / ".agent" / "rules",
+        repo_root / ".agents" / "rules",
+    ):
+        if candidate.is_file():
+            found.append(candidate)
+        elif candidate.is_dir():
+            for child in sorted(candidate.rglob("*")):
+                if child.is_file():
+                    found.append(child)
+    return found
+
+
+def check_head_ci_green(repo: str, sha: str, repo_root: Path) -> tuple[bool, str]:
+    """Verify the latest GitHub Actions run on HEAD completed with conclusion == 'success'."""
+    env = load_env_file(repo_root / ".shared" / "notify.env")
+    gh_token = get_github_token(env)
+    runs_url = (
+        f"https://api.github.com/repos/{repo}/actions/runs"
+        f"?head_sha={urllib.parse.quote(sha)}&per_page=10"
+    )
+    data = github_get_json(runs_url, gh_token)
+    runs = data.get("workflow_runs") or []
+    if not runs:
+        return False, f"No CI workflow runs found for HEAD {sha[:7]}."
+    latest = runs[0]
+    status = latest.get("status") or "unknown"
+    conclusion = latest.get("conclusion") or "none"
+    if status == "completed" and conclusion == "success":
+        return True, f"HEAD {sha[:7]} CI is green (run {latest.get('id', '?')})."
+    return False, f"HEAD {sha[:7]} CI is not green (status={status}, conclusion={conclusion})."
 
 
 def build_utf8_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
@@ -65,11 +114,28 @@ def run_op(
     retry_on_fail: bool = False,
     max_retries: int = 1,
     watch_ci: bool = False,
+    require_green_head: bool = False,
     repo: str = DEFAULT_REPO,
     dry_run: bool = False,
     lock_timeout_sec: int = 30,
 ) -> int:
     """Execute agy under master_ops.lock with UTF-8 env, optional retry, and optional CI watch."""
+    if require_green_head:
+        sha = get_head_sha(repo_root)
+        is_green, msg = check_head_ci_green(repo=repo, sha=sha, repo_root=repo_root)
+        if not is_green:
+            print(f"[agy_op_runner] --require-green-head blocked launch: {msg}", file=sys.stderr)
+            return 1
+        print(f"[agy_op_runner] {msg}")
+
+    discovered_rules = discover_workspace_rules(repo_root)
+    if discovered_rules:
+        rel_paths = [
+            str(p.relative_to(repo_root)) if p.is_relative_to(repo_root) else str(p)
+            for p in discovered_rules
+        ]
+        print(f"[agy_op_runner] discovered rules ({len(rel_paths)}): {', '.join(rel_paths)}")
+
     env = build_utf8_env()
     cmd = build_agy_command(prompt, agy_bin=agy_bin, effort=effort)
     attempts = 1 + (max(0, max_retries) if retry_on_fail else 0)
@@ -122,6 +188,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     group.add_argument("--prompt", type=str, help="Inline prompt string")
     parser.add_argument("--effort", default=CANONICAL_AGY_EFFORT, help="agy effort level (default: low)")
     parser.add_argument("--watch-ci", action="store_true", help="Watch Android CI after successful op")
+    parser.add_argument(
+        "--require-green-head",
+        action="store_true",
+        help="Verify latest Android CI on HEAD is green before launching agy",
+    )
     parser.add_argument("--retry-on-fail", action="store_true", help="Retry once if agy exits non-zero")
     parser.add_argument("--max-retries", type=int, default=1, help="Max retries when --retry-on-fail is set")
     parser.add_argument("--timeout", type=int, default=900, help="Timeout per agy invocation in seconds")
@@ -152,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         retry_on_fail=args.retry_on_fail,
         max_retries=args.max_retries,
         watch_ci=args.watch_ci,
+        require_green_head=args.require_green_head,
         repo=args.repo,
         dry_run=args.dry_run,
     )

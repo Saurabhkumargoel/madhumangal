@@ -149,7 +149,7 @@ class CiWatchAndNotifyTests(unittest.TestCase):
                     repo_root=tmp_path,
                 )
 
-            self.assertEqual(rc, 0)
+            self.assertEqual(rc, 1)
             self.assertEqual(len(sent_messages), 1)
             msg = sent_messages[0]
             self.assertIn("FAILURE", msg)
@@ -272,6 +272,53 @@ class CiWatchAndNotifyTests(unittest.TestCase):
             patch.object(mod.subprocess, "run", return_value=_FakeProc()),
         ):
             self.assertEqual(mod.get_github_token(), "ghp_from_git_cred")
+
+    def test_watch_and_notify_non_success_conclusions_exit_nonzero(self) -> None:
+        for conclusion in ("cancelled", "timed_out"):
+            with self.subTest(conclusion=conclusion):
+                with tempfile.TemporaryDirectory() as tmp:
+                    tmp_path = Path(tmp)
+                    shared = tmp_path / ".shared"
+                    shared.mkdir()
+                    (shared / "notify.env").write_text(
+                        "AG_TG_BOT_TOKEN=12345:tg_tok\nAG_TG_CHAT_ID=99999\n",
+                        encoding="utf-8",
+                    )
+                    sent_messages: list[str] = []
+
+                    def fake_get_json(url: str, token: str = "") -> dict:
+                        if "/actions/runs?" in url:
+                            return {
+                                "workflow_runs": [
+                                    {
+                                        "id": 777,
+                                        "status": "completed",
+                                        "conclusion": conclusion,
+                                        "html_url": "https://github.com/Saurabhkumargoel/madhumangal/actions/runs/777",
+                                    }
+                                ]
+                            }
+                        if "/actions/runs/777/jobs" in url:
+                            return {"jobs": []}
+                        raise AssertionError(f"Unexpected URL: {url}")
+
+                    with (
+                        patch.object(mod, "github_get_json", side_effect=fake_get_json),
+                        patch.object(mod, "send_telegram_message", side_effect=lambda _t, _c, text: sent_messages.append(text) or {"ok": True}),
+                    ):
+                        rc = mod.watch_and_notify(
+                            repo="Saurabhkumargoel/madhumangal",
+                            sha="abcdef123456",
+                            poll_sec=1,
+                            timeout_sec=10,
+                            once=False,
+                            dry_run=False,
+                            repo_root=tmp_path,
+                        )
+
+                    self.assertEqual(rc, 1)
+                    self.assertEqual(len(sent_messages), 1)
+                    self.assertIn(conclusion.upper(), sent_messages[0])
 
 
 if __name__ == "__main__":

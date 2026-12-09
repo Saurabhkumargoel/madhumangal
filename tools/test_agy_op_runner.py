@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -77,6 +79,82 @@ class AgyOpRunnerTests(unittest.TestCase):
             self.assertIn("medium", run_calls[0]["cmd"])
             mock_watch.assert_called_once()
             self.assertFalse((root / ".shared" / "master_ops.lock").exists())
+
+    def test_require_green_head_blocks_when_head_not_green(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prompt_file = root / "op.txt"
+            prompt_file.write_text("Execute op cleanly", encoding="utf-8")
+            stderr = io.StringIO()
+
+            with (
+                patch.object(mod, "get_head_sha", return_value="deadbeef12345678"),
+                patch.object(mod, "get_github_token", return_value=""),
+                patch.object(
+                    mod,
+                    "github_get_json",
+                    return_value={"workflow_runs": [{"id": 99, "status": "completed", "conclusion": "failure"}]},
+                ),
+                patch.object(mod.subprocess, "run") as mock_subproc,
+                contextlib.redirect_stderr(stderr),
+            ):
+                rc = mod.main(
+                    [
+                        "--prompt-file",
+                        str(prompt_file),
+                        "--require-green-head",
+                        "--repo-root",
+                        str(root),
+                    ]
+                )
+
+            self.assertEqual(rc, 1)
+            mock_subproc.assert_not_called()
+            self.assertIn("--require-green-head", stderr.getvalue())
+
+    def test_require_green_head_allows_green_head_and_logs_discovered_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AGENTS.md").write_text("# agents", encoding="utf-8")
+            rules_dir = root / ".agents" / "rules"
+            rules_dir.mkdir(parents=True)
+            (rules_dir / "01_rule.md").write_text("# rule", encoding="utf-8")
+            prompt_file = root / "op.txt"
+            prompt_file.write_text("Execute op cleanly", encoding="utf-8")
+            stdout = io.StringIO()
+
+            class _OkProc:
+                returncode = 0
+                stdout = "ok\n"
+                stderr = ""
+
+            with (
+                patch.object(mod, "get_head_sha", return_value="abcdef1234567890"),
+                patch.object(mod, "get_github_token", return_value=""),
+                patch.object(
+                    mod,
+                    "github_get_json",
+                    return_value={"workflow_runs": [{"id": 100, "status": "completed", "conclusion": "success"}]},
+                ),
+                patch.object(mod.subprocess, "run", return_value=_OkProc()) as mock_subproc,
+                contextlib.redirect_stdout(stdout),
+            ):
+                rc = mod.main(
+                    [
+                        "--prompt-file",
+                        str(prompt_file),
+                        "--require-green-head",
+                        "--repo-root",
+                        str(root),
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            mock_subproc.assert_called_once()
+            out = stdout.getvalue()
+            self.assertIn("discovered rules", out)
+            self.assertIn("AGENTS.md", out)
+            self.assertIn("01_rule.md", out)
 
 
 if __name__ == "__main__":

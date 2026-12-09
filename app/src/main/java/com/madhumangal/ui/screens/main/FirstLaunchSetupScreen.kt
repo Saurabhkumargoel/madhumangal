@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,10 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +49,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.madhumangal.ui.permissions.AppPermissionId
 import com.madhumangal.ui.permissions.PermissionActionHelper
-import com.madhumangal.ui.permissions.PermissionGroup
 import com.madhumangal.ui.permissions.PermissionItemState
 import com.madhumangal.ui.permissions.PermissionQuickStateEvaluator
 
@@ -77,21 +74,17 @@ fun FirstLaunchSetupScreen(
 
     val quickState = remember(refreshTick) { PermissionQuickStateEvaluator.evaluate(context) }
     val isHindi = state.appLanguage == "hi"
+    val missingCompulsory = FirstLaunchWizardReducer.missingCompulsoryPermissions(quickState)
+    val compulsoryReady = FirstLaunchWizardReducer.hasAllCompulsoryPermissions(quickState)
 
     val singleRuntimeLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { refreshTick++ }
 
-    var pendingSpecialAfterRuntime by remember { mutableStateOf<AppPermissionId?>(null) }
-    val proceedRuntimeLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        val special = pendingSpecialAfterRuntime
-        pendingSpecialAfterRuntime = null
-        if (special != null) {
-            PermissionActionHelper.launchSingleGrant(context, special)
+    val grantPermission: (AppPermissionId) -> Unit = { id ->
+        PermissionActionHelper.launchSingleGrant(context, id) { perms ->
+            singleRuntimeLauncher.launch(perms)
         }
-        onComplete(FirstLaunchWizardReducer.buildCompletion(state))
     }
 
     Column(
@@ -108,48 +101,48 @@ fun FirstLaunchSetupScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            WizardSetupHeader(isHindi = isHindi)
+            WizardSetupHeader(isHindi = isHindi, step = state.step)
 
-            WizardLanguageAndSpeechSection(
-                state = state,
-                onSelectAppLanguage = { state = FirstLaunchWizardReducer.selectAppLanguage(state, it) },
-                onSelectBotLanguage = { state = FirstLaunchWizardReducer.selectBotLanguage(state, it) },
-                onUpdateName = { state = FirstLaunchWizardReducer.updateAssistantName(state, it) }
-            )
+            when (state.step) {
+                FirstLaunchStep.PERMISSIONS -> {
+                    Text(
+                        text = if (isHindi) "शुरू करने के लिए अनिवार्य अनुमतियाँ दें (वैकल्पिक बाद में दी जा सकती हैं)"
+                        else "Grant compulsory permissions to continue (optional permissions never block setup)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = WizardTextSecondary
+                    )
 
-            Text(
-                text = if (isHindi) "अनुमतियाँ चुनें (सभी वैकल्पिक अनुमतियाँ बाद में भी दी जा सकती हैं)"
-                else "Permissions Checklist (optional items can be granted anytime later)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = WizardTextPrimary
-            )
+                    WizardCompulsoryMissingHint(
+                        missing = missingCompulsory,
+                        isHindi = isHindi,
+                        onGrantNow = grantPermission
+                    )
 
-            SetupPermissionGroupList(
-                title = if (isHindi) "मुख्य (Core)" else "Core",
-                items = quickState.coreItems,
-                selectedPermissions = state.selectedPermissions,
-                isHindi = isHindi,
-                onToggleSelect = { id -> state = FirstLaunchWizardReducer.togglePermissionSelection(state, id) },
-                onGrantNow = { id ->
-                    PermissionActionHelper.launchSingleGrant(context, id) { perms ->
-                        singleRuntimeLauncher.launch(perms)
-                    }
+                    SetupPermissionGroupList(
+                        title = if (isHindi) "अनिवार्य (Compulsory)" else "Compulsory",
+                        items = quickState.coreItems,
+                        isHindi = isHindi,
+                        onGrantNow = grantPermission
+                    )
+
+                    SetupPermissionGroupList(
+                        title = if (isHindi) "वैकल्पिक (Optional)" else "Optional",
+                        items = quickState.optionalItems,
+                        isHindi = isHindi,
+                        onGrantNow = grantPermission
+                    )
                 }
-            )
 
-            SetupPermissionGroupList(
-                title = if (isHindi) "वैकल्पिक (Optional)" else "Optional",
-                items = quickState.optionalItems,
-                selectedPermissions = state.selectedPermissions,
-                isHindi = isHindi,
-                onToggleSelect = { id -> state = FirstLaunchWizardReducer.togglePermissionSelection(state, id) },
-                onGrantNow = { id ->
-                    PermissionActionHelper.launchSingleGrant(context, id) { perms ->
-                        singleRuntimeLauncher.launch(perms)
-                    }
+                FirstLaunchStep.SETTINGS -> {
+                    WizardLanguageAndSpeechSection(
+                        state = state,
+                        onSelectAppLanguage = { state = FirstLaunchWizardReducer.selectAppLanguage(state, it) },
+                        onSelectBotLanguage = { state = FirstLaunchWizardReducer.selectBotLanguage(state, it) },
+                        onUpdateName = { state = FirstLaunchWizardReducer.updateAssistantName(state, it) }
+                    )
                 }
-            )
+            }
         }
 
         HorizontalDivider(color = WizardBorder)
@@ -160,51 +153,70 @@ fun FirstLaunchSetupScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedButton(
-                onClick = { onComplete(FirstLaunchWizardReducer.buildSkipCompletion(state)) },
-                enabled = FirstLaunchWizardReducer.canSkip(state),
-                border = BorderStroke(1.dp, WizardBorder),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp)
-            ) {
-                Text(
-                    text = if (isHindi) "छोड़ें (Skip)" else "Skip",
-                    fontWeight = FontWeight.SemiBold,
-                    color = WizardTextSecondary,
-                    fontSize = 13.sp
-                )
-            }
-            Button(
-                onClick = {
-                    val requested = FirstLaunchWizardReducer.permissionsToRequestOnProceed(state, quickState)
-                    val runtimePerms = PermissionActionHelper.runtimePermissionsFor(requested)
-                    val firstSpecial = requested.firstOrNull { id ->
-                        id == AppPermissionId.DEFAULT_ASSISTANT ||
-                            id == AppPermissionId.OVERLAY ||
-                            id == AppPermissionId.BATTERY_UNRESTRICTED ||
-                            id == AppPermissionId.ACCESSIBILITY_SCAN
+            when (state.step) {
+                FirstLaunchStep.PERMISSIONS -> {
+                    OutlinedButton(
+                        onClick = { onComplete(FirstLaunchWizardReducer.buildSkipCompletion(state)) },
+                        enabled = FirstLaunchWizardReducer.canSkip(state, quickState),
+                        border = BorderStroke(1.dp, WizardBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "छोड़ें (Skip)" else "Skip",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (compulsoryReady) WizardTextSecondary else WizardTextSecondary.copy(alpha = 0.45f),
+                            fontSize = 13.sp
+                        )
                     }
-                    if (runtimePerms.isNotEmpty()) {
-                        pendingSpecialAfterRuntime = firstSpecial
-                        proceedRuntimeLauncher.launch(runtimePerms)
-                    } else {
-                        if (firstSpecial != null) {
-                            PermissionActionHelper.launchSingleGrant(context, firstSpecial)
-                        }
-                        onComplete(FirstLaunchWizardReducer.buildCompletion(state))
+                    Button(
+                        onClick = { state = FirstLaunchWizardReducer.goToSettings(state, quickState) },
+                        enabled = FirstLaunchWizardReducer.canContinueToSettings(quickState),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = WizardAccent,
+                            disabledContainerColor = WizardAccent.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier.weight(1.6f).defaultMinSize(minHeight = 46.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "आगे बढ़ें (Continue)" else "Continue",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF07090E),
+                            fontSize = 13.sp
+                        )
                     }
-                },
-                enabled = FirstLaunchWizardReducer.canProceed(state, quickState),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = WizardAccent),
-                modifier = Modifier.weight(1.6f).defaultMinSize(minHeight = 46.dp)
-            ) {
-                Text(
-                    text = if (isHindi) "ठीक है / आगे बढ़ें" else "OK / Proceed",
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF07090E),
-                    fontSize = 13.sp
-                )
+                }
+
+                FirstLaunchStep.SETTINGS -> {
+                    OutlinedButton(
+                        onClick = { state = FirstLaunchWizardReducer.goBackToPermissions(state) },
+                        border = BorderStroke(1.dp, WizardBorder),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 46.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "पीछे (Back)" else "Back",
+                            fontWeight = FontWeight.SemiBold,
+                            color = WizardTextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Button(
+                        onClick = { onComplete(FirstLaunchWizardReducer.buildCompletion(state)) },
+                        enabled = FirstLaunchWizardReducer.canProceed(state, quickState),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = WizardAccent),
+                        modifier = Modifier.weight(1.6f).defaultMinSize(minHeight = 46.dp)
+                    ) {
+                        Text(
+                            text = if (isHindi) "पूरा करें (Finish)" else "Finish",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF07090E),
+                            fontSize = 13.sp
+                        )
+                    }
+                }
             }
         }
     }
@@ -214,9 +226,7 @@ fun FirstLaunchSetupScreen(
 private fun SetupPermissionGroupList(
     title: String,
     items: List<PermissionItemState>,
-    selectedPermissions: Set<AppPermissionId>,
     isHindi: Boolean,
-    onToggleSelect: (AppPermissionId) -> Unit,
     onGrantNow: (AppPermissionId) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -227,45 +237,27 @@ private fun SetupPermissionGroupList(
             color = WizardTextSecondary
         )
         items.forEach { item ->
-            val isSelected = item.id in selectedPermissions
-            val statusColor = if (item.isGranted) WizardEmerald else Color(0xFFF59E0B)
+            val statusColor = if (item.isGranted) WizardEmerald else WizardAmber
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = if (item.isGranted) Color(0xFF0F1923) else Color(0xFF141821),
                 border = BorderStroke(
                     1.dp,
-                    if (item.isGranted) WizardEmerald.copy(alpha = 0.4f)
-                    else if (isSelected) WizardAccent.copy(alpha = 0.65f)
-                    else WizardBorder
+                    if (item.isGranted) WizardEmerald.copy(alpha = 0.4f) else WizardBorder
                 ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !item.isGranted) { onToggleSelect(item.id) }
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (!item.isGranted) {
-                        Checkbox(
-                            checked = isSelected,
-                            onCheckedChange = { onToggleSelect(item.id) },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = WizardAccent,
-                                uncheckedColor = WizardTextSecondary
-                            ),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Granted",
-                            tint = WizardEmerald,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
+                    Icon(
+                        imageVector = if (item.isGranted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        contentDescription = if (item.isGranted) "Granted" else "Not Granted",
+                        tint = statusColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

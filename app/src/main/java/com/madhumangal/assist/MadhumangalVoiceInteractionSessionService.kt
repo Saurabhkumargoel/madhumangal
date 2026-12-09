@@ -5,9 +5,11 @@ import android.app.assist.AssistStructure
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import android.view.View
@@ -74,6 +76,7 @@ class MadhumangalVoiceInteractionSession(
                     captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
                 )
             },
+            onStartBubble = { launchOrRequestFloatingBubble() },
             onOpenApp = { launchAssistActivity() }
         )
         overlay = created
@@ -261,6 +264,25 @@ class MadhumangalVoiceInteractionSession(
         } else {
             launchAssistActivity()
             return
+        }
+        finish()
+    }
+
+    private fun launchOrRequestFloatingBubble() {
+        if (Settings.canDrawOverlays(context)) {
+            FloatingAssistBubbleService.start(context.applicationContext)
+            overlay?.previewView?.text = "Floating bubble started"
+            finish()
+            return
+        }
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            startAssistantActivity(intent)
+        }.onFailure {
+            runCatching { context.startActivity(intent) }
         }
         finish()
     }

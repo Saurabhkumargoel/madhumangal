@@ -1,6 +1,7 @@
 package com.madhumangal.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,7 +20,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -26,43 +31,131 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.madhumangal.ui.permissions.AppPermissionId
+import com.madhumangal.ui.permissions.PermissionItemState
 
 internal val WizardBorder = Color(0xFF222F3E)
 internal val WizardAccent = Color(0xFF38BDF8)
 internal val WizardEmerald = Color(0xFF10B981)
+internal val WizardAmber = Color(0xFFF59E0B)
 internal val WizardTextPrimary = Color(0xFFF1F5F9)
 internal val WizardTextSecondary = Color(0xFF94A3B8)
 
 @Composable
-internal fun WizardSetupHeader(isHindi: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = WizardAccent.copy(alpha = 0.15f),
-            modifier = Modifier.size(42.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = WizardAccent, modifier = Modifier.size(22.dp))
+internal fun WizardSetupHeader(
+    isHindi: Boolean,
+    step: FirstLaunchStep
+) {
+    val stepLabel = when (step) {
+        FirstLaunchStep.PERMISSIONS ->
+            if (isHindi) "चरण 1 / 2: अनुमतियाँ (Permissions)" else "Step 1 of 2: Permissions"
+        FirstLaunchStep.SETTINGS ->
+            if (isHindi) "चरण 2 / 2: सेटिंग्स (Settings)" else "Step 2 of 2: Settings"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = WizardAccent.copy(alpha = 0.15f),
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = WizardAccent, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = if (isHindi) "मधुमंगल सेटअप" else "Madhumangal Setup",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WizardTextPrimary
+                )
+                Text(
+                    text = stepLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WizardAccent
+                )
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            Text(
-                text = if (isHindi) "मधुमंगल सेटअप" else "Madhumangal Setup",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = WizardTextPrimary
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FirstLaunchStep.entries.forEach { entry ->
+                val active = entry.index <= step.index
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) WizardAccent else WizardBorder)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WizardCompulsoryMissingHint(
+    missing: List<PermissionItemState>,
+    isHindi: Boolean,
+    onGrantNow: (AppPermissionId) -> Unit
+) {
+    if (missing.isEmpty()) return
+    val names = missing.joinToString(", ") { it.title(isHindi) }
+    val primaryMissing = missing.first()
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = WizardAmber.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, WizardAmber.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Warning,
+                contentDescription = null,
+                tint = WizardAmber,
+                modifier = Modifier.size(20.dp)
             )
-            Text(
-                text = if (isHindi) "भाषा, स्पीच इंजन और अनुमतियाँ" else "Languages, Speech Engine & Permissions",
-                fontSize = 12.sp,
-                color = WizardTextSecondary
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isHindi) "आगे बढ़ने के लिए अनिवार्य अनुमति आवश्यक है:"
+                    else "Compulsory permission required to continue or skip:",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WizardAmber
+                )
+                Text(
+                    text = names,
+                    fontSize = 11.sp,
+                    color = WizardTextPrimary
+                )
+            }
+            OutlinedButton(
+                onClick = { onGrantNow(primaryMissing.id) },
+                border = BorderStroke(1.dp, WizardAmber),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = WizardAmber),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 34.dp)
+            ) {
+                Text(
+                    text = if (isHindi) "दें" else "Grant",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
