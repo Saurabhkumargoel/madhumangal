@@ -183,7 +183,7 @@ jobs:
           PYEOF
 
               "$ZIPALIGN" -f -p 4 "$STRIPPED_APK" "$ALIGNED_APK"
-              "$APKSIGNER" sign \
+              if ! "$APKSIGNER" sign \
                 --ks "$BETA_KEYSTORE_PATH" \
                 --ks-key-alias "$BETA_KEY_ALIAS" \
                 --ks-pass "env:BETA_KEYSTORE_PASSWORD" \
@@ -192,7 +192,19 @@ jobs:
                 --v2-signing-enabled true \
                 --v3-signing-enabled true \
                 --out "$SIGNED_APK" \
-                "$ALIGNED_APK"
+                "$ALIGNED_APK"; then
+                echo "::warning::apksigner failed with BETA_KEY_PASSWORD; retrying with BETA_KEYSTORE_PASSWORD..."
+                "$APKSIGNER" sign \
+                  --ks "$BETA_KEYSTORE_PATH" \
+                  --ks-key-alias "$BETA_KEY_ALIAS" \
+                  --ks-pass "env:BETA_KEYSTORE_PASSWORD" \
+                  --key-pass "env:BETA_KEYSTORE_PASSWORD" \
+                  --v1-signing-enabled true \
+                  --v2-signing-enabled true \
+                  --v3-signing-enabled true \
+                  --out "$SIGNED_APK" \
+                  "$ALIGNED_APK"
+              fi
 
               VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK")"
               echo "$VERIFY_OUT"
