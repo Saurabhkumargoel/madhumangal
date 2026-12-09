@@ -116,7 +116,13 @@ android {
         create("dev") {
             dimension = "channel"
             applicationIdSuffix = if (betaStamp != null) ".dev.$betaStamp" else ".dev"
-            versionNameSuffix = if (betaStamp != null) "-alpha-$betaStamp" else "-alpha"
+            val hasAlpha = defaultVersionName.contains("-alpha")
+            versionNameSuffix = when {
+                hasAlpha && betaStamp != null -> "-$betaStamp"
+                hasAlpha -> "-dev"
+                betaStamp != null -> "-alpha-$betaStamp"
+                else -> "-alpha"
+            }
             buildConfigField("boolean", "IS_DEV_FLAVOR", "true")
             buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"dev\"")
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "true")

@@ -115,6 +115,13 @@ class FdroidComplianceTests(unittest.TestCase):
         failures = cfc.check_fdroid_compliance(repo_root)
         self.assertEqual([], failures, f"Repo F-Droid compliance failures: {failures}")
 
+    def test_dev_flavor_avoids_double_alpha_version_suffix(self) -> None:
+        build_gradle = (TOOLS_DIR.parent / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('val hasAlpha = defaultVersionName.contains("-alpha")', build_gradle)
+        self.assertIn('hasAlpha && betaStamp != null -> "-$betaStamp"', build_gradle)
+        self.assertIn('hasAlpha -> "-dev"', build_gradle)
+        self.assertNotIn('versionNameSuffix = if (betaStamp != null) "-alpha-$betaStamp" else "-alpha"', build_gradle)
+
 
 if __name__ == "__main__":
     unittest.main()

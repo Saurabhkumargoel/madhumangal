@@ -1,6 +1,9 @@
 package com.madhumangal.assist
 
 import android.content.Context
+import android.os.Bundle
+import android.service.voice.VoiceInteractionSession
+import android.view.View
 import com.madhumangal.audio.AssistantConversationHistory
 import com.madhumangal.audio.AssistantSpeaker
 import com.madhumangal.audio.AudioRecordingService
@@ -195,5 +198,57 @@ class AssistantSessionControlsAndHistoryTest {
 
         history.startSession("session_1")
         assertEquals(2, history.entries.value.size)
+    }
+
+    @Test(timeout = 15_000)
+    fun `voice-launched session shows overlay unless explicit silent mode flag is set`() {
+        assertTrue(MadhumangalVoiceInteractionSession.shouldShowOverlay(args = null, showFlags = 0))
+        assertTrue(
+            MadhumangalVoiceInteractionSession.shouldShowOverlay(
+                args = Bundle(),
+                showFlags = VoiceInteractionSession.SHOW_SOURCE_PUSH_TO_TALK
+            )
+        )
+        assertFalse(
+            MadhumangalVoiceInteractionSession.shouldShowOverlay(
+                args = Bundle().apply { putBoolean(MadhumangalVoiceInteractionSession.EXTRA_SILENT_MODE, true) },
+                showFlags = VoiceInteractionSession.SHOW_WITH_ASSIST
+            )
+        )
+        assertFalse(
+            MadhumangalVoiceInteractionSession.shouldShowOverlay(
+                args = Bundle().apply { putBoolean("silent_mode", true) }
+            )
+        )
+        assertFalse(
+            MadhumangalVoiceInteractionSession.shouldShowOverlay(
+                args = Bundle().apply { putBoolean("suppress_ui", true) }
+            )
+        )
+    }
+
+    @Test(timeout = 15_000)
+    fun `voice-launched assistant session attaches and displays overlay controls when shown`() {
+        val session = MadhumangalVoiceInteractionSession(context)
+        session.onPrepareShow(args = null, showFlags = 0)
+        session.onShow(args = null, showFlags = 0)
+
+        val overlay = session.currentOverlayForTest()
+        assertTrue(overlay != null)
+        assertEquals(View.VISIBLE, overlay!!.root.visibility)
+        assertEquals(View.VISIBLE, overlay.waveformView.visibility)
+        assertEquals(View.VISIBLE, overlay.muteMicButton.visibility)
+        assertEquals(View.VISIBLE, overlay.stopListeningButton.visibility)
+        assertEquals(View.VISIBLE, overlay.historyTextView.visibility)
+
+        session.onShow(
+            args = Bundle().apply { putBoolean(MadhumangalVoiceInteractionSession.EXTRA_SILENT_MODE, true) },
+            showFlags = 0
+        )
+        assertEquals(View.GONE, overlay.root.visibility)
+
+        session.onShow(args = null, showFlags = VoiceInteractionSession.SHOW_SOURCE_PUSH_TO_TALK)
+        assertEquals(View.VISIBLE, overlay.root.visibility)
+        session.onDestroy()
     }
 }

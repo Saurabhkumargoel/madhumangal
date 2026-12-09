@@ -73,32 +73,17 @@ class MadhumangalVoiceInteractionSession(
             },
             onStopListening = {
                 app?.voiceAssistantManager?.stopBotListening(stopService = true)
-                overlay?.statusView?.text = VoiceInteractionSessionOverlay.resolveAssistantStatusText(
+                overlay?.updateStatus(
                     hasMicPermission = hasMicPermission(), isRunning = false, isMicMuted = false,
                     isBotSpeaking = false, isAiThinking = false, isSpeechDetected = false
                 )
                 overlay?.waveformView?.updateAudioState(0f, isActive = false, isMuted = false)
-                overlay?.updateMicControls(isCapturing = false, isMuted = false)
             },
             onScreenCapture = {
-                val speakOnCapture = (context.applicationContext as? MadhumangalApplication)
-                    ?.voiceAssistantManager?.currentPreferences?.autoSpeakOnScreenCapture == true
-                triggerScreenAction(
-                    action = ScreenScanAction.READ_AND_OVERLAY,
-                    prioritizeQr = false,
-                    speakSummary = speakOnCapture,
-                    captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY
-                )
+                triggerScreenAction(ScreenScanAction.READ_AND_OVERLAY, prioritizeQr = false, captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY)
             },
             onScreenRecord = {
-                val speakOnCapture = (context.applicationContext as? MadhumangalApplication)
-                    ?.voiceAssistantManager?.currentPreferences?.autoSpeakOnScreenCapture == true
-                triggerScreenAction(
-                    action = ScreenScanAction.SCAN_AND_OVERLAY,
-                    prioritizeQr = true,
-                    speakSummary = speakOnCapture,
-                    captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
-                )
+                triggerScreenAction(ScreenScanAction.SCAN_AND_OVERLAY, prioritizeQr = true, captureMode = ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL)
             },
             onStartBubble = { launchOrRequestFloatingBubble() },
             onOpenApp = { launchAssistActivity() }
@@ -117,9 +102,22 @@ class MadhumangalVoiceInteractionSession(
         finish()
     }
 
+    override fun onPrepareShow(args: Bundle?, showFlags: Int) {
+        super.onPrepareShow(args, showFlags)
+        setUiEnabled(shouldShowOverlay(args, showFlags))
+    }
+
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         resetSessionState()
+
+        val showOverlay = shouldShowOverlay(args, showFlags)
+        setUiEnabled(showOverlay)
+        if (!showOverlay) {
+            overlay?.hideOverlay()
+            return
+        }
+        ensureOverlayAttachedAndVisible()
 
         val app = context.applicationContext as? MadhumangalApplication
         val micGranted = hasMicPermission()
@@ -134,16 +132,36 @@ class MadhumangalVoiceInteractionSession(
 
         val capturing = micGranted && AudioRecordingState.isRunning.value
         val muted = AudioRecordingState.isMicMuted.value
-        overlay?.statusView?.text = VoiceInteractionSessionOverlay.resolveAssistantStatusText(
+        val voiceManager = app?.voiceAssistantManager
+        val botName = voiceManager?.currentPreferences?.customBotName?.trim()
+            ?.ifBlank { resolveFallbackName() } ?: activeBotName
+        activeBotName = botName
+        overlay?.titleView?.text = "$botName Assistant"
+        overlay?.updateStatus(
             hasMicPermission = micGranted, isRunning = capturing, isMicMuted = muted,
-            isBotSpeaking = app?.voiceAssistantManager?.isBotSpeaking?.value == true,
-            isAiThinking = app?.voiceAssistantManager?.isAiThinking?.value == true,
+            isBotSpeaking = voiceManager?.isBotSpeaking?.value == true,
+            isAiThinking = voiceManager?.isAiThinking?.value == true,
             isSpeechDetected = AudioRecordingState.isSpeechDetected.value
         )
-        overlay?.updateMicControls(isCapturing = capturing, isMuted = muted)
+        overlay?.renderConversationHistory(voiceManager?.conversationEntries?.value.orEmpty(), botName)
         overlay?.previewView?.text = "Ready for voice command or screen scan"
         startUiObservers(app)
     }
+
+    private fun ensureOverlayAttachedAndVisible() {
+        if (overlay == null) {
+            val created = onCreateContentView()
+            runCatching { setContentView(created) }
+        }
+        overlay?.showOverlay()
+        runCatching {
+            if (window?.isShowing == false) {
+                window?.show()
+            }
+        }
+    }
+
+    internal fun currentOverlayForTest(): VoiceInteractionSessionOverlay? = overlay
 
     private fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -226,11 +244,10 @@ class MadhumangalVoiceInteractionSession(
                 }.collectLatest { snap ->
                     val micGranted = hasMicPermission()
                     val activeRunning = micGranted && snap.first
-                    overlay?.statusView?.text = VoiceInteractionSessionOverlay.resolveAssistantStatusText(
+                    overlay?.updateStatus(
                         hasMicPermission = micGranted, isRunning = activeRunning, isMicMuted = snap.second,
                         isBotSpeaking = snap.fourth, isAiThinking = snap.fifth, isSpeechDetected = snap.third
                     )
-                    overlay?.updateMicControls(isCapturing = activeRunning, isMuted = snap.second)
                     if (!activeRunning || snap.second) {
                         overlay?.waveformView?.updateAudioState(0f, isActive = activeRunning, isMuted = snap.second)
                     }
@@ -276,57 +293,30 @@ class MadhumangalVoiceInteractionSession(
         val blocks = pendingAssistBlocks
 
         val result = try {
-            ScreenQrOcrProcessor.process(
-                bitmap = bitmap,
-                structuredTextBlocks = blocks,
-                targetWidth = metrics.widthPixels,
-                targetHeight = metrics.heightPixels,
-                captureBackend = "assist_session"
-            )
+            ScreenQrOcrProcessor.process(bitmap, blocks, metrics.widthPixels, metrics.heightPixels, "assist_session")
         } finally {
             bitmap?.recycle()
         }
-
         latestFusedResult = result
-        if (!result.isEmpty) {
-            ScreenCaptureConsentStore.latestScanResult = result
-        }
+        if (!result.isEmpty) ScreenCaptureConsentStore.latestScanResult = result
         overlay?.previewView?.text = buildPreviewSummary(result)
     }
 
     private fun triggerScreenAction(
         action: ScreenScanAction,
         prioritizeQr: Boolean,
-        speakSummary: Boolean,
         captureMode: ScreenScanCaptureMode = ScreenScanCaptureMode.AUTO
     ) {
-        val app = context.applicationContext as? MadhumangalApplication
-        val voiceManager = app?.voiceAssistantManager
-        val scanIntent = ScreenScanIntent(
-            action = action,
-            shouldSpeakSummary = speakSummary,
-            prioritizeQr = prioritizeQr,
-            matchedPhrase = "assist_session",
-            captureMode = captureMode
-        )
+        val voiceManager = (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+        val speakSummary = voiceManager?.currentPreferences?.autoSpeakOnScreenCapture == true
+        val scanIntent = ScreenScanIntent(action, speakSummary, prioritizeQr, "assist_session", captureMode)
         val cached = latestFusedResult
-        if (captureMode != ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL &&
-            cached != null && !cached.isEmpty && voiceManager != null
-        ) {
+        if (captureMode != ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL && cached != null && !cached.isEmpty && voiceManager != null) {
             ScreenScanCoordinator.presentScanResult(
-                context = context.applicationContext,
-                result = cached,
-                scanIntent = scanIntent,
-                voiceAssistantManager = voiceManager,
-                isHindi = false,
-                accessibilityEnabled = true
+                context.applicationContext, cached, scanIntent, voiceManager, isHindi = false, accessibilityEnabled = true
             )
         } else if (voiceManager != null) {
-            ScreenScanCoordinator.triggerHandsFreeScan(
-                context = context.applicationContext,
-                scanIntent = scanIntent,
-                voiceAssistantManager = voiceManager
-            )
+            ScreenScanCoordinator.triggerHandsFreeScan(context.applicationContext, scanIntent, voiceManager)
         } else {
             launchAssistActivity()
             return
@@ -341,15 +331,9 @@ class MadhumangalVoiceInteractionSession(
             finish()
             return
         }
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching {
-            startAssistantActivity(intent)
-        }.onFailure {
-            runCatching { context.startActivity(intent) }
-        }
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivityFromSession(intent)
         finish()
     }
 
@@ -358,16 +342,14 @@ class MadhumangalVoiceInteractionSession(
             action = Intent.ACTION_ASSIST
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_ASSIST_LAUNCH, true)
-            if (pendingFlatText.isNotBlank()) {
-                putExtra(EXTRA_ASSIST_TEXT, pendingFlatText)
-            }
+            if (pendingFlatText.isNotBlank()) putExtra(EXTRA_ASSIST_TEXT, pendingFlatText)
         }
-        runCatching {
-            startAssistantActivity(intent)
-        }.onFailure {
-            context.startActivity(intent)
-        }
+        startActivityFromSession(intent)
         finish()
+    }
+
+    private fun startActivityFromSession(intent: Intent) {
+        runCatching { startAssistantActivity(intent) }.onFailure { runCatching { context.startActivity(intent) } }
     }
 
     private fun resolveFallbackName(): String =
@@ -376,24 +358,29 @@ class MadhumangalVoiceInteractionSession(
     companion object {
         const val EXTRA_ASSIST_LAUNCH = "com.madhumangal.EXTRA_ASSIST_LAUNCH"
         const val EXTRA_ASSIST_TEXT = "com.madhumangal.EXTRA_ASSIST_TEXT"
+        const val EXTRA_SILENT_MODE = "com.madhumangal.EXTRA_SILENT_MODE"
+        private const val ARG_SILENT_MODE = "silent_mode"
+        private const val ARG_SUPPRESS_UI = "suppress_ui"
         private const val ASSIST_MERGE_WINDOW_MS = 280L
+
+        internal fun shouldShowOverlay(args: Bundle?, showFlags: Int = 0): Boolean {
+            if (args == null) return true
+            return !args.getBoolean(EXTRA_SILENT_MODE, false) &&
+                !args.getBoolean(ARG_SILENT_MODE, false) &&
+                !args.getBoolean(ARG_SUPPRESS_UI, false)
+        }
 
         internal fun extractAssistText(structure: AssistStructure): String =
             AssistStructureTextExtractor.extractFlatText(structure)
 
         internal fun buildPreviewSummary(result: DualScreenScanResult): String {
-            if (result.isEmpty) {
-                return "Ready for voice command or screen scan"
-            }
+            if (result.isEmpty) return "Ready for voice command or screen scan"
             val qrCount = result.qrCodes.size
             val textCount = result.textBlocks.size
             return when {
-                qrCount > 0 && textCount > 0 ->
-                    "$qrCount QR code(s) & $textCount text block(s) ready"
-                qrCount > 0 ->
-                    "QR detected: ${result.primaryQrPayload?.take(48).orEmpty()}"
-                else ->
-                    "$textCount screen text block(s) ready"
+                qrCount > 0 && textCount > 0 -> "$qrCount QR code(s) & $textCount text block(s) ready"
+                qrCount > 0 -> "QR detected: ${result.primaryQrPayload?.take(48).orEmpty()}"
+                else -> "$textCount screen text block(s) ready"
             }
         }
     }

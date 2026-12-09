@@ -57,6 +57,35 @@ internal class VoiceInteractionSessionOverlay(
         stopListeningButton.alpha = if (isCapturing) 1f else 0.45f
     }
 
+    fun showOverlay() {
+        root.visibility = View.VISIBLE
+        root.alpha = 1f
+        root.requestLayout()
+    }
+
+    fun hideOverlay() {
+        root.visibility = View.GONE
+    }
+
+    fun updateStatus(
+        hasMicPermission: Boolean,
+        isRunning: Boolean,
+        isMicMuted: Boolean,
+        isBotSpeaking: Boolean,
+        isAiThinking: Boolean,
+        isSpeechDetected: Boolean
+    ) {
+        statusView.text = resolveAssistantStatusText(
+            hasMicPermission = hasMicPermission,
+            isRunning = isRunning,
+            isMicMuted = isMicMuted,
+            isBotSpeaking = isBotSpeaking,
+            isAiThinking = isAiThinking,
+            isSpeechDetected = isSpeechDetected
+        )
+        updateMicControls(isCapturing = isRunning, isMuted = isMicMuted)
+    }
+
     fun renderConversationHistory(entries: List<AssistantTranscriptEntry>, botName: String) {
         if (entries.isEmpty()) {
             historyTextView.text = "Session transcript will appear here as you speak…"
