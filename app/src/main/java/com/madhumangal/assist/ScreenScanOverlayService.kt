@@ -49,14 +49,12 @@ class ScreenScanOverlayService : Service() {
             }
             ACTION_SHOW_OVERLAY -> {
                 val isHindi = intent.getBooleanExtra(EXTRA_IS_HINDI, false)
+                val shouldSpeakDetails = intent.getBooleanExtra(EXTRA_SPEAK_DETAILS, false)
                 val result = ScreenCaptureConsentStore.latestScanResult
                 if (result != null) {
                     renderOverlay(result, isHindi)
                 } else {
-                    val emptyMsg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
-                    else "No QR codes or readable text detected on screen."
-                    Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
-                    if (shouldSpeakDetails) vm?.speak(emptyMsg)
+                    notifyEmptyScan(isHindi, shouldSpeakDetails)
                     stopSelf()
                 }
                 return START_NOT_STICKY
@@ -140,10 +138,7 @@ class ScreenScanOverlayService : Service() {
                         stopSelf()
                     }
                 } else {
-                    val emptyMsg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
-                    else "No QR codes or readable text detected on screen."
-                    Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
-                    if (shouldSpeakDetails) vm?.speak(emptyMsg)
+                    notifyEmptyScan(isHindi, shouldSpeakDetails)
                     stopSelf()
                 }
             },
@@ -285,6 +280,15 @@ class ScreenScanOverlayService : Service() {
         }.isSuccess
         if (!opened) {
             Toast.makeText(this, "No app found to open link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun notifyEmptyScan(isHindi: Boolean, shouldSpeakDetails: Boolean) {
+        val emptyMsg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
+        else "No QR codes or readable text detected on screen."
+        Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
+        if (shouldSpeakDetails) {
+            (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.speak(emptyMsg)
         }
     }
 
