@@ -1,0 +1,86 @@
+name: Madhumangal Connect Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag label for artifact naming"
+        required: false
+        type: string
+        default: "manual"
+  push:
+    tags:
+      - "connect-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-connect:
+    name: Build Portable (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: madhumangal-connect-windows-x64
+            archive_ext: zip
+          - os: ubuntu-latest
+            artifact_name: madhumangal-connect-linux-x64
+            archive_ext: tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Run Madhumangal Connect unit tests
+        run: python -m unittest discover -s tools -p "test_madhumangal_connect.py"
+
+      - name: Build portable binary with PyInstaller
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --name madhumangal-connect --paths tools --hidden-import pc_pair_client --hidden-import mini_qr tools/madhumangal_connect/__main__.py
+
+      - name: Package portable archive
+        shell: python
+        run: |
+          import shutil
+          import tarfile
+          import zipfile
+          from pathlib import Path
+
+          dist_dir = Path("dist")
+          out_dir = Path("release_dist")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          readme = Path("tools/madhumangal_connect/README.md")
+
+          if "${{ matrix.archive_ext }}" == "zip":
+              binary = dist_dir / "madhumangal-connect.exe"
+              archive = out_dir / "${{ matrix.artifact_name }}.zip"
+              with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                  zf.write(binary, arcname=binary.name)
+                  zf.write(readme, arcname="README.md")
+          else:
+              binary = dist_dir / "madhumangal-connect"
+              archive = out_dir / "${{ matrix.artifact_name }}.tar.gz"
+              with tarfile.open(archive, "w:gz") as tf:
+                  tf.add(binary, arcname=binary.name)
+                  tf.add(readme, arcname="README.md")
+
+          print(f"Created {archive} ({archive.stat().st_size} bytes)")
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release_dist/*
+          retention-days: 30
