@@ -224,10 +224,12 @@ def build_release_notes(
     commits: list[str] | None = None,
     channel: str = "standard",
     build_created_at: str = "",
+    cert_sha256_prefix: str = "",
 ) -> str:
     version_display = tag[1:] if tag.startswith("v") else tag
     signing_badge = format_signing_badge(signed_mode)
     channel_norm = (channel or "standard").strip().lower()
+    cert_prefix = (cert_sha256_prefix or "").strip()[:16]
 
     meta_parts = [
         f"**Version:** `{version_display}`",
@@ -235,6 +237,8 @@ def build_release_notes(
         f"**Signing:** `{signing_badge}`",
         f"**APKs:** `{len(artifacts)}`",
     ]
+    if cert_prefix:
+        meta_parts.append(f"**Cert SHA-256:** `{cert_prefix}`")
     if build_created_at and build_created_at.strip():
         meta_parts.append(f"**Built:** `{build_created_at.strip()}`")
 
@@ -358,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--signed-mode", default="debug", help="Signing mode badge (release or debug)")
     parser.add_argument("--channel", default="standard", help="Release channel (standard, beta, dev)")
     parser.add_argument("--build-created-at", default="", help="UTC ISO-8601 build creation timestamp")
+    parser.add_argument("--cert-sha256-prefix", default="", help="Verified signing certificate SHA-256 prefix (16 hex chars)")
     parser.add_argument(
         "--release-notes-kt",
         type=Path,
@@ -388,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         commits=commits,
         channel=args.channel,
         build_created_at=args.build_created_at,
+        cert_sha256_prefix=args.cert_sha256_prefix,
     )
 
     args.out_notes.parent.mkdir(parents=True, exist_ok=True)

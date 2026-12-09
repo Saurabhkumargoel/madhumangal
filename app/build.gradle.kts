@@ -12,6 +12,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.Properties
 import java.util.TimeZone
+import org.gradle.api.GradleException
 
 val versionProps = Properties().apply {
     val propsFile = rootProject.file("version.properties")
@@ -62,15 +63,36 @@ val hasReleaseSigning = releaseKeystorePath != null &&
     releaseKeyAlias != null &&
     !releaseKeyPassword.isNullOrEmpty()
 
-val betaKeystorePath = System.getenv("BETA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val requireBetaSigning = System.getenv("REQUIRE_BETA_SIGNING")?.trim().equals("true", ignoreCase = true) ||
+    project.findProperty("REQUIRE_BETA_SIGNING")?.toString()?.trim().equals("true", ignoreCase = true)
+val rawBetaKeystorePath = System.getenv("BETA_KEYSTORE_PATH")
+val betaKeystorePath = rawBetaKeystorePath?.trim()?.takeIf { it.isNotEmpty() }
 val betaKeystorePassword = System.getenv("BETA_KEYSTORE_PASSWORD")
-val betaKeyAlias = System.getenv("BETA_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val betaKeyAlias = System.getenv("BETA_KEY_ALIAS")?.trim()?.takeIf { it.isNotEmpty() }
 val betaKeyPassword = System.getenv("BETA_KEY_PASSWORD")
+
+if (requireBetaSigning || rawBetaKeystorePath != null) {
+    if (betaKeystorePath == null || !file(betaKeystorePath).isFile) {
+        throw GradleException(
+            "Beta signing configuration invalid: BETA_KEYSTORE_PATH is missing or keystore file does not exist."
+        )
+    }
+    if (betaKeystorePassword.isNullOrBlank()) {
+        throw GradleException("Beta signing configuration invalid: BETA_KEYSTORE_PASSWORD is blank.")
+    }
+    if (betaKeyAlias.isNullOrBlank()) {
+        throw GradleException("Beta signing configuration invalid: BETA_KEY_ALIAS is blank.")
+    }
+    if (betaKeyPassword.isNullOrBlank()) {
+        throw GradleException("Beta signing configuration invalid: BETA_KEY_PASSWORD is blank.")
+    }
+}
+
 val hasBetaSigning = betaKeystorePath != null &&
-    file(betaKeystorePath).exists() &&
-    !betaKeystorePassword.isNullOrEmpty() &&
-    betaKeyAlias != null &&
-    !betaKeyPassword.isNullOrEmpty()
+    file(betaKeystorePath).isFile &&
+    !betaKeystorePassword.isNullOrBlank() &&
+    !betaKeyAlias.isNullOrBlank() &&
+    !betaKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.madhumangal"
@@ -128,6 +150,13 @@ android {
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "true")
             resValue("string", "app_name", betaAppLabel ?: "Madhumangal Dev")
             manifestPlaceholders["appLabel"] = betaAppLabel ?: "Madhumangal Dev"
+            if (hasBetaSigning) {
+                signingConfig = if (hasReleaseSigning) {
+                    signingConfigs.getByName("release")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
+            }
         }
         create("beta") {
             dimension = "channel"
@@ -151,6 +180,13 @@ android {
             buildConfigField("boolean", "PRE_ENABLE_ALL_PLUGINS", "false")
             resValue("string", "app_name", "Madhumangal")
             manifestPlaceholders["appLabel"] = "@string/app_name"
+            if (hasBetaSigning) {
+                signingConfig = if (hasReleaseSigning) {
+                    signingConfigs.getByName("release")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
+            }
         }
     }
 
@@ -168,10 +204,12 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Only assign buildType signingConfig when beta signing is inactive so AGP does not
+            // override productFlavors.beta.signingConfig with debug or release signing.
+            if (hasReleaseSigning && !hasBetaSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (!hasBetaSigning) {
+                signingConfig = signingConfigs.getByName("debug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
