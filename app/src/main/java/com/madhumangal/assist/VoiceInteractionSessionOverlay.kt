@@ -74,7 +74,7 @@ internal class VoiceInteractionSessionOverlay(
             onClose: () -> Unit,
             onScreenCapture: () -> Unit,
             onScreenRecord: () -> Unit,
-            onStartBubble: () -> Unit,
+            onStartBubble: () -> Unit = {},
             onOpenApp: () -> Unit
         ): VoiceInteractionSessionOverlay {
             val density = context.resources.displayMetrics.density

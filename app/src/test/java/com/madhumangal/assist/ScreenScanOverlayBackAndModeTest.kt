@@ -53,28 +53,34 @@ class ScreenScanOverlayBackAndModeTest {
     }
 
     @Test(timeout = 15_000)
-    fun `voice interaction overlay exposes Screen Capture and Screen Record buttons and dismisses on Back`() {
+    fun `voice interaction overlay exposes Screen Capture, Screen Record, and Start Bubble buttons and dismisses on Back`() {
         var closed = false
         var captured = false
         var recorded = false
+        var startedBubble = false
         val overlay = VoiceInteractionSessionOverlay.build(
             context = context,
             initialTitle = "Assistant",
             onClose = { closed = true },
             onScreenCapture = { captured = true },
             onScreenRecord = { recorded = true },
+            onStartBubble = { startedBubble = true },
             onOpenApp = {}
         )
 
         val labels = collectTextViews(overlay.root).associateBy { it.text.toString() }
         assertTrue(labels.containsKey("Screen Capture"))
         assertTrue(labels.containsKey("Screen Record"))
+        assertTrue(labels.containsKey("Start Bubble"))
 
         labels.getValue("Screen Capture").performClick()
         assertTrue(captured)
 
         labels.getValue("Screen Record").performClick()
         assertTrue(recorded)
+
+        labels.getValue("Start Bubble").performClick()
+        assertTrue(startedBubble)
 
         assertTrue(overlay.root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
         assertTrue(overlay.root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
