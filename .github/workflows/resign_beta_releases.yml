@@ -117,13 +117,7 @@ jobs:
             )
           else
             mapfile -t TARGET_TAGS < <(
-              python -c '
-import sys
-for raw in sys.argv[1].split(","):
-    t = raw.strip()
-    if t:
-        print(t)
-' "$INPUT_TAGS"
+              python -c 'import sys; print("\n".join(t.strip() for t in sys.argv[1].split(",") if t.strip()))' "$INPUT_TAGS"
             )
           fi
 
@@ -173,20 +167,20 @@ for raw in sys.argv[1].split(","):
               SIGNED_APK="${APK}.signed.apk"
 
               python - "$APK" "$STRIPPED_APK" <<'PYEOF'
-import re
-import sys
-import zipfile
+          import re
+          import sys
+          import zipfile
 
-src_path, dst_path = sys.argv[1], sys.argv[2]
-sig_pattern = re.compile(r"^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$", re.IGNORECASE)
+          src_path, dst_path = sys.argv[1], sys.argv[2]
+          sig_pattern = re.compile(r"^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$", re.IGNORECASE)
 
-with zipfile.ZipFile(src_path, "r") as zin, zipfile.ZipFile(dst_path, "w") as zout:
-    for info in zin.infolist():
-        if sig_pattern.match(info.filename):
-            continue
-        data = zin.read(info.filename)
-        zout.writestr(info, data)
-PYEOF
+          with zipfile.ZipFile(src_path, "r") as zin, zipfile.ZipFile(dst_path, "w") as zout:
+              for info in zin.infolist():
+                  if sig_pattern.match(info.filename):
+                      continue
+                  data = zin.read(info.filename)
+                  zout.writestr(info, data)
+          PYEOF
 
               "$ZIPALIGN" -f -p 4 "$STRIPPED_APK" "$ALIGNED_APK"
               "$APKSIGNER" sign \
@@ -222,24 +216,24 @@ PYEOF
             NOTES_FILE="$REL_DIR/UPDATED_NOTES.md"
             gh release view "$REL_TAG" --json body -q .body > "$NOTES_FILE"
             python - "$NOTES_FILE" "$BETA_CERT_SHA256_PREFIX" <<'PYEOF'
-import re
-import sys
-from pathlib import Path
+          import re
+          import sys
+          from pathlib import Path
 
-notes_path = Path(sys.argv[1])
-cert_prefix = sys.argv[2].strip()[:16]
-text = notes_path.read_text(encoding="utf-8")
+          notes_path = Path(sys.argv[1])
+          cert_prefix = sys.argv[2].strip()[:16]
+          text = notes_path.read_text(encoding="utf-8")
 
-if re.search(r"\*\*Cert SHA-256:\*\*\s*`[^`]*`", text):
-    text = re.sub(r"\*\*Cert SHA-256:\*\*\s*`[^`]*`", f"**Cert SHA-256:** `{cert_prefix}`", text)
-elif re.search(r"(\*\*Signing:\*\*\s*`[^`]*`)", text):
-    text = re.sub(r"(\*\*Signing:\*\*\s*`[^`]*`)", rf"\1 | **Cert SHA-256:** `{cert_prefix}`", text, count=1)
-else:
-    text = text.rstrip() + f"\n\n**Cert SHA-256:** `{cert_prefix}`\n"
+          if re.search(r"\*\*Cert SHA-256:\*\*\s*`[^`]*`", text):
+              text = re.sub(r"\*\*Cert SHA-256:\*\*\s*`[^`]*`", f"**Cert SHA-256:** `{cert_prefix}`", text)
+          elif re.search(r"(\*\*Signing:\*\*\s*`[^`]*`)", text):
+              text = re.sub(r"(\*\*Signing:\*\*\s*`[^`]*`)", rf"\1 | **Cert SHA-256:** `{cert_prefix}`", text, count=1)
+          else:
+              text = text.rstrip() + f"\n\n**Cert SHA-256:** `{cert_prefix}`\n"
 
-text = text.replace("Debug Keystore Fallback (Installable)", "Release Keystore (Signed)")
-notes_path.write_text(text, encoding="utf-8")
-PYEOF
+          text = text.replace("Debug Keystore Fallback (Installable)", "Release Keystore (Signed)")
+          notes_path.write_text(text, encoding="utf-8")
+          PYEOF
 
             if [ "$DRY_RUN" = "true" ]; then
               echo "[DRY RUN] Would upload ${#RESIGNED_FILES[@]} re-signed APK(s) + SHA256SUMS.txt and update notes for $REL_TAG"
