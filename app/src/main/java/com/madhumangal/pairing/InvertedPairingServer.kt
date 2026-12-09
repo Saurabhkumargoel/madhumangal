@@ -100,15 +100,25 @@ class InvertedPairingServer(
     }
 
     fun stop() {
+        val threadToJoin: Thread?
+        val poolToAwait: ExecutorService?
         synchronized(lock) {
             _isRunning.value = false
             runCatching { serverSocket?.close() }
             serverSocket = null
             runCatching { scheduler?.shutdownNow() }
             scheduler = null
-            runCatching { workerPool?.shutdownNow() }
+            poolToAwait = workerPool
+            runCatching { poolToAwait?.shutdownNow() }
             workerPool = null
+            threadToJoin = acceptThread
             acceptThread = null
+        }
+        if (threadToJoin != null && Thread.currentThread() !== threadToJoin) {
+            runCatching { threadToJoin.join(1_000) }
+        }
+        if (poolToAwait != null) {
+            runCatching { poolToAwait.awaitTermination(500, TimeUnit.MILLISECONDS) }
         }
     }
 
