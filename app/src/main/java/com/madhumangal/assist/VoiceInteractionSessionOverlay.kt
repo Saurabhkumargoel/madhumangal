@@ -4,18 +4,14 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import com.madhumangal.audio.AssistantSpeaker
 import com.madhumangal.audio.AssistantTranscriptEntry
 
@@ -27,6 +23,7 @@ internal class VoiceInteractionSessionOverlay(
     val waveformView: AssistantWaveformView,
     val muteMicButton: TextView,
     val stopListeningButton: TextView,
+    val interruptButton: TextView,
     val historyScrollView: ScrollView,
     val historyTextView: TextView
 ) {
@@ -40,21 +37,37 @@ internal class VoiceInteractionSessionOverlay(
         }
     }
 
-    fun updateMicControls(isCapturing: Boolean, isMuted: Boolean) {
+    fun updateMicControls(isCapturing: Boolean, isMuted: Boolean, isInterruptible: Boolean = false) {
         val density = root.resources.displayMetrics.density
         muteMicButton.text = if (isMuted) "Unmute Mic" else "Mute Mic"
         muteMicButton.isEnabled = isCapturing
         muteMicButton.alpha = if (isCapturing) 1f else 0.45f
-        muteMicButton.background = pillDrawable(
+        muteMicButton.background = assistPillDrawable(
             fillHex = if (isMuted) "#44F59E0B" else "#332563EB",
             strokeHex = if (isMuted) "#AAF59E0B" else "#6660A5FA",
             density = density
         )
         muteMicButton.setTextColor(Color.parseColor(if (isMuted) "#FDE68A" else "#E0F2FE"))
 
-        stopListeningButton.text = if (isCapturing) "Stop Listening" else "Mic Stopped"
-        stopListeningButton.isEnabled = isCapturing
-        stopListeningButton.alpha = if (isCapturing) 1f else 0.45f
+        stopListeningButton.text = if (isCapturing) "Stop Listening" else "Start Listening"
+        stopListeningButton.isEnabled = true
+        stopListeningButton.alpha = 1f
+        stopListeningButton.background = assistPillDrawable(
+            fillHex = if (isCapturing) "#44EF4444" else "#3310B981",
+            strokeHex = if (isCapturing) "#88EF4444" else "#8810B981",
+            density = density
+        )
+        stopListeningButton.setTextColor(Color.parseColor(if (isCapturing) "#FECACA" else "#A7F3D0"))
+
+        interruptButton.text = "Interrupt"
+        interruptButton.isEnabled = isInterruptible
+        interruptButton.alpha = if (isInterruptible) 1f else 0.45f
+        interruptButton.background = assistPillDrawable(
+            fillHex = if (isInterruptible) "#55F59E0B" else "#22475569",
+            strokeHex = if (isInterruptible) "#AAF59E0B" else "#4464748B",
+            density = density
+        )
+        interruptButton.setTextColor(Color.parseColor(if (isInterruptible) "#FEF3C7" else "#94A3B8"))
     }
 
     fun showOverlay() {
@@ -83,7 +96,11 @@ internal class VoiceInteractionSessionOverlay(
             isAiThinking = isAiThinking,
             isSpeechDetected = isSpeechDetected
         )
-        updateMicControls(isCapturing = isRunning, isMuted = isMicMuted)
+        updateMicControls(
+            isCapturing = isRunning,
+            isMuted = isMicMuted,
+            isInterruptible = isBotSpeaking || isAiThinking
+        )
     }
 
     fun renderConversationHistory(entries: List<AssistantTranscriptEntry>, botName: String) {
@@ -102,51 +119,6 @@ internal class VoiceInteractionSessionOverlay(
             }
         }
     }
-    private class BackDismissFrameLayout(
-        context: Context,
-        private val onBackDismiss: () -> Unit
-    ) : FrameLayout(context) {
-        private var backCallback: OnBackInvokedCallback? = null
-
-        init {
-            isFocusable = true
-            isFocusableInTouchMode = true
-        }
-
-        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                    onBackDismiss()
-                }
-                return true
-            }
-            return super.dispatchKeyEvent(event)
-        }
-
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            requestFocus()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val cb = OnBackInvokedCallback { onBackDismiss() }
-                backCallback = cb
-                findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    cb
-                )
-            }
-        }
-
-        override fun onDetachedFromWindow() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                backCallback?.let { cb ->
-                    runCatching { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
-                }
-                backCallback = null
-            }
-            super.onDetachedFromWindow()
-        }
-    }
-
     companion object {
         fun build(
             context: Context,
@@ -154,6 +126,7 @@ internal class VoiceInteractionSessionOverlay(
             onClose: () -> Unit,
             onToggleMuteMic: () -> Unit = {},
             onStopListening: () -> Unit = {},
+            onInterruptAi: () -> Unit = {},
             onScreenCapture: () -> Unit,
             onScreenRecord: () -> Unit,
             onStartBubble: () -> Unit = {},
@@ -227,7 +200,7 @@ internal class VoiceInteractionSessionOverlay(
             }
             card.addView(waveform)
 
-            val muteBtn = actionChip(context, "Mute Mic", density, onToggleMuteMic)
+            val muteBtn = assistActionChip(context, "Mute Mic", density, onToggleMuteMic)
             val stopBtn = TextView(context).apply {
                 text = "Stop Listening"
                 setTextColor(Color.parseColor("#FECACA"))
@@ -238,8 +211,23 @@ internal class VoiceInteractionSessionOverlay(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(0, 0, (8 * density).toInt(), 0) }
-                background = pillDrawable("#44EF4444", "#88EF4444", density)
+                background = assistPillDrawable("#44EF4444", "#88EF4444", density)
                 setOnClickListener { onStopListening() }
+            }
+            val interruptBtn = TextView(context).apply {
+                text = "Interrupt"
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                isEnabled = false
+                alpha = 0.45f
+                setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                background = assistPillDrawable("#22475569", "#4464748B", density)
+                setOnClickListener { onInterruptAi() }
             }
             val micControlsRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -247,6 +235,7 @@ internal class VoiceInteractionSessionOverlay(
                 setPadding(0, 0, 0, (8 * density).toInt())
                 addView(muteBtn)
                 addView(stopBtn)
+                addView(interruptBtn)
             }
             card.addView(micControlsRow)
 
@@ -287,10 +276,10 @@ internal class VoiceInteractionSessionOverlay(
             val actions = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.START
-                addView(actionChip(context, "Screen Capture", density, onScreenCapture))
-                addView(actionChip(context, "Screen Record", density, onScreenRecord))
-                addView(actionChip(context, "Start Bubble", density, onStartBubble))
-                addView(actionChip(context, "Open App", density, onOpenApp))
+                addView(assistActionChip(context, "Screen Capture", density, onScreenCapture))
+                addView(assistActionChip(context, "Screen Record", density, onScreenRecord))
+                addView(assistActionChip(context, "Start Bubble", density, onStartBubble))
+                addView(assistActionChip(context, "Open App", density, onOpenApp))
             }
             val actionScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
@@ -307,6 +296,7 @@ internal class VoiceInteractionSessionOverlay(
                 waveformView = waveform,
                 muteMicButton = muteBtn,
                 stopListeningButton = stopBtn,
+                interruptButton = interruptBtn,
                 historyScrollView = historyScroll,
                 historyTextView = historyText
             )
@@ -343,38 +333,5 @@ internal class VoiceInteractionSessionOverlay(
             }
         }
 
-        private fun pillDrawable(fillHex: String, strokeHex: String, density: Float): GradientDrawable =
-            GradientDrawable().apply {
-                setColor(Color.parseColor(fillHex))
-                cornerRadius = 16 * density
-                setStroke((1 * density).toInt(), Color.parseColor(strokeHex))
-            }
-
-        private fun actionChip(
-            context: Context,
-            label: String,
-            density: Float,
-            onClick: () -> Unit
-        ): TextView {
-            val hPad = (12 * density).toInt()
-            val vPad = (8 * density).toInt()
-            return TextView(context).apply {
-                text = label
-                setTextColor(Color.parseColor("#E0F2FE"))
-                textSize = 13f
-                setTypeface(typeface, Typeface.BOLD)
-                setPadding(hPad, vPad, hPad, vPad)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, (8 * density).toInt(), 0) }
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#332563EB"))
-                    cornerRadius = 16 * density
-                    setStroke((1 * density).toInt(), Color.parseColor("#6660A5FA"))
-                }
-                setOnClickListener { onClick() }
-            }
-        }
     }
 }

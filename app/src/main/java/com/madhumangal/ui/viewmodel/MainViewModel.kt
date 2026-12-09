@@ -217,6 +217,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateShowAssistantTab(show: Boolean) = prefsDelegate.updateShowAssistantTab(show)
     fun updateTabOrder(tabOrder: String) = prefsDelegate.updateTabOrder(tabOrder)
     fun updateCustomBotName(name: String) = prefsDelegate.updateCustomBotName(name)
+    fun updateWakeGreetingMode(mode: String) = prefsDelegate.updateWakeGreetingMode(mode)
+    fun updateCustomWakeGreeting(greeting: String) = prefsDelegate.updateCustomWakeGreeting(greeting)
     fun addCustomWakeAlias(alias: String) = prefsDelegate.addCustomWakeAlias(alias)
     fun removeCustomWakeAlias(alias: String) = prefsDelegate.removeCustomWakeAlias(alias)
     fun updateGoogleAccount(email: String, isSignedIn: Boolean) = prefsDelegate.updateGoogleAccount(email, isSignedIn)

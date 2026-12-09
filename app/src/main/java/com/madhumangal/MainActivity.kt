@@ -6,16 +6,21 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.madhumangal.assist.FloatingAssistBubbleService
+import com.madhumangal.assist.FloatingBubbleState
 import com.madhumangal.assist.MadhumangalVoiceInteractionSession
 import com.madhumangal.assist.ScreenScanAction
 import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
+import com.madhumangal.assist.ScreenScanOverlayService
+import com.madhumangal.core.audio.AudioRecordingState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +48,7 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private var launchedInAssistantMode = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -67,6 +73,17 @@ class MainActivity : ComponentActivity() {
         if (viewModel.userPreferences.value.hasCompletedOnboarding) {
             checkAndRequestPermissions()
         }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (ScreenScanOverlayService.instance != null) {
+                    ScreenScanOverlayService.dismissOverlay(this@MainActivity)
+                    return
+                }
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+                isEnabled = true
+            }
+        })
         handleAssistOrBubbleIntent(intent)
 
         setContent {
@@ -194,6 +211,7 @@ class MainActivity : ComponentActivity() {
         val isAssist = intent.action == Intent.ACTION_ASSIST ||
             intent.getBooleanExtra(MadhumangalVoiceInteractionSession.EXTRA_ASSIST_LAUNCH, false)
         if (isAssist) {
+            launchedInAssistantMode = true
             val voiceManager = (applicationContext as MadhumangalApplication).voiceAssistantManager
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 voiceManager.activateAssistantMode(speakPrompt = false)
@@ -208,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
         when (intent.getStringExtra(FloatingAssistBubbleService.EXTRA_BUBBLE_ACTION)) {
             FloatingAssistBubbleService.ACTION_LISTEN -> {
+                launchedInAssistantMode = true
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     (applicationContext as MadhumangalApplication).voiceAssistantManager.activateAssistantMode(speakPrompt = false)
                     viewModel.startRecordingService(this)
@@ -236,7 +255,19 @@ class MainActivity : ComponentActivity() {
                 )
             }
             FloatingAssistBubbleService.ACTION_ASK -> {
+                launchedInAssistantMode = true
                 (applicationContext as MadhumangalApplication).voiceAssistantManager.activateAssistantMode(speakPrompt = true)
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isFinishing && launchedInAssistantMode) {
+            val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
+            val isListening = AudioRecordingState.isRunning.value || vm?.isBotListeningSessionActive?.value == true
+            if (isListening && Settings.canDrawOverlays(this) && !FloatingBubbleState.isActive.value) {
+                FloatingAssistBubbleService.start(applicationContext)
             }
         }
     }

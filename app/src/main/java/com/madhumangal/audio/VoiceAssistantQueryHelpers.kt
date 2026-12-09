@@ -104,9 +104,14 @@ internal object VoiceAssistantQueryHelpers {
         add("$botName बॉट")
     }
 
-    fun buildListeningAck(prefs: UserPreferences): String =
-        if (isBotHindi(prefs)) "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
-        else "Yes, I'm listening! What would you like to know?"
+    fun buildListeningAck(prefs: UserPreferences): String = when (prefs.wakeGreetingMode) {
+        UserPreferences.GREETING_MODE_STANDARD ->
+            if (isBotHindi(prefs)) "हाँ, मैं सुन रहा हूँ! क्या पूछना चाहते हैं?"
+            else "Yes, I'm listening! What would you like to know?"
+        UserPreferences.GREETING_MODE_CUSTOM ->
+            prefs.customWakeGreeting.trim().ifBlank { "Kahiye" }
+        else -> "Kahiye"
+    }
 
     fun cleanTtsText(text: String): String =
         text.replace(Regex("[*•_#\\[\\]\\-]"), " ").trim()
@@ -144,6 +149,10 @@ internal object VoiceAssistantQueryHelpers {
             val answer = if (isHindi) "मैंने ${parsed.formattedTime} पर '${parsed.title}' के लिए कैलेंडर रिमाइंडर खोल दिया है।"
             else "I've opened the calendar reminder for '${parsed.title}' at ${parsed.formattedTime}."
             return LocalQueryOutcome(reply = answer)
+        }
+        val appTarget = VoiceAppLaunchHelper.parseAppLaunchTarget(query, prefs.customBotName)
+        if (appTarget != null) {
+            return LocalQueryOutcome(reply = VoiceAppLaunchHelper.executeAppLaunch(context, appTarget, isHindi))
         }
         return when {
             isTimeQuery(qLower) -> {

@@ -71,14 +71,8 @@ class MadhumangalVoiceInteractionSession(
                 val nextMuted = !AudioRecordingState.isMicMuted.value
                 app?.voiceAssistantManager?.setMicMuted(nextMuted)
             },
-            onStopListening = {
-                app?.voiceAssistantManager?.stopBotListening(stopService = true)
-                overlay?.updateStatus(
-                    hasMicPermission = hasMicPermission(), isRunning = false, isMicMuted = false,
-                    isBotSpeaking = false, isAiThinking = false, isSpeechDetected = false
-                )
-                overlay?.waveformView?.updateAudioState(0f, isActive = false, isMuted = false)
-            },
+            onStopListening = { toggleListeningFromOverlay(app) },
+            onInterruptAi = { app?.voiceAssistantManager?.interruptAi() },
             onScreenCapture = {
                 triggerScreenAction(ScreenScanAction.READ_AND_OVERLAY, prioritizeQr = false, captureMode = ScreenScanCaptureMode.ACCESSIBILITY_ONLY)
             },
@@ -96,10 +90,35 @@ class MadhumangalVoiceInteractionSession(
         dismissSessionCleanly()
     }
 
+    private fun toggleListeningFromOverlay(app: MadhumangalApplication?) {
+        if (AudioRecordingState.isRunning.value) {
+            app?.voiceAssistantManager?.stopBotListening(stopService = true)
+            overlay?.updateStatus(hasMicPermission(), false, false, false, false, false)
+            overlay?.waveformView?.updateAudioState(0f, isActive = false, isMuted = false)
+        } else if (hasMicPermission()) {
+            AudioRecordingService.start(context.applicationContext)
+            app?.voiceAssistantManager?.activateAssistantMode(speakPrompt = false)
+            val vm = app?.voiceAssistantManager
+            overlay?.updateStatus(true, true, false, vm?.isBotSpeaking?.value == true, vm?.isAiThinking?.value == true, AudioRecordingState.isSpeechDetected.value)
+        } else {
+            launchAssistActivity()
+        }
+    }
+
     private fun dismissSessionCleanly() {
         val app = context.applicationContext as? MadhumangalApplication
+        ScreenScanOverlayService.dismissOverlay(context.applicationContext)
         app?.voiceAssistantManager?.stopSpeech()
+        transitionToFloatingBubbleIfListening(app)
         finish()
+    }
+
+    private fun transitionToFloatingBubbleIfListening(app: MadhumangalApplication?) {
+        val isListening = AudioRecordingState.isRunning.value ||
+            app?.voiceAssistantManager?.isBotListeningSessionActive?.value == true
+        if (isListening && Settings.canDrawOverlays(context) && !FloatingBubbleState.isActive.value) {
+            FloatingAssistBubbleService.start(context.applicationContext)
+        }
     }
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
@@ -195,29 +214,22 @@ class MadhumangalVoiceInteractionSession(
         uiObserverJob = null
         pendingScreenshot?.recycle()
         pendingScreenshot = null
+        transitionToFloatingBubbleIfListening(context.applicationContext as? MadhumangalApplication)
         super.onHide()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(dispatchTimeoutRunnable)
-        uiObserverJob?.cancel()
-        sessionScope.cancel()
-        pendingScreenshot?.recycle()
-        pendingScreenshot = null
-        overlay = null
+        uiObserverJob?.cancel(); sessionScope.cancel()
+        pendingScreenshot?.recycle(); pendingScreenshot = null; overlay = null
         super.onDestroy()
     }
 
     private fun resetSessionState() {
         handler.removeCallbacks(dispatchTimeoutRunnable)
-        dispatched = false
-        assistReceived = false
-        screenshotReceived = false
-        pendingAssistBlocks = emptyList()
-        pendingFlatText = ""
-        latestFusedResult = null
-        pendingScreenshot?.recycle()
-        pendingScreenshot = null
+        dispatched = false; assistReceived = false; screenshotReceived = false
+        pendingAssistBlocks = emptyList(); pendingFlatText = ""; latestFusedResult = null
+        pendingScreenshot?.recycle(); pendingScreenshot = null
     }
 
     private fun startUiObservers(app: MadhumangalApplication?) {

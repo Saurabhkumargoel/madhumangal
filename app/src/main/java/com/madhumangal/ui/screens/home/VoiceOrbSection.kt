@@ -82,7 +82,8 @@ fun VoiceOrbSection(
     modifier: Modifier = Modifier,
     isMicMuted: Boolean = false,
     onToggleMuteMic: (() -> Unit)? = null,
-    onStopListening: (() -> Unit)? = null
+    onStopListening: (() -> Unit)? = null,
+    onInterruptAi: (() -> Unit)? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -255,9 +256,24 @@ fun VoiceOrbSection(
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace
             )
-            if (onToggleMuteMic != null || onStopListening != null) {
+            if (onToggleMuteMic != null || onStopListening != null || ((isBotSpeaking || isAiThinking) && onInterruptAi != null)) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if ((isBotSpeaking || isAiThinking) && onInterruptAi != null) {
+                        val interruptColor = Color(0xFFF59E0B)
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = interruptColor.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, interruptColor.copy(alpha = 0.65f)),
+                            modifier = Modifier.clickable { onInterruptAi() }
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Stop, contentDescription = null, tint = interruptColor, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Interrupt", color = interruptColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     if (onToggleMuteMic != null) {
                         val muteColor = if (isMicMuted) Color(0xFFF59E0B) else PrimaryBlue
                         Surface(

@@ -82,6 +82,7 @@ class VoiceAssistantManager(
     private var ttsWatchdogJob: Job? = null
     private var pendingPartialWakeJob: Job? = null
     private var wakeObserverStarted = false
+    private var activeAiGenerationId = 0L
 
     init { initTts(); observePreferences(); startWakeWordObservers() }
 
@@ -97,10 +98,9 @@ class VoiceAssistantManager(
 
     fun onRecordingSessionStarted() {
         cooldownJob?.cancel(); ttsWatchdogJob?.cancel(); pendingPartialWakeJob?.cancel()
-        lastProcessedTranscript = ""; lastProcessedTime = 0L
-        _isExplicitlySilenced.value = false; _isBotSpeaking.value = false; _isPaused.value = false; suppressNextFollowUpWindow = false
-        val sessionId = AudioRecordingState.currentSessionId.value.ifBlank { "session_${clockMs()}" }
-        conversationHistory.startSession(sessionId)
+        lastProcessedTranscript = ""; lastProcessedTime = 0L; activeAiGenerationId++
+        _isExplicitlySilenced.value = false; _isBotSpeaking.value = false; _isPaused.value = false; _isAiThinking.value = false; suppressNextFollowUpWindow = false
+        conversationHistory.startSession(AudioRecordingState.currentSessionId.value.ifBlank { "session_${clockMs()}" })
         if (latestPrefs.allowBackgroundBotListening) { isBotListeningAllowed = true; _isBotListeningSessionActive.value = true }
         audioArbitrator.resetSession(listeningActive = _isBotListeningSessionActive.value || isBotListeningAllowed)
     }
@@ -236,13 +236,7 @@ class VoiceAssistantManager(
                 processTranscriptIfAllowed(it)
             }
         }
-        scope.launch {
-            AudioRecordingState.currentAmplitude.collect { amp ->
-                if (_isBotSpeaking.value && (clockMs() - _ttsStartTime.value > TTS_ECHO_GRACE_MS) &&
-                    AudioRecordingState.currentDb.value > latestPrefs.botInterruptionNoiseGateDb && amp > 0.30f
-                ) silenceBot(stopListening = false)
-            }
-        }
+        scope.launch { AudioRecordingState.currentAmplitude.collect { amp -> onUserSpeechBargeIn(amp, AudioRecordingState.currentDb.value) } }
     }
 
     private fun handleWakeAndFollowUp(trimmed: String, isStreamingPartial: Boolean): Boolean {
@@ -339,6 +333,19 @@ class VoiceAssistantManager(
         if (wasActive) schedulePostTtsResume()
     }
 
+    fun interruptAi() {
+        activeAiGenerationId++; _isAiThinking.value = false; silenceBot(stopListening = false)
+        if (isBotListeningAllowed) { _isBotListeningSessionActive.value = true; audioArbitrator.onStartListening() }
+    }
+    fun onUserSpeechBargeIn(amplitude: Float, db: Int): Boolean {
+        if (AudioRecordingState.isMicMuted.value) return false
+        val speakingReady = _isBotSpeaking.value && (clockMs() - _ttsStartTime.value > TTS_ECHO_GRACE_MS)
+        if ((speakingReady || _isAiThinking.value) && db > latestPrefs.botInterruptionNoiseGateDb && amplitude > 0.30f) {
+            interruptAi(); return true
+        }
+        return false
+    }
+
     fun silenceBot(stopListening: Boolean = false) {
         stopSpeech()
         if (stopListening) {
@@ -352,23 +359,20 @@ class VoiceAssistantManager(
         followUpCountdownJob?.cancel()
         followUpCountdownJob = scope.launch {
             while (_activeWindowSecondsRemaining.value > 0 && _isWaitingForFollowUpQuery.value && !_isBotSpeaking.value) {
-                delay(1000)
-                _activeWindowSecondsRemaining.value = (_activeWindowSecondsRemaining.value - 1).coerceAtLeast(0)
+                delay(1000); _activeWindowSecondsRemaining.value = (_activeWindowSecondsRemaining.value - 1).coerceAtLeast(0)
             }
             if (_activeWindowSecondsRemaining.value <= 0 && !_isBotSpeaking.value) _isWaitingForFollowUpQuery.value = false
         }
     }
 
     fun handleQueryText(query: String) {
-        AudioRecordingState.liveTranscript.value = ""
-        lastProcessedTranscript = query; lastProcessedTime = clockMs()
+        AudioRecordingState.liveTranscript.value = ""; lastProcessedTranscript = query; lastProcessedTime = clockMs()
         conversationHistory.appendUserFinal(query, clockMs())
         val scanIntent = VoiceAssistantQueryHelpers.detectScreenScanIntent(query, latestPrefs)
         if (scanIntent != null) {
             _isExplicitlySilenced.value = false; _isBotListeningSessionActive.value = true
             isBotListeningAllowed = true; suppressNextFollowUpWindow = false
-            audioArbitrator.onStartListening(); startFollowUpWindow()
-            _lastTriggeredScreenScanIntent.value = scanIntent
+            audioArbitrator.onStartListening(); startFollowUpWindow(); _lastTriggeredScreenScanIntent.value = scanIntent
             val testTrigger = screenScanTriggerForTest
             if (testTrigger != null) testTrigger(scanIntent)
             else ScreenScanCoordinator.triggerHandsFreeScan(context, scanIntent, this, VoiceAssistantQueryHelpers.isBotHindi(latestPrefs))
@@ -382,8 +386,9 @@ class VoiceAssistantManager(
             } else suppressNextFollowUpWindow = false
             recordReply(localOutcome.reply); speak(localOutcome.reply); return
         }
-        suppressNextFollowUpWindow = false; _isAiThinking.value = true
+        suppressNextFollowUpWindow = false; _isAiThinking.value = true; val reqId = ++activeAiGenerationId
         delegate?.onAskAi(query) { responseText ->
+            if (reqId != activeAiGenerationId) return@onAskAi
             _isAiThinking.value = false; recordReply(responseText); speak(responseText)
         } ?: run { _isAiThinking.value = false }
     }

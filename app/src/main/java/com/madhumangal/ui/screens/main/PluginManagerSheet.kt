@@ -1,6 +1,7 @@
 package com.madhumangal.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,12 +40,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.core.kernel.PluginHealthEntry
@@ -60,7 +62,6 @@ import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.theme.TextSecondary
-import kotlinx.coroutines.launch
 
 private val SheetBrush = Brush.verticalGradient(listOf(Color(0xFF0F141C), Color(0xFF07090E)))
 private val SlateBorder = Color(0xFF222F3E)
@@ -103,16 +104,9 @@ fun PluginManagerSheet(
     onOpenAskCache: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    val coroutineScope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var expansionState by remember { mutableStateOf(PluginSheetExpansionState.PEEK) }
-
-    LaunchedEffect(sheetState.currentValue) {
-        expansionState = when (sheetState.currentValue) {
-            SheetValue.Expanded -> PluginSheetExpansionState.EXPANDED
-            else -> PluginSheetExpansionState.PEEK
-        }
-    }
+    var lastToggleMs by remember { mutableLongStateOf(0L) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -128,13 +122,10 @@ fun PluginManagerSheet(
             isRefreshing = isRefreshing,
             expansionState = expansionState,
             onChangeExpansion = { target ->
-                expansionState = target
-                coroutineScope.launch {
-                    if (target == PluginSheetExpansionState.EXPANDED) {
-                        sheetState.expand()
-                    } else {
-                        sheetState.partialExpand()
-                    }
+                val now = System.currentTimeMillis()
+                if (target != expansionState && (now - lastToggleMs) >= 160L) {
+                    lastToggleMs = now
+                    expansionState = target
                 }
             },
             onRefresh = onRefresh,
@@ -166,8 +157,11 @@ internal fun PluginManagerSheetContent(
 ) {
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
     var cumulativeDragY by remember { mutableFloatStateOf(0f) }
+    val currentExpansion by rememberUpdatedState(expansionState)
+    val currentOnChangeExpansion by rememberUpdatedState(onChangeExpansion)
     val heightFraction by animateFloatAsState(
         targetValue = expansionState.sheetHeightFraction(),
+        animationSpec = tween(durationMillis = 200),
         label = "plugin_sheet_height"
     )
     val selectedEntry = selectedPluginId?.let { id -> entries.firstOrNull { it.plugin.pluginId == id } }
@@ -192,21 +186,22 @@ internal fun PluginManagerSheetContent(
             .fillMaxWidth()
             .fillMaxHeight(heightFraction)
             .background(SheetBrush)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(expansionState) {
+                .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragStart = { cumulativeDragY = 0f },
                         onVerticalDrag = { _, dragAmount -> cumulativeDragY += dragAmount },
                         onDragEnd = {
-                            val next = PluginSheetExpansionState.resolveDragTransition(expansionState, cumulativeDragY)
-                            if (next != expansionState) onChangeExpansion(next)
+                            val next = PluginSheetExpansionState.resolveDragTransition(currentExpansion, cumulativeDragY)
+                            if (next != currentExpansion) currentOnChangeExpansion(next)
                             cumulativeDragY = 0f
-                        }
+                        },
+                        onDragCancel = { cumulativeDragY = 0f }
                     )
                 },
             horizontalAlignment = Alignment.CenterHorizontally
@@ -297,7 +292,7 @@ internal fun PluginManagerSheetContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(entries, key = { it.plugin.pluginId }) { entry ->
                     PluginHealthCard(
@@ -367,7 +362,13 @@ private fun PluginHealthCard(
                     }
                 }
                 if (badge.detail != null) {
-                    Text("${badge.detail} • Tap for fix steps", color = TextSecondary, fontSize = 11.sp, maxLines = 2)
+                    Text(
+                        text = "${badge.detail} • Tap for fix steps",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Switch(

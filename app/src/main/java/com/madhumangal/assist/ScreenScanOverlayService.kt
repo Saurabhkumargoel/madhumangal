@@ -53,6 +53,10 @@ class ScreenScanOverlayService : Service() {
                 if (result != null) {
                     renderOverlay(result, isHindi)
                 } else {
+                    val emptyMsg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
+                    else "No QR codes or readable text detected on screen."
+                    Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
+                    if (shouldSpeakDetails) vm?.speak(emptyMsg)
                     stopSelf()
                 }
                 return START_NOT_STICKY
@@ -136,6 +140,10 @@ class ScreenScanOverlayService : Service() {
                         stopSelf()
                     }
                 } else {
+                    val emptyMsg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
+                    else "No QR codes or readable text detected on screen."
+                    Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
+                    if (shouldSpeakDetails) vm?.speak(emptyMsg)
                     stopSelf()
                 }
             },

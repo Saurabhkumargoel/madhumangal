@@ -138,6 +138,7 @@ class FloatingAssistBubbleService : Service() {
         menu.addView(iconActionButton(R.drawable.ic_screenshot_capture, "Screen Capture") { triggerAction(ACTION_SCREEN_CAPTURE) })
         menu.addView(iconActionButton(R.drawable.ic_screen_record, "Screen Record") { triggerAction(ACTION_SCREEN_RECORD) })
         menu.addView(actionButton("Ask") { triggerAction(ACTION_ASK) })
+        menu.addView(actionButton("App") { triggerAction(ACTION_OPEN_APP) })
         menu.addView(actionButton("Stop", "#FCA5A5") { stopBubbleCleanly() })
         expandedMenu = menu
         container.addView(menu)
@@ -374,6 +375,7 @@ class FloatingAssistBubbleService : Service() {
         const val ACTION_SCREEN_CAPTURE = "screen_capture"
         const val ACTION_SCREEN_RECORD = "screen_record"
         const val ACTION_ASK = "ask"
+        const val ACTION_OPEN_APP = "open_app"
 
         val isActive: StateFlow<Boolean>
             get() = FloatingBubbleState.isActive

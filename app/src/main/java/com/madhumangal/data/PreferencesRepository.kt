@@ -209,6 +209,8 @@ class PreferencesRepository(
     suspend fun updateInverseRecordingsSort(enabled: Boolean) = setKey(PreferencesKeys.INVERSE_RECORDINGS_SORT, enabled)
     suspend fun updateMediaViewMode(mode: String) = setKey(PreferencesKeys.MEDIA_VIEW_MODE, mode)
     suspend fun updateCustomBotName(name: String) = setKey(PreferencesKeys.CUSTOM_BOT_NAME, name)
+    suspend fun updateWakeGreetingMode(mode: String) = setKey(PreferencesKeys.WAKE_GREETING_MODE, mode)
+    suspend fun updateCustomWakeGreeting(greeting: String) = setKey(PreferencesKeys.CUSTOM_WAKE_GREETING, greeting)
 
     suspend fun addCustomWakeAlias(alias: String) {
         if (alias.isBlank()) return

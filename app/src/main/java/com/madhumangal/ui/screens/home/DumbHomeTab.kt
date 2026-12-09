@@ -131,7 +131,8 @@ fun DumbHomeTab(
                 onToggleRecording = onToggleRecording,
                 isMicMuted = isMicMuted,
                 onToggleMuteMic = viewModel::toggleAssistantMicMute,
-                onStopListening = viewModel::stopAssistantListening
+                onStopListening = viewModel::stopAssistantListening,
+                onInterruptAi = { voiceController.interruptAi() }
             )
 
             if (quickActions.isNotEmpty()) {

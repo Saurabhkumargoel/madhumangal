@@ -167,8 +167,12 @@ class AssistantSessionControlsAndHistoryTest {
         )
         overlay.updateMicControls(isCapturing = false, isMuted = false)
         assertFalse(overlay.muteMicButton.isEnabled)
-        assertFalse(overlay.stopListeningButton.isEnabled)
-        assertEquals("Mic Stopped", overlay.stopListeningButton.text.toString())
+        assertTrue(overlay.stopListeningButton.isEnabled)
+        assertEquals("Start Listening", overlay.stopListeningButton.text.toString())
+
+        overlay.updateMicControls(isCapturing = true, isMuted = false)
+        assertTrue(overlay.stopListeningButton.isEnabled)
+        assertEquals("Stop Listening", overlay.stopListeningButton.text.toString())
     }
 
     @Test(timeout = 15_000)

@@ -27,7 +27,7 @@ fun interface ScreenBitmapOcrExtractor {
 object ScreenQrOcrProcessor {
 
     @Volatile
-    var optionalLocalOcrExtractor: ScreenBitmapOcrExtractor? = null
+    var optionalLocalOcrExtractor: ScreenBitmapOcrExtractor? = LocalBitmapOcrEngine()
 
     fun processBitmap(bitmap: Bitmap): DualScreenScanResult =
         process(

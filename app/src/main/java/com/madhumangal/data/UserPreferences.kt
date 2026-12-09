@@ -63,6 +63,8 @@ data class UserPreferences(
     val mediaViewMode: String = "DETAILED",
     val customBotName: String = "Madhu",
     val customWakeAliases: Set<String> = emptySet(),
+    val wakeGreetingMode: String = GREETING_MODE_KAHIYE,
+    val customWakeGreeting: String = "",
     val googleAccountEmail: String = "",
     val isGoogleSignedIn: Boolean = false,
     val orbScaleMultiplier: Float = 2.5f,
@@ -191,6 +193,10 @@ data class UserPreferences(
         const val CALENDAR_APP_GOOGLE = "GOOGLE_CALENDAR"
         const val CALENDAR_APP_SAMSUNG = "SAMSUNG_CALENDAR"
         const val CALENDAR_APP_DEFAULT = "SYSTEM_DEFAULT"
+
+        const val GREETING_MODE_KAHIYE = "kahiye"
+        const val GREETING_MODE_STANDARD = "standard"
+        const val GREETING_MODE_CUSTOM = "custom"
 
         const val IDEA_CAPTURE_OFF = "OFF"
         const val IDEA_CAPTURE_EXPLICIT = "EXPLICIT_VOICE_ONLY"

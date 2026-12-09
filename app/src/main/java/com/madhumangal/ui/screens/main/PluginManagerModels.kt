@@ -13,8 +13,8 @@ enum class PluginSheetExpansionState {
     }
 
     fun sheetHeightFraction(): Float = when (this) {
-        PEEK -> 0.56f
-        EXPANDED -> 0.94f
+        PEEK -> 0.72f
+        EXPANDED -> 0.96f
     }
 
     companion object {

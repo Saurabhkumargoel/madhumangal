@@ -73,6 +73,8 @@ internal object PreferencesKeys {
     val MEDIA_VIEW_MODE = stringPreferencesKey("media_view_mode")
     val CUSTOM_BOT_NAME = stringPreferencesKey("custom_bot_name")
     val CUSTOM_WAKE_ALIASES = stringSetPreferencesKey("custom_wake_aliases")
+    val WAKE_GREETING_MODE = stringPreferencesKey("wake_greeting_mode")
+    val CUSTOM_WAKE_GREETING = stringPreferencesKey("custom_wake_greeting")
     val GOOGLE_ACCOUNT_EMAIL = stringPreferencesKey("google_account_email")
     val IS_GOOGLE_SIGNED_IN = booleanPreferencesKey("is_google_signed_in")
     val ORB_SCALE_MULTIPLIER = floatPreferencesKey("orb_scale_multiplier")
@@ -204,6 +206,8 @@ internal fun mapPreferencesToUserPreferences(
         mediaViewMode = preferences[PreferencesKeys.MEDIA_VIEW_MODE] ?: "DETAILED",
         customBotName = preferences[PreferencesKeys.CUSTOM_BOT_NAME] ?: "Madhu",
         customWakeAliases = preferences[PreferencesKeys.CUSTOM_WAKE_ALIASES] ?: emptySet(),
+        wakeGreetingMode = preferences[PreferencesKeys.WAKE_GREETING_MODE] ?: UserPreferences.GREETING_MODE_KAHIYE,
+        customWakeGreeting = preferences[PreferencesKeys.CUSTOM_WAKE_GREETING] ?: "",
         googleAccountEmail = preferences[PreferencesKeys.GOOGLE_ACCOUNT_EMAIL] ?: "",
         isGoogleSignedIn = preferences[PreferencesKeys.IS_GOOGLE_SIGNED_IN] ?: false,
         orbScaleMultiplier = preferences[PreferencesKeys.ORB_SCALE_MULTIPLIER] ?: 2.5f,

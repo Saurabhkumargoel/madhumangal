@@ -183,6 +183,47 @@ fun AssistantAndScanHubScreen(
             showDevOverlayTuner = showDevOverlayTuner
         )
 
+        SettingsOptionCard {
+            Text(
+                text = if (isHindi) "वेक ग्रीटिंग (Wake Greeting)" else "Wake Greeting",
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = TextPrimary
+            )
+            Text(
+                text = if (isHindi) "जब सहायक सक्रिय हो तो क्या बोलना है चुनें।" else "Choose what the assistant says when woken up.",
+                fontSize = 11.sp,
+                color = TextMuted
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = userPreferences.wakeGreetingMode == UserPreferences.GREETING_MODE_KAHIYE,
+                    onClick = { viewModel.updateWakeGreetingMode(UserPreferences.GREETING_MODE_KAHIYE) },
+                    label = { Text("Kahiye (Default)", fontSize = 11.sp) }
+                )
+                FilterChip(
+                    selected = userPreferences.wakeGreetingMode == UserPreferences.GREETING_MODE_STANDARD,
+                    onClick = { viewModel.updateWakeGreetingMode(UserPreferences.GREETING_MODE_STANDARD) },
+                    label = { Text(if (isHindi) "मानक (Standard)" else "Standard", fontSize = 11.sp) }
+                )
+                FilterChip(
+                    selected = userPreferences.wakeGreetingMode == UserPreferences.GREETING_MODE_CUSTOM,
+                    onClick = { viewModel.updateWakeGreetingMode(UserPreferences.GREETING_MODE_CUSTOM) },
+                    label = { Text(if (isHindi) "कस्टम (Custom)" else "Custom", fontSize = 11.sp) }
+                )
+            }
+            if (userPreferences.wakeGreetingMode == UserPreferences.GREETING_MODE_CUSTOM) {
+                OutlinedTextField(
+                    value = userPreferences.customWakeGreeting,
+                    onValueChange = { viewModel.updateCustomWakeGreeting(it) },
+                    label = { Text(if (isHindi) "कस्टम ग्रीटिंग टेक्स्ट" else "Custom Greeting Text", fontSize = 11.sp) },
+                    placeholder = { Text("e.g., Ji boliye", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         if (showAdvancedCapture) {
         SettingsOptionCard {
             Text("Zero-Firewall PC QR & Code Pairing", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)

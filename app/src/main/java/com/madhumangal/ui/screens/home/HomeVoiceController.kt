@@ -78,6 +78,11 @@ class HomeVoiceController internal constructor(
         voiceManager.silenceBot(stopListening)
     }
 
+    /** Immediately cancels AI speech/generation while keeping listening active. */
+    fun interruptAi() {
+        voiceManager.interruptAi()
+    }
+
     /** Dispatches a user voice/prompt query across dismissal, local utilities, reminders, or AI. */
     fun handleQueryText(query: String) {
         voiceManager.handleQueryText(query)

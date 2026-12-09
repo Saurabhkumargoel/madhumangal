@@ -149,6 +149,8 @@ internal class MainViewModelPrefsDelegate(
     fun updateShowAssistantTab(show: Boolean) = launchPref { prefsRepo.updateShowAssistantTab(show) }
     fun updateTabOrder(tabOrder: String) = launchPref { prefsRepo.updateTabOrder(tabOrder) }
     fun updateCustomBotName(name: String) = launchPref { prefsRepo.updateCustomBotName(name) }
+    fun updateWakeGreetingMode(mode: String) = launchPref { prefsRepo.updateWakeGreetingMode(mode) }
+    fun updateCustomWakeGreeting(greeting: String) = launchPref { prefsRepo.updateCustomWakeGreeting(greeting) }
     fun addCustomWakeAlias(alias: String) = launchPref { prefsRepo.addCustomWakeAlias(alias) }
     fun removeCustomWakeAlias(alias: String) = launchPref { prefsRepo.removeCustomWakeAlias(alias) }
     fun updateGoogleAccount(email: String, isSignedIn: Boolean) = launchPref { prefsRepo.updateGoogleAccount(email, isSignedIn) }
