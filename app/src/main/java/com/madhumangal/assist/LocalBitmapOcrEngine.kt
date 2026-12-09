@@ -154,7 +154,7 @@ class LocalBitmapOcrEngine : ScreenBitmapOcrExtractor {
         }
         if (charBoxes.isEmpty()) return emptyList()
 
-        val wordGap = (lineH * 0.45f).toInt().coerceAtLeast(3)
+        val wordGap = (lineH * 0.65f).toInt().coerceAtLeast(4)
         val result = mutableListOf<DetectedTextBlock>()
         var groupStart = 0
         for (i in 1..charBoxes.size) {

@@ -77,7 +77,7 @@ object ScreenQrOcrProcessor {
             bitmap != null && bitmap.width > 0 && bitmap.height > 0 && localOcrExtractor != null
         val ocrTextBlocks = if (shouldRunOcr) {
             val extracted = runCatching { localOcrExtractor!!.extractTextBlocks(bitmap!!) }.getOrDefault(emptyList())
-            if (targetWidth > 0 && targetHeight > 0 && (bitmap!!.width != targetWidth || bitmap.height != targetHeight)) {
+            val scaled = if (targetWidth > 0 && targetHeight > 0 && (bitmap!!.width != targetWidth || bitmap.height != targetHeight)) {
                 extracted.map { block ->
                     block.copy(
                         bounds = ScreenCoordinateScaler.scaleBox(
@@ -93,6 +93,15 @@ object ScreenQrOcrProcessor {
                 }
             } else {
                 extracted
+            }
+            if (scaledQrCodes.isEmpty()) {
+                scaled
+            } else {
+                scaled.filterNot { block ->
+                    scaledQrCodes.any { qr ->
+                        ScreenCoordinateScaler.intersectionOverMinArea(block.bounds, qr.bounds) >= 0.5f
+                    }
+                }
             }
         } else {
             emptyList()
