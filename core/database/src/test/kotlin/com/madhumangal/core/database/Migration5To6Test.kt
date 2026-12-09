@@ -50,7 +50,11 @@ class Migration5To6Test {
         // Open the exact migrated v5 file via Room with Migration5To6 + Migration6To7.
         // Room validates schema alignment for every table, index, and foreign key automatically.
         val db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
-            .addMigrations(Migration5To6.MIGRATION_5_6, Migration6To7.MIGRATION_6_7)
+            .addMigrations(
+                Migration5To6.MIGRATION_5_6,
+                Migration6To7.MIGRATION_6_7,
+                Migration7To8.MIGRATION_7_8
+            )
             .allowMainThreadQueries()
             .build()
         roomDb = db

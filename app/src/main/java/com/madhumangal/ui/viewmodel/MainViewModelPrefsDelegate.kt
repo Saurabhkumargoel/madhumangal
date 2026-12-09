@@ -157,6 +157,7 @@ internal class MainViewModelPrefsDelegate(
     fun updateHomeCardLayout(scale: Float, unit: String, offsetX: Float, offsetY: Float) =
         launchPref { prefsRepo.updateHomeCardLayout(scale, unit, offsetX, offsetY) }
     fun updateMediaViewMode(mode: String) = launchPref { prefsRepo.updateMediaViewMode(mode) }
+    fun updateAskCacheAutoAdd(enabled: Boolean) = launchPref { prefsRepo.updateAskCacheAutoAdd(enabled) }
     fun updateOperatingMode(modeName: String) = launchPref { prefsRepo.updateOperatingMode(modeName) }
     fun updateAllowBackgroundBotListening(allow: Boolean) = launchPref { prefsRepo.updateAllowBackgroundBotListening(allow) }
     fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) = launchPref { prefsRepo.updateMuteRecognizerBeepsAfterFirstStart(mute) }

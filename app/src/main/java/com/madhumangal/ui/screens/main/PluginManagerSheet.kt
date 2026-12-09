@@ -100,6 +100,7 @@ fun PluginManagerSheet(
     onOpenSpeakers: () -> Unit,
     onOpenPendingJobs: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenAskCache: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -141,6 +142,7 @@ fun PluginManagerSheet(
             onOpenSpeakers = onOpenSpeakers,
             onOpenPendingJobs = onOpenPendingJobs,
             onOpenSettings = onOpenSettings,
+            onOpenAskCache = onOpenAskCache,
             onDismiss = onDismiss
         )
     }
@@ -159,6 +161,7 @@ internal fun PluginManagerSheetContent(
     onOpenSpeakers: () -> Unit,
     onOpenPendingJobs: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenAskCache: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var selectedPluginId by remember { mutableStateOf<String?>(null) }
@@ -179,6 +182,7 @@ internal fun PluginManagerSheetContent(
             onOpenSpeakers = onOpenSpeakers,
             onOpenPendingJobs = onOpenPendingJobs,
             onOpenSettings = onOpenSettings,
+            onOpenAskCache = onOpenAskCache,
             onDismiss = { selectedPluginId = null }
         )
     }

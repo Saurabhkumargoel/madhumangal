@@ -100,7 +100,8 @@ data class UserPreferences(
     val screenCaptureDefaultMode: String = SCREEN_CAPTURE_MODE_AUTO,
     val captureOverlayCenterColorHex: String = DEFAULT_CAPTURE_OVERLAY_COLOR_HEX,
     val captureOverlayBorderColorHex: String = DEFAULT_CAPTURE_BORDER_COLOR_HEX,
-    val captureOverlayOpacity: Float = DEFAULT_CAPTURE_OVERLAY_OPACITY
+    val captureOverlayOpacity: Float = DEFAULT_CAPTURE_OVERLAY_OPACITY,
+    val askCacheAutoAdd: Boolean = false
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val hasDeveloperAccess: Boolean get() = isDeveloperMode || com.madhumangal.util.AppConstants.IS_DEV_FLAVOR

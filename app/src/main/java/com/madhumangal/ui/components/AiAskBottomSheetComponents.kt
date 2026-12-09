@@ -39,7 +39,12 @@ import com.madhumangal.ui.theme.TextPrimary
 fun ChatMessageBubble(
     message: ChatMessage,
     botName: String = "Assistant",
-    onSaveAsGroup: (String, List<String>) -> Unit
+    onSaveAsGroup: (String, List<String>) -> Unit,
+    onVoteHelpful: (String, Long, Boolean) -> Unit = { _, _, _ -> },
+    onRegenerate: (String) -> Unit = {},
+    onRemoveCached: (String, Long) -> Unit = { _, _ -> },
+    onConfirmPending: (String, Long, Boolean) -> Unit = { _, _, _ -> },
+    onDismissPending: (String, Long) -> Unit = { _, _ -> }
 ) {
     val isUser = message.isUser
 
@@ -94,6 +99,17 @@ fun ChatMessageBubble(
                         }
                     }
                 }
+            }
+
+            if (!isUser) {
+                AskCacheFeedbackBar(
+                    message = message,
+                    onVoteHelpful = onVoteHelpful,
+                    onRegenerate = onRegenerate,
+                    onRemoveCached = onRemoveCached,
+                    onConfirmPending = onConfirmPending,
+                    onDismissPending = onDismissPending
+                )
             }
 
             Spacer(modifier = Modifier.height(2.dp))

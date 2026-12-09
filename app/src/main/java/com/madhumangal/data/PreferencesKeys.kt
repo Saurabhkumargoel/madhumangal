@@ -118,6 +118,7 @@ internal object PreferencesKeys {
     val CAPTURE_OVERLAY_CENTER_COLOR_HEX = stringPreferencesKey("capture_overlay_center_color_hex")
     val CAPTURE_OVERLAY_BORDER_COLOR_HEX = stringPreferencesKey("capture_overlay_border_color_hex")
     val CAPTURE_OVERLAY_OPACITY = floatPreferencesKey("capture_overlay_opacity")
+    val ASK_CACHE_AUTO_ADD = booleanPreferencesKey("ask_cache_auto_add")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -253,7 +254,8 @@ internal fun mapPreferencesToUserPreferences(
             ?.takeIf { it.isNotBlank() } ?: UserPreferences.DEFAULT_CAPTURE_BORDER_COLOR_HEX,
         captureOverlayOpacity = UserPreferences.normalizeCaptureOverlayOpacity(
             preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY] ?: UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY
-        )
+        ),
+        askCacheAutoAdd = preferences[PreferencesKeys.ASK_CACHE_AUTO_ADD] ?: false
     )
 }
 
@@ -370,4 +372,5 @@ internal fun writeUserPreferencesToMutablePrefs(
     preferences[PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX] = p.captureOverlayCenterColorHex
     preferences[PreferencesKeys.CAPTURE_OVERLAY_BORDER_COLOR_HEX] = p.captureOverlayBorderColorHex
     preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY] = UserPreferences.normalizeCaptureOverlayOpacity(p.captureOverlayOpacity)
+    preferences[PreferencesKeys.ASK_CACHE_AUTO_ADD] = p.askCacheAutoAdd
 }

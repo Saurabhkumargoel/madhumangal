@@ -20,6 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.components.AskCacheViewerSheet
 import com.madhumangal.ui.screens.SettingsIdeasSection
 import com.madhumangal.ui.screens.SettingsOptionCard
 import com.madhumangal.ui.theme.ActiveRed
@@ -49,6 +53,7 @@ fun PluginsAndAutomationHubScreen(
     val isCheckingPlugins by viewModel.isCheckingPlugins.collectAsState()
     val pendingLanJobCount by viewModel.pendingLanJobCount.collectAsState()
     val isFlushingLanJobs by viewModel.isFlushingLanJobs.collectAsState()
+    var showAskCacheViewer by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshPluginHealth()
@@ -140,6 +145,25 @@ fun PluginsAndAutomationHubScreen(
             }
         }
 
+        SettingsOptionCard {
+            Text("Ask Cache & Embeddings", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Auto-Add Cache Misses", fontSize = 12.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                Switch(checked = userPreferences.askCacheAutoAdd, onCheckedChange = viewModel::updateAskCacheAutoAdd)
+            }
+            OutlinedButton(onClick = { showAskCacheViewer = true }) {
+                Text("Open Cache & Embeddings Viewer", fontSize = 12.sp, color = PrimaryBlue)
+            }
+        }
+
         SettingsIdeasSection(viewModel, userPreferences, isHindi)
+    }
+
+    if (showAskCacheViewer) {
+        AskCacheViewerSheet(viewModel = viewModel, onDismiss = { showAskCacheViewer = false })
     }
 }

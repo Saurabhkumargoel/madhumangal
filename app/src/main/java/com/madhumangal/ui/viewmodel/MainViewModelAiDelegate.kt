@@ -3,8 +3,12 @@ package com.madhumangal.ui.viewmodel
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.ai.GeminiApiService
 import com.madhumangal.ai.TinyAiProcessor
+import com.madhumangal.cache.AskCachePlugin
+import com.madhumangal.core.database.AskCacheEntity
+import com.madhumangal.core.database.askcache.AskCacheRepository
 import com.madhumangal.data.AiChatDao
 import com.madhumangal.data.AiChatMessageEntity
+import com.madhumangal.data.AskCacheUiState
 import com.madhumangal.data.ChatMessage
 import com.madhumangal.data.NoteTask
 import com.madhumangal.data.NoteTaskDao
@@ -32,7 +36,8 @@ internal class MainViewModelAiDelegate(
     private val transcriptionDao: TranscriptionDao,
     private val noteTaskDao: NoteTaskDao,
     private val aiChatDao: AiChatDao,
-    private val transcriptions: StateFlow<List<TranscriptionWithAudio>>
+    private val transcriptions: StateFlow<List<TranscriptionWithAudio>>,
+    private val askCacheRepository: AskCacheRepository
 ) {
     private val _chatMessages = MutableStateFlow(
         listOf(
@@ -61,19 +66,44 @@ internal class MainViewModelAiDelegate(
         }
     }
 
-    fun askAiAssistant(query: String, onResponse: (ChatMessage) -> Unit) {
-        val userMsg = ChatMessage(isUser = true, text = query.trim())
+    fun askAiAssistant(
+        query: String,
+        bypassCache: Boolean = false,
+        onResponse: (ChatMessage) -> Unit
+    ) {
+        val trimmedQuery = query.trim()
+        val userMsg = ChatMessage(isUser = true, text = trimmedQuery)
         _chatMessages.value = _chatMessages.value + userMsg
         _isAiThinking.value = true
 
         scope.launch(Dispatchers.IO) {
             try {
-                aiChatDao.insertMessage(AiChatMessageEntity(isUser = true, text = query.trim()))
-                val allTasks = noteTaskDao.getAllTasksList()
+                aiChatDao.insertMessage(AiChatMessageEntity(isUser = true, text = trimmedQuery))
                 val prefs = prefsRepo.userPreferencesFlow.first()
+                val cacheEnabled = AskCachePlugin.PLUGIN_ID !in prefs.disabledPluginIds
+
+                if (cacheEnabled && !bypassCache) {
+                    val cacheHit = askCacheRepository.lookupBestMatch(trimmedQuery)
+                    if (cacheHit != null) {
+                        val cachedMsg = ChatMessage(
+                            isUser = false,
+                            text = cacheHit.entity.sanitizedResponse,
+                            cacheEntryId = cacheHit.entity.id,
+                            cacheUiState = AskCacheUiState.CACHE_HIT,
+                            cacheSimilarity = cacheHit.similarity,
+                            sourceQuery = trimmedQuery
+                        )
+                        aiChatDao.insertMessage(AiChatMessageEntity(isUser = false, text = cachedMsg.text))
+                        _chatMessages.value = _chatMessages.value + cachedMsg
+                        withContext(Dispatchers.Main) { onResponse(cachedMsg) }
+                        return@launch
+                    }
+                }
+
+                val allTasks = noteTaskDao.getAllTasksList()
                 val allTranscripts = transcriptions.value
                 val tinyAi = TinyAiProcessor()
-                val webResult = if (prefs.isWebSearchEnabled) tinyAi.searchInternet(query) else null
+                val webResult = if (prefs.isWebSearchEnabled) tinyAi.searchInternet(trimmedQuery) else null
 
                 val (answerText, suggestedItems) = if (prefs.cloudApiKey.isNotBlank()) {
                     val contextInfo = buildString {
@@ -118,13 +148,28 @@ internal class MainViewModelAiDelegate(
                     if (qLower.contains("market") || qLower.contains("vegetable")) "Market Shopping" else "AI Task List"
                 } else null
 
+                val storedCache = if (cacheEnabled) {
+                    askCacheRepository.storeMissEntry(
+                        rawQuery = trimmedQuery,
+                        rawResponse = answerText,
+                        autoApprove = prefs.askCacheAutoAdd
+                    )
+                } else null
+
                 val assistantMsg = ChatMessage(
                     isUser = false,
-                    text = answerText,
+                    text = storedCache?.sanitizedResponse ?: answerText,
                     suggestedGroup = suggestedGroup,
-                    suggestedItems = suggestedItems
+                    suggestedItems = suggestedItems,
+                    cacheEntryId = storedCache?.id,
+                    cacheUiState = when {
+                        storedCache == null -> AskCacheUiState.NONE
+                        prefs.askCacheAutoAdd -> AskCacheUiState.CACHE_MISS_AUTO_ADDED
+                        else -> AskCacheUiState.CACHE_MISS_PENDING_CONFIRM
+                    },
+                    sourceQuery = trimmedQuery
                 )
-                aiChatDao.insertMessage(AiChatMessageEntity(isUser = false, text = answerText, suggestedGroup = suggestedGroup))
+                aiChatDao.insertMessage(AiChatMessageEntity(isUser = false, text = assistantMsg.text, suggestedGroup = suggestedGroup))
                 _chatMessages.value = _chatMessages.value + assistantMsg
                 withContext(Dispatchers.Main) { onResponse(assistantMsg) }
             } catch (e: Exception) {
@@ -134,6 +179,50 @@ internal class MainViewModelAiDelegate(
             } finally {
                 _isAiThinking.value = false
             }
+        }
+    }
+
+    fun voteCacheHelpful(messageId: String, entryId: Long, isHelpful: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            askCacheRepository.voteHelpful(entryId, isHelpful)
+            updateChatMessage(messageId) { msg ->
+                msg.copy(
+                    helpfulVote = if (isHelpful) 1 else -1,
+                    cacheActionResolved = isHelpful
+                )
+            }
+        }
+    }
+
+    fun removeCacheEntryFromMessage(messageId: String, entryId: Long) {
+        scope.launch(Dispatchers.IO) {
+            askCacheRepository.deleteEntry(entryId)
+            updateChatMessage(messageId) { it.copy(cacheActionResolved = true) }
+        }
+    }
+
+    fun confirmPendingCacheEntry(messageId: String, entryId: Long, alsoEnableAutoAdd: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            askCacheRepository.updateApprovalState(entryId, AskCacheEntity.APPROVAL_APPROVED)
+            if (alsoEnableAutoAdd) prefsRepo.updateAskCacheAutoAdd(true)
+            updateChatMessage(messageId) { it.copy(cacheActionResolved = true) }
+        }
+    }
+
+    fun dismissPendingCacheEntry(messageId: String, entryId: Long) {
+        scope.launch(Dispatchers.IO) {
+            askCacheRepository.updateApprovalState(entryId, AskCacheEntity.APPROVAL_REJECTED)
+            updateChatMessage(messageId) { it.copy(cacheActionResolved = true) }
+        }
+    }
+
+    fun markMessageCacheResolved(messageId: String) {
+        updateChatMessage(messageId) { it.copy(cacheActionResolved = true) }
+    }
+
+    private fun updateChatMessage(messageId: String, transform: (ChatMessage) -> ChatMessage) {
+        _chatMessages.value = _chatMessages.value.map { msg ->
+            if (msg.id == messageId) transform(msg) else msg
         }
     }
 

@@ -248,7 +248,12 @@ fun AiAskBottomSheet(
                             viewModel.saveAiResponseAsGroup(groupName, items) { success, msg ->
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
-                        }
+                        },
+                        onVoteHelpful = viewModel::voteCacheHelpful,
+                        onRegenerate = { q -> viewModel.askAiAssistant(q, bypassCache = true) { speakText(it.text) } },
+                        onRemoveCached = viewModel::removeCacheEntryFromMessage,
+                        onConfirmPending = viewModel::confirmPendingCacheEntry,
+                        onDismissPending = viewModel::dismissPendingCacheEntry
                     )
                 }
 

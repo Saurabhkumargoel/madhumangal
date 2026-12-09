@@ -2,6 +2,7 @@ package com.madhumangal.core.database.di
 
 import android.content.Context
 import com.madhumangal.core.database.AdaptationLogDao
+import com.madhumangal.core.database.AskCacheDao
 import com.madhumangal.core.database.BehaviorSignalDao
 import com.madhumangal.core.database.MemoryFactDao
 import com.madhumangal.core.database.PendingLlmJobDao
@@ -62,4 +63,7 @@ object DatabaseModule {
 
     @Provides
     fun provideAdaptationLogDao(db: AppDatabase): AdaptationLogDao = db.adaptationLogDao()
+
+    @Provides
+    fun provideAskCacheDao(db: AppDatabase): AskCacheDao = db.askCacheDao()
 }

@@ -163,7 +163,12 @@ fun AiTab(
                         onSpeak = { startSpeech(it) },
                         onSaveAsGroup = { groupName, items ->
                             viewModel.saveAiResponseAsGroup(groupName, items) { _, msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }
-                        }
+                        },
+                        onVoteHelpful = viewModel::voteCacheHelpful,
+                        onRegenerate = { q -> viewModel.askAiAssistant(q, bypassCache = true) { startSpeech(it.text) } },
+                        onRemoveCached = viewModel::removeCacheEntryFromMessage,
+                        onConfirmPending = viewModel::confirmPendingCacheEntry,
+                        onDismissPending = viewModel::dismissPendingCacheEntry
                     )
                 }
                 if (isThinking) {

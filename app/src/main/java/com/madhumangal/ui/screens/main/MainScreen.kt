@@ -25,6 +25,7 @@ import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
 import com.madhumangal.ui.components.AbortSessionDialog
 import com.madhumangal.ui.components.AiAskBottomSheet
+import com.madhumangal.ui.components.AskCacheViewerSheet
 import com.madhumangal.ui.components.CommunityEngagementSheet
 import com.madhumangal.ui.components.SpeakerNamingSheet
 import com.madhumangal.ui.permissions.PermissionsQuickSettingsSheet
@@ -121,6 +122,7 @@ fun MainScreen(
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var releasesToShow by remember { mutableStateOf<List<ReleaseEntry>>(emptyList()) }
     var showAbortDialog by remember { mutableStateOf(false) }
+    var showAskCacheSheet by remember { mutableStateOf(false) }
     var abortSegments by remember { mutableStateOf<List<AudioSegment>>(emptyList()) }
     var showPluginManagerSheet by remember { mutableStateOf(false) }
     var showPermissionsQuickSheet by remember { mutableStateOf(false) }
@@ -347,9 +349,11 @@ fun MainScreen(
                 onRefresh = viewModel::refreshPluginHealth, onTogglePlugin = viewModel::togglePluginEnabled,
                 onOpenSpeakers = { showPluginManagerSheet = false; showSpeakerNamingSheet = true },
                 onOpenPendingJobs = { showPluginManagerSheet = false; viewModel.refreshPendingLanJobs(); showPendingLanJobsSheet = true },
+                onOpenAskCache = { showPluginManagerSheet = false; showAskCacheSheet = true },
                 onDismiss = { showPluginManagerSheet = false }
             )
         }
+        if (showAskCacheSheet) AskCacheViewerSheet(viewModel = viewModel, onDismiss = { showAskCacheSheet = false })
         if (showSpeakerNamingSheet) SpeakerNamingSheet(
             speakers = speakerProfiles, onRenameSpeaker = viewModel::renameSpeaker,
             onMergeSpeaker = viewModel::mergeSpeakers, onDismiss = { showSpeakerNamingSheet = false }

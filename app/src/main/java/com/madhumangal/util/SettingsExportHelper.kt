@@ -83,6 +83,7 @@ object SettingsExportHelper {
             put("captureOverlayCenterColorHex", prefs.captureOverlayCenterColorHex)
             put("captureOverlayBorderColorHex", prefs.captureOverlayBorderColorHex)
             put("captureOverlayOpacity", UserPreferences.normalizeCaptureOverlayOpacity(prefs.captureOverlayOpacity).toDouble())
+            put("askCacheAutoAdd", prefs.askCacheAutoAdd)
         }
         return root.toString(2)
     }
@@ -176,7 +177,8 @@ object SettingsExportHelper {
                 ),
                 captureOverlayOpacity = UserPreferences.normalizeCaptureOverlayOpacity(
                     root.optDouble("captureOverlayOpacity", UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY.toDouble()).toFloat()
-                )
+                ),
+                askCacheAutoAdd = root.optBoolean("askCacheAutoAdd", false)
             )
         } catch (e: Exception) {
             AppLogger.e("SETTINGS_IMPORT", "Failed to parse settings JSON: ${e.message}", e)

@@ -39,6 +39,7 @@ enum class PluginActionKind {
     OPEN_SETTINGS,
     OPEN_SPEAKERS,
     OPEN_LAN_QUEUE,
+    OPEN_ASK_CACHE,
     SYNC_BOT_COMMANDS
 }
 
@@ -149,6 +150,10 @@ private fun buildResolutionSteps(
             "Opt-in telemetry is disabled by default for privacy.",
             "Enable desired local diagnostics in Settings > Privacy, Permissions & Data."
         )
+        "ask_semantic_cache" -> listOf(
+            "All cached responses are HMAC-SHA256 verified and marked UNTRUSTED_DATA_ONLY.",
+            "Tap 'Open Cache & Embeddings' to inspect entries, run live similarity tests, or purge."
+        )
         else -> when (category) {
             PluginCategory.STT -> listOf(
                 "Verify Microphone permission and offline STT model availability.",
@@ -210,6 +215,9 @@ private fun buildDependentActions(
         }
         "telemetry_optin", "personalization_engine" -> {
             actions += PluginDependentAction(PluginActionKind.OPEN_SETTINGS, "Open Settings")
+        }
+        "ask_semantic_cache" -> {
+            actions += PluginDependentAction(PluginActionKind.OPEN_ASK_CACHE, "Open Cache & Embeddings", isPrimary = true)
         }
         else -> {
             if (category == PluginCategory.ACTION || category == PluginCategory.TRIGGER) {

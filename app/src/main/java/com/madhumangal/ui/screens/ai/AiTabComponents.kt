@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.madhumangal.data.ChatMessage
 import com.madhumangal.data.NoteTask
+import com.madhumangal.ui.components.AskCacheFeedbackBar
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.ActiveRed
 import com.madhumangal.ui.theme.CardBorder
@@ -207,7 +208,12 @@ fun AiMessageItem(
     botName: String = "Assistant",
     onCopy: (String) -> Unit,
     onSpeak: (String) -> Unit,
-    onSaveAsGroup: (String, List<String>) -> Unit
+    onSaveAsGroup: (String, List<String>) -> Unit,
+    onVoteHelpful: (String, Long, Boolean) -> Unit = { _, _, _ -> },
+    onRegenerate: (String) -> Unit = {},
+    onRemoveCached: (String, Long) -> Unit = { _, _ -> },
+    onConfirmPending: (String, Long, Boolean) -> Unit = { _, _, _ -> },
+    onDismissPending: (String, Long) -> Unit = { _, _ -> }
 ) {
     val isUser = message.isUser
 
@@ -248,6 +254,16 @@ fun AiMessageItem(
                         }
                     }
                 }
+            }
+            if (!isUser) {
+                AskCacheFeedbackBar(
+                    message = message,
+                    onVoteHelpful = onVoteHelpful,
+                    onRegenerate = onRegenerate,
+                    onRemoveCached = onRemoveCached,
+                    onConfirmPending = onConfirmPending,
+                    onDismissPending = onDismissPending
+                )
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(

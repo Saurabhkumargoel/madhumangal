@@ -49,6 +49,7 @@ internal fun PluginDetailHelpDialog(
     onOpenSpeakers: () -> Unit,
     onOpenPendingJobs: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAskCache: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -155,6 +156,10 @@ internal fun PluginDetailHelpDialog(
                                 PluginActionKind.OPEN_LAN_QUEUE -> {
                                     onDismiss()
                                     onOpenPendingJobs()
+                                }
+                                PluginActionKind.OPEN_ASK_CACHE -> {
+                                    onDismiss()
+                                    onOpenAskCache()
                                 }
                                 PluginActionKind.OPEN_SETTINGS -> {
                                     onDismiss()

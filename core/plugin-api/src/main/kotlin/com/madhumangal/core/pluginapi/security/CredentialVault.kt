@@ -14,4 +14,5 @@ object SecretAliases {
     const val HUGGING_FACE_TOKEN = "hugging_face_token"
     const val LAN_PC_AUTH_TOKEN = "lan_pc_auth_token"
     const val OPENAI_API_KEY = "openai_api_key"
+    const val ASK_CACHE_HMAC_KEY = "ask_cache_hmac_key"
 }

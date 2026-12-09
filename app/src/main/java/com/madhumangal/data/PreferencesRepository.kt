@@ -263,6 +263,7 @@ class PreferencesRepository(
     }
 
     suspend fun updateLanEndpointUrl(url: String) = setKey(PreferencesKeys.LAN_ENDPOINT_URL, url.trim())
+    suspend fun updateAskCacheAutoAdd(enabled: Boolean) = setKey(PreferencesKeys.ASK_CACHE_AUTO_ADD, enabled)
 
     suspend fun updateLanModelName(model: String) =
         setKey(PreferencesKeys.LAN_MODEL_NAME, model.trim().ifBlank { "qwen2.5:7b" })

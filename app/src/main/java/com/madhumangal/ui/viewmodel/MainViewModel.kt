@@ -13,8 +13,10 @@ import com.madhumangal.audio.AssistantTranscriptEntry
 import com.madhumangal.audio.AudioRecordingState
 import com.madhumangal.core.audio.LiveTranscriptBus
 import com.madhumangal.core.audio.LiveTranscriptState
+import com.madhumangal.core.database.AskCacheEntity
 import com.madhumangal.core.database.PendingLlmJob
 import com.madhumangal.core.database.SpeakerProfile
+import com.madhumangal.core.database.askcache.AskSimilarityTestResult
 import com.madhumangal.core.kernel.PluginHealthEntry
 import com.madhumangal.data.AudioSegment
 import com.madhumangal.data.ChatMessage
@@ -98,9 +100,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mediaDelegate.syncStorageFilesWithDatabase()
     }
     private val taskDelegate = MainViewModelTaskDelegate(app, viewModelScope, noteTaskDao, prefsRepo)
-    private val aiDelegate = MainViewModelAiDelegate(app, viewModelScope, prefsRepo, transcriptionDao, noteTaskDao, aiChatDao, transcriptions)
+    private val aiDelegate = MainViewModelAiDelegate(app, viewModelScope, prefsRepo, transcriptionDao, noteTaskDao, aiChatDao, transcriptions, app.askCacheRepository)
     private val transcriptDelegate = MainViewModelTranscriptDelegate(app, viewModelScope, prefsRepo, transcriptionDao, noteTaskDao)
     private val pluginDelegate = MainViewModelPluginDelegate(app, viewModelScope, prefsRepo, pendingLlmJobDao)
+    private val cacheDelegate = MainViewModelCacheDelegate(viewModelScope, app.askCacheRepository)
 
     val modelDownloadStates: StateFlow<Map<String, ModelDownloadProgress>> = modelDelegate.modelDownloadStates
     val transcribingIds: StateFlow<Set<Long>> = transcriptDelegate.transcribingIds
@@ -120,6 +123,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val telemetryEventCount: StateFlow<Int> = pluginDelegate.telemetryEventCount
     val botBridgeStatus: StateFlow<String> = pluginDelegate.botBridgeStatus
     val learnedBotCommandCount: StateFlow<Int> = pluginDelegate.learnedBotCommandCount
+    val askCacheEntries: StateFlow<List<AskCacheEntity>> = cacheDelegate.allEntries
+    val askCacheFilteredEntries: StateFlow<List<AskCacheEntity>> = cacheDelegate.filteredEntries
+    val askCacheSearchQuery: StateFlow<String> = cacheDelegate.searchQuery
+    val askCacheStatusFilter: StateFlow<String?> = cacheDelegate.statusFilter
+    val askSimilarityTestResult: StateFlow<AskSimilarityTestResult?> = cacheDelegate.similarityTestResult
 
     var isSettingsGeneralExpanded by mutableStateOf(true)
     var isSettingsStorageExpanded by mutableStateOf(true)
@@ -217,6 +225,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateHomeCardLayout(scale: Float, unit: String, offsetX: Float, offsetY: Float) =
         prefsDelegate.updateHomeCardLayout(scale, unit, offsetX, offsetY)
     fun updateMediaViewMode(mode: String) = prefsDelegate.updateMediaViewMode(mode)
+    fun updateAskCacheAutoAdd(enabled: Boolean) = prefsDelegate.updateAskCacheAutoAdd(enabled)
     fun updateOperatingMode(modeName: String) {
         prefsDelegate.updateOperatingMode(modeName)
         pluginDelegate.recordTelemetryUxCount("mode_switch", modeName)
@@ -276,25 +285,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateAppLanguage(lang: String) = prefsDelegate.updateAppLanguage(lang)
     fun updateWebSearchEnabled(enabled: Boolean) = prefsDelegate.updateWebSearchEnabled(enabled)
     fun exportSettingsToJson(): String = exportSelectedSettingsToJson(true, true, true, true, true)
-    fun exportSelectedSettingsToJson(
-        includeAudio: Boolean = true,
-        includeStt: Boolean = true,
-        includeAi: Boolean = true,
-        includeAppearance: Boolean = true,
-        includeStorage: Boolean = true
-    ): String = prefsDelegate.exportSelectedSettingsToJson(includeAudio, includeStt, includeAi, includeAppearance, includeStorage)
+    fun exportSelectedSettingsToJson(includeAudio: Boolean = true, includeStt: Boolean = true, includeAi: Boolean = true, includeAppearance: Boolean = true, includeStorage: Boolean = true): String =
+        prefsDelegate.exportSelectedSettingsToJson(includeAudio, includeStt, includeAi, includeAppearance, includeStorage)
     fun saveSettingsToFile(jsonContent: String): File? = prefsDelegate.saveSettingsToFile(jsonContent)
     fun importSettingsFromJson(rawJsonStr: String, onComplete: (Boolean, String) -> Unit) =
         importSelectedSettingsFromJson(rawJsonStr, true, true, true, true, true, onComplete)
-    fun importSelectedSettingsFromJson(
-        rawJsonStr: String,
-        importAudio: Boolean = true,
-        importStt: Boolean = true,
-        importAi: Boolean = true,
-        importAppearance: Boolean = true,
-        importStorage: Boolean = true,
-        onComplete: (Boolean, String) -> Unit
-    ) = prefsDelegate.importSelectedSettingsFromJson(rawJsonStr, importAudio, importStt, importAi, importAppearance, importStorage, onComplete)
+    fun importSelectedSettingsFromJson(rawJsonStr: String, importAudio: Boolean = true, importStt: Boolean = true, importAi: Boolean = true, importAppearance: Boolean = true, importStorage: Boolean = true, onComplete: (Boolean, String) -> Unit) =
+        prefsDelegate.importSelectedSettingsFromJson(rawJsonStr, importAudio, importStt, importAi, importAppearance, importStorage, onComplete)
     fun resetAllPreferences(onComplete: () -> Unit = {}) = prefsDelegate.resetAllPreferences(onComplete)
 
     fun downloadModel(modelId: String, onProgress: (Float) -> Unit = {}, onComplete: (Boolean) -> Unit = {}) =
@@ -335,7 +332,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         transcriptDelegate.retranscribeSegment(transcriptionId, modelIdOverride, onResult)
     fun reprocessAiTasks(transcriptionId: Long, aiModelOverride: String? = null, onResult: (Boolean, String) -> Unit = { _, _ -> }) =
         transcriptDelegate.reprocessAiTasks(transcriptionId, aiModelOverride, onResult)
-    fun askAiAssistant(query: String, onResponse: (ChatMessage) -> Unit = {}) = aiDelegate.askAiAssistant(query, onResponse)
+    fun askAiAssistant(query: String, bypassCache: Boolean = false, onResponse: (ChatMessage) -> Unit = {}) =
+        aiDelegate.askAiAssistant(query, bypassCache, onResponse)
+    fun voteCacheHelpful(messageId: String, entryId: Long, isHelpful: Boolean) = aiDelegate.voteCacheHelpful(messageId, entryId, isHelpful)
+    fun removeCacheEntryFromMessage(messageId: String, entryId: Long) = aiDelegate.removeCacheEntryFromMessage(messageId, entryId)
+    fun confirmPendingCacheEntry(messageId: String, entryId: Long, alsoEnableAutoAdd: Boolean) =
+        aiDelegate.confirmPendingCacheEntry(messageId, entryId, alsoEnableAutoAdd)
+    fun dismissPendingCacheEntry(messageId: String, entryId: Long) = aiDelegate.dismissPendingCacheEntry(messageId, entryId)
+    fun updateAskCacheSearch(query: String) = cacheDelegate.updateSearchQuery(query)
+    fun updateAskCacheStatusFilter(filter: String?) = cacheDelegate.updateStatusFilter(filter)
+    fun runLiveSimilarityTest(query: String) = cacheDelegate.runLiveSimilarityTest(query)
+    fun approveCacheEntry(entryId: Long) = cacheDelegate.approveEntry(entryId)
+    fun editCacheEntryResponse(entryId: Long, newResponse: String, onDone: (Boolean) -> Unit = {}) =
+        cacheDelegate.editEntryResponse(entryId, newResponse, onDone)
+    fun deleteCacheEntry(entryId: Long) = cacheDelegate.deleteEntry(entryId)
+    fun purgeUnhelpfulCacheEntries(onDone: (Int) -> Unit = {}) = cacheDelegate.purgeUnhelpful(onDone)
+    fun purgeAllCacheEntries(onDone: (Int) -> Unit = {}) = cacheDelegate.purgeAll(onDone)
     fun clearAiChatHistory() = aiDelegate.clearAiChatHistory()
     fun runCompleteFlow(sessionId: String? = null, chunkId: Long? = null, onProgress: (String) -> Unit = {}, onComplete: (Boolean, String) -> Unit = { _, _ -> }) =
         aiDelegate.runCompleteFlow(sessionId, chunkId, onProgress, onComplete)
