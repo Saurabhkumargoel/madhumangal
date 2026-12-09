@@ -94,7 +94,11 @@ data class UserPreferences(
     val pairedPcName: String = "",
     val whitelistedPcIds: Set<String> = emptySet(),
     val allowBackgroundBotListening: Boolean = true,
-    val muteRecognizerBeepsAfterFirstStart: Boolean = false
+    val muteRecognizerBeepsAfterFirstStart: Boolean = false,
+    val autoSpeakEnabled: Boolean = true,
+    val screenCaptureDefaultMode: String = SCREEN_CAPTURE_MODE_AUTO,
+    val captureOverlayCenterColorHex: String = DEFAULT_CAPTURE_OVERLAY_COLOR_HEX,
+    val captureOverlayOpacity: Float = DEFAULT_CAPTURE_OVERLAY_OPACITY
 ) {
     val isDeveloperMode: Boolean get() = settingsMode == SettingsMode.DEVELOPER
     val hasDeveloperAccess: Boolean get() = isDeveloperMode || com.madhumangal.util.AppConstants.IS_DEV_FLAVOR
@@ -153,6 +157,20 @@ data class UserPreferences(
         const val HOME_THEME_MIDNIGHT = "MIDNIGHT_BLUE"
         const val HOME_THEME_EMERALD = "EMERALD_STEALTH"
         const val HOME_THEME_CARBON = "CARBON_CYBER"
+
+        const val SCREEN_CAPTURE_MODE_AUTO = "AUTO"
+        const val SCREEN_CAPTURE_MODE_ACCESSIBILITY = "ACCESSIBILITY_ONLY"
+        const val SCREEN_CAPTURE_MODE_MEDIA_PROJECTION = "MEDIA_PROJECTION_PIXEL"
+        const val DEFAULT_CAPTURE_OVERLAY_COLOR_HEX = "#090D16"
+        const val DEFAULT_CAPTURE_OVERLAY_OPACITY = 0.32f
+
+        fun normalizeScreenCaptureMode(mode: String): String = mode.trim().uppercase()
+            .takeIf { it == SCREEN_CAPTURE_MODE_AUTO || it == SCREEN_CAPTURE_MODE_ACCESSIBILITY || it == SCREEN_CAPTURE_MODE_MEDIA_PROJECTION }
+            ?: SCREEN_CAPTURE_MODE_AUTO
+
+        fun normalizeCaptureColorHex(colorHex: String): String = colorHex.trim().uppercase()
+            .takeIf { Regex("^#[0-9A-F]{6}$").matches(it) }
+            ?: DEFAULT_CAPTURE_OVERLAY_COLOR_HEX
 
         const val CALENDAR_APP_GOOGLE = "GOOGLE_CALENDAR"
         const val CALENDAR_APP_SAMSUNG = "SAMSUNG_CALENDAR"

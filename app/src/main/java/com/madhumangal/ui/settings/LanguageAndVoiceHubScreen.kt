@@ -45,6 +45,21 @@ fun LanguageAndVoiceHubScreen(
         onBack = onBack
     ) {
         SettingsOptionCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(if (isHindi) "ऑटो-स्पीक डिफ़ॉल्ट" else "Auto-Speak Responses", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                    Text(if (isHindi) "सहायक के उत्तर स्वतः बोलकर सुनाएं" else "Automatically speak assistant replies aloud by default", fontSize = 11.sp, color = TextMuted)
+                }
+                Switch(
+                    checked = userPreferences.autoSpeakEnabled,
+                    onCheckedChange = { viewModel.updateAutoSpeakEnabled(it) }
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = if (isHindi) "TTS आवाज़ परीक्षण" else "Live TTS Voice Preview",
                 fontWeight = FontWeight.Bold,
@@ -92,6 +107,22 @@ fun LanguageAndVoiceHubScreen(
         }
 
         SettingsGeneralSection(viewModel, userPreferences, isHindi)
-        SettingsThemeAndAppearanceSection(viewModel, userPreferences, isHindi, onOpenCustomThemeDialog)
+        if (SettingsTierRegistry.isSectionVisible(SettingsSectionKey.THEME_AND_ORB_CUSTOMIZATION, userPreferences.settingsMode)) {
+            SettingsThemeAndAppearanceSection(viewModel, userPreferences, isHindi, onOpenCustomThemeDialog)
+        } else {
+            SettingsOptionCard {
+                Text(if (isHindi) "ऐप थीम" else "App Theme", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                com.madhumangal.ui.screens.SettingsChipRow(
+                    options = listOf(
+                        Triple("MIDNIGHT_BLUE", "Midnight", PrimaryBlue),
+                        Triple("GRADIENT_BLACK", "OLED", PrimaryBlue),
+                        Triple("MATERIAL_YOU", "Dynamic", PrimaryBlue),
+                        Triple("LIGHT", "Light", PrimaryBlue)
+                    ),
+                    selected = userPreferences.activeTheme,
+                    onSelect = { viewModel.updateActiveTheme(it) }
+                )
+            }
+        }
     }
 }

@@ -1,22 +1,30 @@
 package com.madhumangal.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,16 +32,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +60,7 @@ import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
 private val SheetBrush = Brush.verticalGradient(listOf(Color(0xFF0F141C), Color(0xFF07090E)))
 private val SlateBorder = Color(0xFF222F3E)
@@ -81,12 +99,24 @@ fun PluginManagerSheet(
     onTogglePlugin: (pluginId: String, enabled: Boolean) -> Unit,
     onOpenSpeakers: () -> Unit,
     onOpenPendingJobs: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val coroutineScope = rememberCoroutineScope()
+    var expansionState by remember { mutableStateOf(PluginSheetExpansionState.PEEK) }
+
+    LaunchedEffect(sheetState.currentValue) {
+        expansionState = when (sheetState.currentValue) {
+            SheetValue.Expanded -> PluginSheetExpansionState.EXPANDED
+            else -> PluginSheetExpansionState.PEEK
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = Color(0xFF0F141C),
         contentColor = TextPrimary
     ) {
@@ -95,10 +125,22 @@ fun PluginManagerSheet(
             disabledPluginIds = disabledPluginIds,
             pendingLanJobCount = pendingLanJobCount,
             isRefreshing = isRefreshing,
+            expansionState = expansionState,
+            onChangeExpansion = { target ->
+                expansionState = target
+                coroutineScope.launch {
+                    if (target == PluginSheetExpansionState.EXPANDED) {
+                        sheetState.expand()
+                    } else {
+                        sheetState.partialExpand()
+                    }
+                }
+            },
             onRefresh = onRefresh,
             onTogglePlugin = onTogglePlugin,
             onOpenSpeakers = onOpenSpeakers,
             onOpenPendingJobs = onOpenPendingJobs,
+            onOpenSettings = onOpenSettings,
             onDismiss = onDismiss
         )
     }
@@ -110,41 +152,109 @@ internal fun PluginManagerSheetContent(
     disabledPluginIds: Set<String>,
     pendingLanJobCount: Int,
     isRefreshing: Boolean,
+    expansionState: PluginSheetExpansionState = PluginSheetExpansionState.PEEK,
+    onChangeExpansion: (PluginSheetExpansionState) -> Unit = {},
     onRefresh: () -> Unit,
     onTogglePlugin: (pluginId: String, enabled: Boolean) -> Unit,
     onOpenSpeakers: () -> Unit,
     onOpenPendingJobs: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    var selectedPluginId by remember { mutableStateOf<String?>(null) }
+    var cumulativeDragY by remember { mutableFloatStateOf(0f) }
+    val heightFraction by animateFloatAsState(
+        targetValue = expansionState.sheetHeightFraction(),
+        label = "plugin_sheet_height"
+    )
+    val selectedEntry = selectedPluginId?.let { id -> entries.firstOrNull { it.plugin.pluginId == id } }
+
+    selectedEntry?.let { entry ->
+        PluginDetailHelpDialog(
+            entry = entry,
+            isEnabled = entry.plugin.pluginId !in disabledPluginIds,
+            isRefreshing = isRefreshing,
+            onTogglePlugin = { enabled -> onTogglePlugin(entry.plugin.pluginId, enabled) },
+            onRefreshHealth = onRefresh,
+            onOpenSpeakers = onOpenSpeakers,
+            onOpenPendingJobs = onOpenPendingJobs,
+            onOpenSettings = onOpenSettings,
+            onDismiss = { selectedPluginId = null }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .fillMaxHeight(heightFraction)
             .background(SheetBrush)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(expansionState) {
+                    detectVerticalDragGestures(
+                        onDragStart = { cumulativeDragY = 0f },
+                        onVerticalDrag = { _, dragAmount -> cumulativeDragY += dragAmount },
+                        onDragEnd = {
+                            val next = PluginSheetExpansionState.resolveDragTransition(expansionState, cumulativeDragY)
+                            if (next != expansionState) onChangeExpansion(next)
+                            cumulativeDragY = 0f
+                        }
+                    )
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Plugin Manager", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("${entries.size} registered • Live health & toggles", color = TextSecondary, fontSize = 12.sp)
-            }
-            IconButton(
-                onClick = onRefresh,
-                enabled = !isRefreshing,
-                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = SlateBorder,
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clickable { onChangeExpansion(expansionState.toggle()) }
+            ) {}
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh health", tint = PrimaryBlue)
-            }
-            OutlinedButton(
-                onClick = onDismiss,
-                border = BorderStroke(1.dp, SlateBorder),
-                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-            ) {
-                Text("Done", color = TextPrimary, fontSize = 12.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Plugin Manager", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    val issueCount = entries.count { it.health !is PluginHealth.Healthy }
+                    val subtitle = if (issueCount > 0) {
+                        "${entries.size} registered • $issueCount need attention • Tap for help"
+                    } else {
+                        "${entries.size} registered • Swipe up to expand"
+                    }
+                    Text(subtitle, color = if (issueCount > 0) DegradedAmber else TextSecondary, fontSize = 12.sp)
+                }
+                IconButton(
+                    onClick = { onChangeExpansion(expansionState.toggle()) },
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                ) {
+                    Icon(
+                        imageVector = if (expansionState == PluginSheetExpansionState.EXPANDED) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                        contentDescription = if (expansionState == PluginSheetExpansionState.EXPANDED) "Collapse plugin manager" else "Expand plugin manager",
+                        tint = TextSecondary
+                    )
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh health", tint = PrimaryBlue)
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(1.dp, SlateBorder),
+                    modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                ) {
+                    Text("Done", color = TextPrimary, fontSize = 12.sp)
+                }
             }
         }
 
@@ -182,13 +292,14 @@ internal fun PluginManagerSheetContent(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(340.dp),
+                    .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(entries, key = { it.plugin.pluginId }) { entry ->
                     PluginHealthCard(
                         entry = entry,
                         isEnabled = entry.plugin.pluginId !in disabledPluginIds,
+                        onInspect = { selectedPluginId = entry.plugin.pluginId },
                         onToggle = { enabled -> onTogglePlugin(entry.plugin.pluginId, enabled) }
                     )
                 }
@@ -201,6 +312,7 @@ internal fun PluginManagerSheetContent(
 private fun PluginHealthCard(
     entry: PluginHealthEntry,
     isEnabled: Boolean,
+    onInspect: () -> Unit,
     onToggle: (Boolean) -> Unit
 ) {
     val badge = mapPluginHealthBadge(entry.health)
@@ -212,8 +324,10 @@ private fun PluginHealthCard(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = CardFill,
-        border = BorderStroke(1.dp, SlateBorder),
-        modifier = Modifier.fillMaxWidth()
+        border = BorderStroke(1.dp, if (badge.tone != HealthTone.HEALTHY) badgeColor.copy(alpha = 0.45f) else SlateBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onInspect)
     ) {
         Row(
             modifier = Modifier
@@ -223,7 +337,15 @@ private fun PluginHealthCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(entry.plugin.displayName, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(entry.plugin.displayName, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Icon(
+                        imageVector = Icons.Default.HelpOutline,
+                        contentDescription = "Inspect plugin",
+                        tint = if (badge.tone == HealthTone.HEALTHY) TextMuted else badgeColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(entry.plugin.category.name, color = TextMuted, fontSize = 11.sp)
                     Surface(
@@ -241,7 +363,7 @@ private fun PluginHealthCard(
                     }
                 }
                 if (badge.detail != null) {
-                    Text(badge.detail, color = TextSecondary, fontSize = 11.sp, maxLines = 2)
+                    Text("${badge.detail} • Tap for fix steps", color = TextSecondary, fontSize = 11.sp, maxLines = 2)
                 }
             }
             Switch(

@@ -4,7 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,12 +16,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -43,6 +51,7 @@ import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.screens.SettingsChipRow
 import com.madhumangal.ui.screens.SettingsOptionCard
 import com.madhumangal.ui.screens.ZeroFirewallPairingDialog
 import com.madhumangal.ui.theme.ActiveRed
@@ -50,6 +59,8 @@ import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.TextMuted
 import com.madhumangal.ui.theme.TextPrimary
 import com.madhumangal.ui.viewmodel.MainViewModel
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,9 +97,18 @@ fun AssistantAndScanHubScreen(
         )
     }
 
+    val showAdvancedCapture = SettingsTierRegistry.isSectionVisible(
+        SettingsSectionKey.SCREEN_CAPTURE_DEFAULTS,
+        userPreferences.settingsMode
+    )
+    val showDevOverlayTuner = SettingsTierRegistry.isSectionVisible(
+        SettingsSectionKey.CAPTURE_OVERLAY_TUNER,
+        userPreferences.settingsMode
+    )
+
     SettingsHubSubScreenScaffold(
-        title = if (isHindi) "असिस्टेंट और पेयरिंग स्कैन" else "Assistant & QR Pairing",
-        subtitle = "ASSIST Shortcut • Floating Bubble • ZXing QR Scanner",
+        title = if (isHindi) "असिस्टेंट और पेयरिंग स्कैन" else if (showAdvancedCapture) "Assistant, Capture & QR Pairing" else "Assistant & Bubble",
+        subtitle = if (showAdvancedCapture) "ASSIST • Screen Capture Defaults • ZXing QR" else "ASSIST Shortcut • Floating Bubble",
         onBack = onBack
     ) {
         SettingsOptionCard {
@@ -154,8 +174,24 @@ fun AssistantAndScanHubScreen(
             }
         }
 
-        SettingsOptionCard {
-            Text("Quick Screen Scan Trial", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+        if (showAdvancedCapture) {
+            SettingsOptionCard {
+                Text("Screen Capture Mode Defaults", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                Text("Default capture pipeline used when triggering Quick Screen Scan.", fontSize = 11.sp, color = TextMuted)
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsChipRow(
+                    options = listOf(
+                        Triple(UserPreferences.SCREEN_CAPTURE_MODE_AUTO, "Auto", PrimaryBlue),
+                        Triple(UserPreferences.SCREEN_CAPTURE_MODE_ACCESSIBILITY, "Accessibility", PrimaryBlue),
+                        Triple(UserPreferences.SCREEN_CAPTURE_MODE_MEDIA_PROJECTION, "Pixel OCR", PrimaryBlue)
+                    ),
+                    selected = userPreferences.screenCaptureDefaultMode,
+                    onSelect = { viewModel.updateScreenCaptureDefaultMode(it) }
+                )
+            }
+
+            SettingsOptionCard {
+                Text("Quick Screen Scan Trial", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
             Text(
                 text = if (isAccessibilityEnabled) {
                     "Screen Capture reads Accessibility/Assist text & nodes (no consent prompt). Screen Record runs MediaProjection pixel scan for OCR/QR on canvas & images."
@@ -281,16 +317,42 @@ fun AssistantAndScanHubScreen(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Allow Background Bot Listening", fontSize = 12.sp, color = TextPrimary)
-                Switch(
-                    checked = userPreferences.allowBackgroundBotListening,
-                    onCheckedChange = { viewModel.updateAllowBackgroundBotListening(it) }
+        }
+        }
+
+        if (showDevOverlayTuner) {
+            SettingsOptionCard {
+                val colorPresets = listOf("#090D16" to "Obsidian", "#0F172A" to "Slate", "#1E1B4B" to "Indigo", "#064E3B" to "Emerald", "#3B0764" to "Violet")
+                val parsedBaseColor = runCatching {
+                    Color(android.graphics.Color.parseColor(userPreferences.captureOverlayCenterColorHex))
+                }.getOrDefault(Color(0xFF090D16))
+                Text("Capture Overlay Center Color & Opacity (Dev)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ActiveRed)
+                Text("Color ${userPreferences.captureOverlayCenterColorHex} • Opacity ${(userPreferences.captureOverlayOpacity * 100).roundToInt()}%", fontSize = 11.sp, color = TextMuted)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    colorPresets.forEach { (hex, label) ->
+                        val selected = userPreferences.captureOverlayCenterColorHex.equals(hex, ignoreCase = true)
+                        val swatchColor = Color(android.graphics.Color.parseColor(hex))
+                        Surface(
+                            shape = CircleShape,
+                            border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) PrimaryBlue else TextMuted.copy(alpha = 0.4f)),
+                            modifier = Modifier.size(32.dp).clip(CircleShape).clickable { viewModel.updateCaptureOverlayCenterColorHex(hex) }
+                        ) {
+                            Box(modifier = Modifier.background(swatchColor.copy(alpha = userPreferences.captureOverlayOpacity)))
+                        }
+                    }
+                }
+                Slider(
+                    value = userPreferences.captureOverlayOpacity,
+                    onValueChange = { viewModel.updateCaptureOverlayOpacity(it) },
+                    valueRange = 0.05f..0.90f
                 )
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(28.dp).background(parsedBaseColor.copy(alpha = userPreferences.captureOverlayOpacity)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Live Overlay Tint Preview", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

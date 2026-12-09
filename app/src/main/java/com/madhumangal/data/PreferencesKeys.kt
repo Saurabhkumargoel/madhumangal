@@ -112,6 +112,10 @@ internal object PreferencesKeys {
     val WHITELISTED_PC_IDS = stringSetPreferencesKey("whitelisted_pc_ids")
     val ALLOW_BACKGROUND_BOT_LISTENING = booleanPreferencesKey("allow_background_bot_listening")
     val MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START = booleanPreferencesKey("mute_recognizer_beeps_after_first_start")
+    val AUTO_SPEAK_ENABLED = booleanPreferencesKey("auto_speak_enabled")
+    val SCREEN_CAPTURE_DEFAULT_MODE = stringPreferencesKey("screen_capture_default_mode")
+    val CAPTURE_OVERLAY_CENTER_COLOR_HEX = stringPreferencesKey("capture_overlay_center_color_hex")
+    val CAPTURE_OVERLAY_OPACITY = floatPreferencesKey("capture_overlay_opacity")
 }
 
 internal fun mapPreferencesToUserPreferences(
@@ -236,7 +240,14 @@ internal fun mapPreferencesToUserPreferences(
         pairedPcName = preferences[PreferencesKeys.PAIRED_PC_NAME] ?: "",
         whitelistedPcIds = preferences[PreferencesKeys.WHITELISTED_PC_IDS] ?: emptySet(),
         allowBackgroundBotListening = preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] ?: true,
-        muteRecognizerBeepsAfterFirstStart = preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] ?: false
+        muteRecognizerBeepsAfterFirstStart = preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] ?: false,
+        autoSpeakEnabled = preferences[PreferencesKeys.AUTO_SPEAK_ENABLED] ?: true,
+        screenCaptureDefaultMode = preferences[PreferencesKeys.SCREEN_CAPTURE_DEFAULT_MODE]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.SCREEN_CAPTURE_MODE_AUTO,
+        captureOverlayCenterColorHex = preferences[PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX]
+            ?.takeIf { it.isNotBlank() } ?: UserPreferences.DEFAULT_CAPTURE_OVERLAY_COLOR_HEX,
+        captureOverlayOpacity = (preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY]
+            ?: UserPreferences.DEFAULT_CAPTURE_OVERLAY_OPACITY).coerceIn(0.05f, 0.90f)
     )
 }
 
@@ -347,4 +358,8 @@ internal fun writeUserPreferencesToMutablePrefs(
     preferences[PreferencesKeys.LLM_ROUTE_ORDER] = p.llmRouteOrder.ifBlank { "LAN_PC,LOCAL_LLM,GEMINI_CLOUD" }
     preferences[PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING] = p.allowBackgroundBotListening
     preferences[PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START] = p.muteRecognizerBeepsAfterFirstStart
+    preferences[PreferencesKeys.AUTO_SPEAK_ENABLED] = p.autoSpeakEnabled
+    preferences[PreferencesKeys.SCREEN_CAPTURE_DEFAULT_MODE] = p.screenCaptureDefaultMode
+    preferences[PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX] = p.captureOverlayCenterColorHex
+    preferences[PreferencesKeys.CAPTURE_OVERLAY_OPACITY] = p.captureOverlayOpacity.coerceIn(0.05f, 0.90f)
 }

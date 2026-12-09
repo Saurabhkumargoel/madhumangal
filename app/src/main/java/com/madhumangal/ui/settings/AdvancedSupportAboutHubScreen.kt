@@ -118,14 +118,21 @@ fun AdvancedSupportAboutHubScreen(
         SettingsBackupSection(userPreferences, isHindi, onOpenExportDialog, onOpenImportDialog, onRequestFactoryReset)
         SettingsSupportSection(isHindi)
 
-        SettingsOptionCard {
-            Text("About Madhumangal", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-            Text("Version ${AppConstants.APP_VERSION} (Build ${AppConstants.VERSION_CODE} • ${AppConstants.DISTRIBUTION_FLAVOR})", fontSize = 11.sp, color = TextMuted)
-            Text("Built: ${AppConstants.BUILD_CREATED_AT}", fontSize = 11.sp, color = TextMuted)
-            Text("License: GNU AGPLv3 (100% FOSS F-Droid Compliant)", fontSize = 11.sp, color = TextMuted)
+        val showDevDiagnostics = SettingsTierRegistry.isSectionVisible(
+            SettingsSectionKey.LIVE_DEBUG_INFO,
+            userPreferences.settingsMode
+        )
+
+        if (showDevDiagnostics) {
+            SettingsOptionCard {
+                Text("Build Metadata & Diagnostics (Dev)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                Text("Version ${AppConstants.APP_VERSION} (Build ${AppConstants.VERSION_CODE} • ${AppConstants.DISTRIBUTION_FLAVOR})", fontSize = 11.sp, color = TextMuted)
+                Text("Built: ${AppConstants.BUILD_CREATED_AT}", fontSize = 11.sp, color = TextMuted)
+                Text("License: GNU AGPLv3 (100% FOSS F-Droid Compliant)", fontSize = 11.sp, color = TextMuted)
+            }
         }
 
-        if (userPreferences.hasDeveloperAccess) {
+        if (showDevDiagnostics && userPreferences.hasDeveloperAccess) {
             val voiceManager = remember(context) { (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager }
             val shizukuInstalled = remember(context) {
                 runCatching { context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0) }.isSuccess

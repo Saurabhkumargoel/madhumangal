@@ -299,14 +299,13 @@ class PreferencesRepository(
         setKey(PreferencesKeys.OPERATING_MODE, normalized)
     }
 
-    suspend fun updatePersonalizedModeEnabled(enabled: Boolean) =
-        setKey(PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED, enabled)
-
-    suspend fun updateAllowBackgroundBotListening(allow: Boolean) =
-        setKey(PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING, allow)
-
-    suspend fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) =
-        setKey(PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START, mute)
+    suspend fun updatePersonalizedModeEnabled(enabled: Boolean) = setKey(PreferencesKeys.IS_PERSONALIZED_MODE_ENABLED, enabled)
+    suspend fun updateAllowBackgroundBotListening(allow: Boolean) = setKey(PreferencesKeys.ALLOW_BACKGROUND_BOT_LISTENING, allow)
+    suspend fun updateMuteRecognizerBeepsAfterFirstStart(mute: Boolean) = setKey(PreferencesKeys.MUTE_RECOGNIZER_BEEPS_AFTER_FIRST_START, mute)
+    suspend fun updateAutoSpeakEnabled(enabled: Boolean) = setKey(PreferencesKeys.AUTO_SPEAK_ENABLED, enabled)
+    suspend fun updateScreenCaptureDefaultMode(mode: String) = setKey(PreferencesKeys.SCREEN_CAPTURE_DEFAULT_MODE, UserPreferences.normalizeScreenCaptureMode(mode))
+    suspend fun updateCaptureOverlayCenterColorHex(colorHex: String) = setKey(PreferencesKeys.CAPTURE_OVERLAY_CENTER_COLOR_HEX, UserPreferences.normalizeCaptureColorHex(colorHex))
+    suspend fun updateCaptureOverlayOpacity(opacity: Float) = setKey(PreferencesKeys.CAPTURE_OVERLAY_OPACITY, opacity.coerceIn(0.05f, 0.90f))
 
     suspend fun togglePluginEnabled(pluginId: String, enabled: Boolean) {
         val cleanId = pluginId.trim()
@@ -317,20 +316,11 @@ class PreferencesRepository(
         }
     }
 
-    suspend fun updateIdeaCaptureMode(mode: String) =
-        setKey(PreferencesKeys.IDEA_CAPTURE_MODE, mode.ifBlank { UserPreferences.IDEA_CAPTURE_EXPLICIT })
-
-    suspend fun updateIdeaStartingEngine(engine: String) =
-        setKey(PreferencesKeys.IDEA_STARTING_ENGINE, engine.ifBlank { UserPreferences.IDEA_ENGINE_ANTIGRAVITY })
-
-    suspend fun updateIdeaTargetFolder(folder: String) =
-        setKey(PreferencesKeys.IDEA_TARGET_FOLDER, folder.ifBlank { UserPreferences.IDEA_FOLDER_IDEAS })
-
-    suspend fun updateIdeaCreationGate(gate: String) =
-        setKey(PreferencesKeys.IDEA_CREATION_GATE, gate.ifBlank { UserPreferences.IDEA_GATE_CONFIRM })
-
-    suspend fun updateIdeaGitPrivacy(privacy: String) =
-        setKey(PreferencesKeys.IDEA_GIT_PRIVACY, privacy.ifBlank { UserPreferences.IDEA_GIT_LOCAL_ONLY })
+    suspend fun updateIdeaCaptureMode(mode: String) = setKey(PreferencesKeys.IDEA_CAPTURE_MODE, mode.ifBlank { UserPreferences.IDEA_CAPTURE_EXPLICIT })
+    suspend fun updateIdeaStartingEngine(engine: String) = setKey(PreferencesKeys.IDEA_STARTING_ENGINE, engine.ifBlank { UserPreferences.IDEA_ENGINE_ANTIGRAVITY })
+    suspend fun updateIdeaTargetFolder(folder: String) = setKey(PreferencesKeys.IDEA_TARGET_FOLDER, folder.ifBlank { UserPreferences.IDEA_FOLDER_IDEAS })
+    suspend fun updateIdeaCreationGate(gate: String) = setKey(PreferencesKeys.IDEA_CREATION_GATE, gate.ifBlank { UserPreferences.IDEA_GATE_CONFIRM })
+    suspend fun updateIdeaGitPrivacy(privacy: String) = setKey(PreferencesKeys.IDEA_GIT_PRIVACY, privacy.ifBlank { UserPreferences.IDEA_GIT_LOCAL_ONLY })
 
     suspend fun updateRegisteredReminderTriggersJson(json: String) =
         setKey(PreferencesKeys.REGISTERED_REMINDER_TRIGGERS_JSON, json.ifBlank { "[]" })

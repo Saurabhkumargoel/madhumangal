@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.core.pluginapi.PluginHealth
 import com.madhumangal.data.UserPreferences
-import com.madhumangal.ui.screens.CalendarTargetCard
 import com.madhumangal.ui.screens.SettingsIdeasSection
 import com.madhumangal.ui.screens.SettingsOptionCard
 import com.madhumangal.ui.theme.ActiveRed
@@ -121,10 +120,6 @@ fun PluginsAndAutomationHubScreen(
                     }
                 }
             }
-        }
-
-        if (userPreferences.isAdvancedOrDev) {
-            CalendarTargetCard(viewModel, userPreferences, isHindi)
         }
 
         SettingsOptionCard {

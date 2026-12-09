@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madhumangal.data.SettingsMode
 import com.madhumangal.data.UserPreferences
+import com.madhumangal.ui.settings.SettingsSectionKey
+import com.madhumangal.ui.settings.SettingsTierRegistry
 import com.madhumangal.ui.theme.AccentPurple
 import com.madhumangal.ui.theme.PrimaryBlue
 import com.madhumangal.ui.theme.TextMuted
@@ -59,7 +61,10 @@ fun SettingsGeneralSection(
     isHindi: Boolean
 ) {
     val context = LocalContext.current
-    val isAdvanced = userPreferences.isAdvancedOrDev
+    val showAdvancedPlayback = SettingsTierRegistry.isSectionVisible(
+        SettingsSectionKey.TTS_VOICE_AND_PLAYBACK_ADVANCED,
+        userPreferences.settingsMode
+    )
     val botName = userPreferences.customBotName.trim().ifBlank { "Assistant" }
 
     SettingsSectionCard {
@@ -106,43 +111,7 @@ fun SettingsGeneralSection(
                 }
             }
 
-            SettingsOptionCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (userPreferences.settingsMode == SettingsMode.SMART) Icons.Default.Bolt else Icons.Default.Tune, contentDescription = null, tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(AppStrings.get("mode_selection", isHindi), fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 12.sp)
-                }
-                SettingsChipRow(
-                    options = listOf(
-                        Triple(SettingsMode.SMART, "⚡ Smart", PrimaryBlue),
-                        Triple(SettingsMode.ADVANCED, "⚙️ Advanced", AccentPurple),
-                        Triple(SettingsMode.DEVELOPER, "🛠️ Dev", Color(0xFF10B981))
-                    ),
-                    selected = userPreferences.settingsMode,
-                    onSelect = { mode ->
-                        viewModel.updateSettingsMode(mode)
-                        Toast.makeText(context, "Mode switched to: ${mode.label}", Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
-
-            SettingsSwitchRow(
-                title = if (isHindi) "रिकॉर्डिंग उलटी क्रमबद्ध करें" else "Inverse Recordings Sort",
-                subtitle = if (isHindi) "पुरानी रिकॉर्डिंग ऊपर व चैट जैसा उलटा स्क्रॉल" else "Oldest at top, reverse chat-style history scroll",
-                checked = userPreferences.inverseRecordingsSort,
-                onCheckedChange = { viewModel.updateInverseRecordingsSort(it) }
-            )
-
-            val isCalendarVisible = userPreferences.isAdvancedOrDev ||
-                userPreferences.isPowerUserFeatureVisible("sec_calendar_config")
-            if (isCalendarVisible) {
-                CalendarTargetCard(viewModel, userPreferences, isHindi)
-            }
-
             HomeScreenSelectorCard(viewModel, userPreferences, isHindi, botName)
-            if (isAdvanced) {
-                AppTabReorderingCard(userPreferences = userPreferences, viewModel = viewModel, isHindi = isHindi)
-            }
 
             SettingsOptionCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -162,108 +131,89 @@ fun SettingsGeneralSection(
                 )
             }
 
-            SettingsOptionCard {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                var installedVoices by remember { mutableStateOf<List<Voice>>(emptyList()) }
-                var voiceMenuExpanded by remember { mutableStateOf(false) }
+            if (showAdvancedPlayback) {
+                SettingsSwitchRow(
+                    title = if (isHindi) "रिकॉर्डिंग उलटी क्रमबद्ध करें" else "Inverse Recordings Sort",
+                    subtitle = if (isHindi) "पुरानी रिकॉर्डिंग ऊपर व चैट जैसा उलटा स्क्रॉल" else "Oldest at top, reverse chat-style history scroll",
+                    checked = userPreferences.inverseRecordingsSort,
+                    onCheckedChange = { viewModel.updateInverseRecordingsSort(it) }
+                )
 
-                DisposableEffect(Unit) {
-                    var tts: TextToSpeech? = null
-                    tts = TextToSpeech(context) { status ->
-                        if (status == TextToSpeech.SUCCESS) {
-                            installedVoices = TtsVoiceHelper.listInstalledVoices(tts)
+                SettingsOptionCard {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    var installedVoices by remember { mutableStateOf<List<Voice>>(emptyList()) }
+                    var voiceMenuExpanded by remember { mutableStateOf(false) }
+
+                    DisposableEffect(Unit) {
+                        var tts: TextToSpeech? = null
+                        tts = TextToSpeech(context) { status ->
+                            if (status == TextToSpeech.SUCCESS) {
+                                installedVoices = TtsVoiceHelper.listInstalledVoices(tts)
+                            }
+                        }
+                        onDispose {
+                            tts?.stop()
+                            tts?.shutdown()
                         }
                     }
-                    onDispose {
-                        tts?.stop()
-                        tts?.shutdown()
-                    }
-                }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { voiceMenuExpanded = true },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isHindi) "TTS आवाज़ चुनें" else "TTS Voice",
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            fontSize = 12.sp
-                        )
-                        val selectedLabel = userPreferences.selectedTtsVoice.ifBlank {
-                            if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { voiceMenuExpanded = true },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isHindi) "TTS आवाज़ चुनें" else "TTS Voice",
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                fontSize = 12.sp
+                            )
+                            val selectedLabel = userPreferences.selectedTtsVoice.ifBlank {
+                                if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default"
+                            }
+                            Text(
+                                text = selectedLabel,
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
                         }
-                        Text(
-                            text = selectedLabel,
-                            color = TextSecondary,
-                            fontSize = 11.sp
-                        )
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = PrimaryBlue)
                     }
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = PrimaryBlue)
-                }
 
-                DropdownMenu(
-                    expanded = voiceMenuExpanded,
-                    onDismissRequest = { voiceMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default") },
-                        onClick = {
-                            viewModel.updateSelectedTtsVoice("")
-                            voiceMenuExpanded = false
-                        }
-                    )
-                    installedVoices.forEach { voice ->
+                    DropdownMenu(
+                        expanded = voiceMenuExpanded,
+                        onDismissRequest = { voiceMenuExpanded = false }
+                    ) {
                         DropdownMenuItem(
-                            text = { Text("${voice.locale.displayName} (${voice.name})") },
+                            text = { Text(if (isHindi) "सिस्टम डिफ़ॉल्ट" else "System Default") },
                             onClick = {
-                                viewModel.updateSelectedTtsVoice(voice.name)
+                                viewModel.updateSelectedTtsVoice("")
                                 voiceMenuExpanded = false
                             }
                         )
+                        installedVoices.forEach { voice ->
+                            DropdownMenuItem(
+                                text = { Text("${voice.locale.displayName} (${voice.name})") },
+                                onClick = {
+                                    viewModel.updateSelectedTtsVoice(voice.name)
+                                    voiceMenuExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
-            }
 
-            SettingsOptionCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = AccentPurple, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isHindi) "वॉयस रुकावट संवेदनशीलता" else "Bot Voice Interruption Gate", fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 12.sp)
-                    }
-                    Text("${userPreferences.botInterruptionNoiseGateDb} dB", fontWeight = FontWeight.Bold, color = AccentPurple, fontSize = 12.sp)
-                }
-                Text(
-                    text = if (isHindi) "बोलते समय $botName को रोकने हेतु न्यूनतम आवाज़। शोर से बचने के लिए -18 dB से -16 dB रखें।"
-                    else "Minimum volume to interrupt $botName while speaking. Set -18 to -16 dB to avoid room noise.",
-                    fontSize = 10.sp,
-                    color = TextMuted
+                SettingsSwitchRow(
+                    title = if (isHindi) "🌐 लाइव इंटरनेट सर्च (Web Search)" else "🌐 Live Web Search",
+                    subtitle = if (isHindi) "ताज़ा जवाबों के लिए इंटरनेट खोज सक्षम करें।" else "Allows $botName and Ask AI to query live web info.",
+                    checked = userPreferences.isWebSearchEnabled,
+                    onCheckedChange = { viewModel.updateWebSearchEnabled(it) },
+                    accentColor = Color(0xFF06B6D4),
+                    icon = Icons.Default.TravelExplore
                 )
-                Slider(
-                    value = userPreferences.botInterruptionNoiseGateDb.toFloat(),
-                    onValueChange = { viewModel.updateBotInterruptionNoiseGateDb(it.toInt()) },
-                    valueRange = -35f..-15f,
-                    steps = 19,
-                    colors = SliderDefaults.colors(thumbColor = AccentPurple, activeTrackColor = AccentPurple)
-                )
-            }
-
-            SettingsSwitchRow(
-                title = if (isHindi) "🌐 लाइव इंटरनेट सर्च (Web Search)" else "🌐 Live Web Search",
-                subtitle = if (isHindi) "ताज़ा जवाबों के लिए इंटरनेट खोज सक्षम करें।" else "Allows $botName and Ask AI to query live web info.",
-                checked = userPreferences.isWebSearchEnabled,
-                onCheckedChange = { viewModel.updateWebSearchEnabled(it) },
-                accentColor = Color(0xFF06B6D4),
-                icon = Icons.Default.TravelExplore
-            )
-
-            if (isAdvanced) {
-                AdvancedSystemTabControls(viewModel, userPreferences, isHindi, botName)
             }
         }
     }

@@ -35,6 +35,7 @@ internal class ScreenScanOverlayView(
     private val onCopyAll: () -> Unit,
     private val onOpenAccessibilitySettings: () -> Unit,
     private val onScreenRecord: (() -> Unit)? = null,
+    overlayBackgroundColor: Int = Color.parseColor("#52090D16"),
     private val onClose: () -> Unit
 ) : FrameLayout(context) {
 
@@ -47,7 +48,7 @@ internal class ScreenScanOverlayView(
     private var backCallback: OnBackInvokedCallback? = null
 
     init {
-        setBackgroundColor(Color.parseColor("#52090D16"))
+        setBackgroundColor(overlayBackgroundColor)
         isClickable = true
         isFocusable = true
         isFocusableInTouchMode = true

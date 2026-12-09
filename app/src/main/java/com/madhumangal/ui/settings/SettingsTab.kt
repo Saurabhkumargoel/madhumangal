@@ -139,23 +139,34 @@ fun SettingsTab(
     }
 
     val activeSttName = ModelCatalog.AVAILABLE_STT_MODELS.find { it.id == userPreferences.selectedSttModel }?.name ?: "Vosk Hindi"
-    val hubs = remember(userPreferences, activeSttName, isIgnoringBattery, storageMb, isHindi) {
+    val visibleHubIds = remember(userPreferences.settingsMode) {
+        SettingsTierRegistry.hubsForMode(userPreferences.settingsMode).toSet()
+    }
+    val hubs = remember(userPreferences, activeSttName, isIgnoringBattery, storageMb, isHindi, visibleHubIds) {
         listOf(
             SettingsHubDescriptor(
                 id = SettingsHubId.LANGUAGE_VOICE,
                 title = if (isHindi) "1. भाषा, थीम और आवाज़" else "1. Language, Theme & Voice",
-                statusSubtitle = "${userPreferences.activeTheme.replace("_", " ")} • ${userPreferences.ttsSpeed}x TTS • Tabs",
+                statusSubtitle = if (userPreferences.settingsMode == com.madhumangal.data.SettingsMode.SMART) {
+                    "${userPreferences.appLanguage.uppercase()} • Auto-speak ${if (userPreferences.autoSpeakEnabled) "On" else "Off"} • ${userPreferences.ttsSpeed}x TTS"
+                } else {
+                    "${userPreferences.activeTheme.replace("_", " ")} • ${userPreferences.ttsSpeed}x TTS • Tabs"
+                },
                 icon = Icons.Default.RecordVoiceOver,
                 accentColor = PrimaryBlue,
-                keywords = listOf("language", "hinglish", "tts", "voice", "wake", "theme", "font", "tabs", "home", "foreground")
+                keywords = listOf("language", "hinglish", "tts", "voice", "auto-speak", "theme", "font", "home", "foreground")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.ASSISTANT_SCAN,
-                title = if (isHindi) "2. असिस्टेंट और पेयरिंग स्कैन" else "2. Assistant & QR Pairing",
-                statusSubtitle = "ASSIST shortcut • Floating bubble • Zero-Firewall QR",
+                title = if (isHindi) "2. असिस्टेंट और पेयरिंग स्कैन" else if (userPreferences.settingsMode == com.madhumangal.data.SettingsMode.SMART) "2. Assistant & Bubble" else "2. Assistant, Capture & QR Pairing",
+                statusSubtitle = if (userPreferences.settingsMode == com.madhumangal.data.SettingsMode.SMART) {
+                    "ASSIST shortcut • Floating bubble quick toggles"
+                } else {
+                    "ASSIST • ${userPreferences.screenCaptureDefaultMode} capture • Zero-Firewall QR"
+                },
                 icon = Icons.Default.Assistant,
                 accentColor = AccentPurple,
-                keywords = listOf("assist", "assistant", "bubble", "overlay", "qr", "zxing", "ocr", "scan", "pair", "wake")
+                keywords = listOf("assist", "assistant", "bubble", "overlay", "qr", "zxing", "ocr", "scan", "pair", "wake", "capture")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.AI_SPEECH,
@@ -168,28 +179,28 @@ fun SettingsTab(
             SettingsHubDescriptor(
                 id = SettingsHubId.PLUGINS_AUTOMATION,
                 title = if (isHindi) "4. प्लगइन और ऑटोमेशन" else "4. Plugins & Automation",
-                statusSubtitle = "Plugins Health • Calendar • LAN Outbox • Bot Bridge",
+                statusSubtitle = "Plugins Health • LAN Outbox • Ideas",
                 icon = Icons.Default.Extension,
                 accentColor = Color(0xFF06B6D4),
                 keywords = listOf("plugin", "alarm", "calendar", "geofence", "bridge", "ideas", "outbox", "automation")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.PRIVACY_PERMISSIONS,
-                title = if (isHindi) "5. प्राइवेसी, अनुमतियाँ और डेटा" else "5. Privacy, Permissions & Data",
-                statusSubtitle = "${if (isIgnoringBattery) "Battery OK" else "Battery Fix"} • Telemetry • Correction Dataset",
+                title = if (isHindi) "5. प्राइवेसी, अनुमतियाँ और डेटा" else if (userPreferences.settingsMode == com.madhumangal.data.SettingsMode.SMART) "3. Permissions & Privacy" else "5. Privacy, Permissions & Data",
+                statusSubtitle = "${if (isIgnoringBattery) "Battery OK" else "Battery Fix"} • Mic & Overlay • Auto-Delete",
                 icon = Icons.Default.Security,
                 accentColor = Color(0xFFF59E0B),
                 keywords = listOf("privacy", "permission", "mic", "notification", "overlay", "battery", "telemetry", "dataset")
             ),
             SettingsHubDescriptor(
                 id = SettingsHubId.ADVANCED_ABOUT,
-                title = if (isHindi) "6. एडवांस्ड, डेव टूल्स और बैकअप" else "6. Advanced, Dev Tools & Backup",
+                title = if (isHindi) "6. एडवांस्ड, डेव टूल्स और बैकअप" else if (userPreferences.settingsMode == com.madhumangal.data.SettingsMode.DEVELOPER) "6. Advanced, Dev Diagnostics & Backup" else "6. Advanced, Audio & Backup",
                 statusSubtitle = "v${AppConstants.APP_VERSION} • Audio/VAD • Tabs • Storage (${String.format(Locale.US, "%.1f", storageMb)} MB)",
                 icon = Icons.Default.Tune,
                 accentColor = Color(0xFFEC4899),
                 keywords = listOf("advanced", "audio", "vad", "noise", "tabs", "reorder", "calendar", "backup", "restore", "support", "about", "developer", "dev", "shizuku", "logs")
             )
-        )
+        ).filter { it.id in visibleHubIds }
     }
 
     val filteredHubs = remember(hubs, searchQuery) {

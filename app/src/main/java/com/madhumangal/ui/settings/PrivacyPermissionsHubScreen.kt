@@ -84,6 +84,11 @@ fun PrivacyPermissionsHubScreen(
             PermissionsQuickChecklistContent(isHindi = isHindi)
         }
 
+        val showAdvancedPrivacy = SettingsTierRegistry.isSectionVisible(
+            SettingsSectionKey.PRIVACY_TELEMETRY_AND_DATASET,
+            userPreferences.settingsMode
+        )
+
         SettingsSwitchRow(
             title = if (isHindi) "ट्रांसक्रिप्शन के बाद ऑडियो स्वतः हटाएं" else "Auto-Delete Audio After Transcription",
             subtitle = if (isHindi) "डिस्क स्पेस बचाने के लिए सफलतापूर्वक ट्रांसक्राइब हुए ऑडियो चंक हटाएं" else "Automatically remove raw audio chunks after transcription succeeds",
@@ -91,53 +96,55 @@ fun PrivacyPermissionsHubScreen(
             onCheckedChange = { viewModel.updateAutoDelete(it) }
         )
 
-        SettingsPrivacyTelemetrySection(viewModel, isHindi)
+        if (showAdvancedPrivacy) {
+            SettingsPrivacyTelemetrySection(viewModel, isHindi)
 
-        SettingsOptionCard {
-            Text("Local Voice Correction Dataset", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-            Text(
-                text = "$correctionCount stored correction sample(s) in ${correctionFile.parentFile?.name ?: "voice_corrections"}/${correctionFile.name}.",
-                fontSize = 11.sp,
-                color = TextMuted
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        if (!correctionFile.isFile || correctionCount == 0) {
-                            Toast.makeText(context, "No voice correction entries stored yet.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            runCatching {
-                                val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                val copy = File(exportDir, VoiceCorrectionLogger.DATASET_FILENAME)
-                                correctionFile.copyTo(copy, overwrite = true)
-                                val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", copy)
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/jsonl"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            SettingsOptionCard {
+                Text("Local Voice Correction Dataset", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                Text(
+                    text = "$correctionCount stored correction sample(s) in ${correctionFile.parentFile?.name ?: "voice_corrections"}/${correctionFile.name}.",
+                    fontSize = 11.sp,
+                    color = TextMuted
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            if (!correctionFile.isFile || correctionCount == 0) {
+                                Toast.makeText(context, "No voice correction entries stored yet.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                runCatching {
+                                    val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val copy = File(exportDir, VoiceCorrectionLogger.DATASET_FILENAME)
+                                    correctionFile.copyTo(copy, overwrite = true)
+                                    val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", copy)
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/jsonl"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Export Voice Correction Dataset"))
+                                }.onFailure {
+                                    Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "Export Voice Correction Dataset"))
-                            }.onFailure {
-                                Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
                             }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Export JSONL", fontSize = 12.sp, color = Color.White)
-                }
-                OutlinedButton(
-                    onClick = {
-                        val deleted = !correctionFile.exists() || correctionFile.delete()
-                        correctionCount = 0
-                        Toast.makeText(context, if (deleted) "Local correction dataset cleared" else "Unable to delete dataset", Toast.LENGTH_SHORT).show()
-                    },
-                    border = BorderStroke(1.dp, ActiveRed),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Clear Dataset", fontSize = 12.sp, color = ActiveRed)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Export JSONL", fontSize = 12.sp, color = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val deleted = !correctionFile.exists() || correctionFile.delete()
+                            correctionCount = 0
+                            Toast.makeText(context, if (deleted) "Local correction dataset cleared" else "Unable to delete dataset", Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, ActiveRed),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Clear Dataset", fontSize = 12.sp, color = ActiveRed)
+                    }
                 }
             }
         }
