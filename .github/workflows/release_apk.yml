@@ -36,6 +36,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v5
@@ -103,7 +104,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Gradle unit test gate
-        run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest --no-daemon
+        run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.java.installations.fromEnv=JAVA_HOME --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -134,7 +135,7 @@ jobs:
           fi
 
       - name: Build multi-ABI Core, Full, and Shizuku Bridge release APKs
-        run: ./gradlew :app:assembleNormalRelease :shizuku-addon:assembleRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" --no-daemon
+        run: ./gradlew :app:assembleNormalRelease :shizuku-addon:assembleRelease -PenableAbiSplits=true -PversionNameOverride="${{ env.VERSION_NAME }}" -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.java.installations.fromEnv=JAVA_HOME --no-daemon
 
       - name: Normalize Core (5 ABIs) and Full (arm64 + universal) APKs into dist/
         shell: bash

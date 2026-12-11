@@ -169,7 +169,7 @@
 
     </application>
 
-    <!-- Query permissions for speech recognition service (Android 11+ package visibility), Shizuku, external assist targets, and file explorers -->
+    <!-- Query permissions for speech recognition service (Android 11+ package visibility), Shizuku, external assist targets, file explorers, and Madhu ecosystem plugins -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <intent>
@@ -181,6 +181,15 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />
+        </intent>
+        <intent>
+            <action android:name="dev.madhu.action.DISCOVER_PLUGIN" />
+        </intent>
+        <intent>
+            <action android:name="dev.madhu.action.SCAN_SCREEN_QR" />
+        </intent>
+        <intent>
+            <action android:name="dev.madhu.action.BIND_VOICE_SERVICE" />
         </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />

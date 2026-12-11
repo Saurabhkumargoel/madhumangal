@@ -117,7 +117,7 @@ class VoiceAssistantManager(
         AudioRecordingService.setMicMuted(false)
         conversationHistory.ensureActiveSession(AudioRecordingState.currentSessionId.value.ifBlank { "assist_${clockMs()}" })
         audioArbitrator.onStartListening(); startFollowUpWindow()
-        if (speakPrompt) {
+        if (speakPrompt && !com.madhumangal.plugins.external.ExternalPluginBridge.shouldSuppressDuplicateVoicePrompt(context)) {
             val ack = VoiceAssistantQueryHelpers.buildListeningAck(latestPrefs)
             recordReply(ack); speak(ack)
         }
