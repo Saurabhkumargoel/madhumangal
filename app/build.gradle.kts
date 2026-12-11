@@ -43,6 +43,16 @@ val escapedBuildCreatedAt = buildCreatedAt.replace("\\", "\\\\").replace("\"", "
 val enableAbiSplits = project.findProperty("enableAbiSplits")?.toString()?.toBoolean() == true
 val versionCodeOverride = project.findProperty("versionCodeOverride")?.toString()?.trim()?.toIntOrNull()
 val versionNameOverride = project.findProperty("versionNameOverride")?.toString()?.takeIf { it.isNotBlank() }
+
+fun resolveSingleVar(key: String, defaultValue: String): String =
+    (System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: project.findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+        ?: defaultValue).trim()
+
+fun escapeBuildConfig(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val feedbackEmail = resolveSingleVar("FEEDBACK_EMAIL", "fossrevive@proton.me")
 val rawBetaStamp = project.findProperty("betaStamp")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 val betaStamp = rawBetaStamp?.also { stamp ->
     require(stamp.matches(Regex("^d\\d{8}_\\d{4}$"))) {
@@ -107,6 +117,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["buildCreatedAt"] = buildCreatedAt
         buildConfigField("String", "BUILD_CREATED_AT", "\"$escapedBuildCreatedAt\"")
+        buildConfigField("String", "FEEDBACK_EMAIL", "\"${escapeBuildConfig(feedbackEmail)}\"")
+        resValue("string", "feedback_email", feedbackEmail)
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

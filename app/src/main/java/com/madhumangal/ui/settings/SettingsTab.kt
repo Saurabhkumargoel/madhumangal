@@ -198,7 +198,7 @@ fun SettingsTab(
                 statusSubtitle = "v${AppConstants.APP_VERSION} • Audio/VAD • Tabs • Storage (${String.format(Locale.US, "%.1f", storageMb)} MB)",
                 icon = Icons.Default.Tune,
                 accentColor = Color(0xFFEC4899),
-                keywords = listOf("advanced", "audio", "vad", "noise", "tabs", "reorder", "calendar", "backup", "restore", "support", "about", "developer", "dev", "shizuku", "logs")
+                keywords = listOf("advanced", "audio", "vad", "noise", "tabs", "reorder", "calendar", "backup", "restore", "support", "feedback", "suggestions", "about", "developer", "dev", "shizuku", "logs")
             )
         ).filter { it.id in visibleHubIds }
     }

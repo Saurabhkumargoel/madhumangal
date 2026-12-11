@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.VolunteerActivism
@@ -49,8 +50,13 @@ import com.madhumangal.ui.theme.TextPrimary
 fun SettingsSupportSection(isHindi: Boolean) {
     val context = LocalContext.current
     var isExpanded by remember { mutableStateOf(false) }
+    var showSuggestionsBox by remember { mutableStateOf(false) }
     val channels = remember { SupportConfig.visibleChannels() }
     val emeraldAccent = Color(0xFF10B981)
+
+    if (showSuggestionsBox) {
+        SuggestionsBoxDialog(isHindi = isHindi, onDismiss = { showSuggestionsBox = false })
+    }
 
     CollapsibleSettingsSection(
         title = if (isHindi) "सहायता एवं ओपन सोर्स" else "Support & Open Source",
@@ -70,6 +76,35 @@ fun SettingsSupportSection(isHindi: Boolean) {
                 fontSize = 11.sp,
                 color = TextMuted
             )
+            OutlinedButton(
+                onClick = { showSuggestionsBox = true },
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.6f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Feedback,
+                        contentDescription = null,
+                        tint = PrimaryBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isHindi) "सुझाव और फ़ीडबैक" else "Suggestions & Feedback",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                }
+            }
             channels.forEach { channel ->
                 SupportChannelButton(
                     channel = channel,
