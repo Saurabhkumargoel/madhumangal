@@ -19,6 +19,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from agy_runner import run_agy  # noqa: E402
+from telegram_format import extract_key_error_lines, format_status_card  # noqa: E402
 from ci_watch_and_notify import (  # noqa: E402
     get_github_token,
     get_tg_creds,
@@ -211,7 +212,18 @@ def process_repo(
     if conclusion == "success":
         green_key = f"{repo}@{sha}"
         if green_key not in state["notified_green"]:
-            notify(tg_token, tg_chat_id, f"[CI GREEN] {repo} @ {sha[:7]} passed (APK/checks green).", secrets)
+            msg = format_status_card(
+                "PASS",
+                "CI Green",
+                fields=[
+                    ("Repo", repo),
+                    ("Commit", sha[:7]),
+                    ("Branch", str(run.get("head_branch") or "")),
+                ],
+                sections=["APK and checks are green."],
+                links=[("View Run", str(run.get("html_url") or ""))],
+            )
+            notify(tg_token, tg_chat_id, msg, secrets)
             state["notified_green"].append(green_key)
         return f"green:{sha[:7]}"
 
@@ -221,10 +233,21 @@ def process_repo(
     attempt_key = f"{repo}@{sha}"
     attempts = int(state["attempts"].get(attempt_key, 0))
     if attempts >= max_attempts:
+        msg = format_status_card(
+            "HALT",
+            "CI Auto-Fix Retry Cap",
+            fields=[
+                ("Repo", repo),
+                ("Commit", sha[:7]),
+                ("Attempts", str(max_attempts)),
+            ],
+            links=[("View Run", str(run.get("html_url") or ""))],
+            next_action="Manual intervention required (retry cap reached).",
+        )
         notify(
             tg_token,
             tg_chat_id,
-            f"[CI HALT] {repo} @ {sha[:7]} reached retry cap ({max_attempts}). Manual intervention required.",
+            msg,
             secrets,
         )
         return f"retry_cap:{sha[:7]}"
@@ -238,7 +261,18 @@ def process_repo(
 
     ok, gate_msg = run_local_gates(repo_dir, py_exe)
     if not ok:
-        notify(tg_token, tg_chat_id, f"[CI GATE FAIL] {repo} @ {sha[:7]}: {gate_msg}", secrets)
+        msg = format_status_card(
+            "FAIL",
+            "CI Auto-Fix Gate Failed",
+            fields=[
+                ("Repo", repo),
+                ("Commit", sha[:7]),
+                ("Job", job_name),
+            ],
+            error_lines=extract_key_error_lines(gate_msg, max_lines=6),
+            next_action="Fix local gate failure before pushing.",
+        )
+        notify(tg_token, tg_chat_id, msg, secrets)
         return f"gate_failed:{sha[:7]}"
 
     pushed = git_commit_and_push(repo_dir, repo, sha)

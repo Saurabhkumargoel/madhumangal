@@ -20,6 +20,12 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from http_client import request_json, request_text  # noqa: E402
+from telegram_format import (  # noqa: E402
+    extract_key_error_lines,
+    format_status_card,
+    strip_html_tags,
+    truncate_html,
+)
 
 DEFAULT_REPO = "Saurabhkumargoel/madhumangal"
 TARGET_APKS = ("madhumangal-dev-arm64-v8a.apk", "madhumangal-dev-universal.apk")
@@ -137,33 +143,75 @@ def github_get_text(url: str, token: str = "") -> str:
 
 def send_telegram_message(token: str, chat_id: str, text: str) -> dict[str, Any]:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
+    safe_html = truncate_html(text)
+    try:
+        res = request_json(
+            url,
+            method="POST",
+            payload={
+                "chat_id": chat_id,
+                "text": safe_html,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
+            timeout=20,
+        )
+        if res.get("ok", True):
+            return res
+    except urllib.error.HTTPError as exc:
+        if exc.code != 400:
+            raise
     return request_json(
         url,
         method="POST",
-        payload={"chat_id": chat_id, "text": text},
+        payload={
+            "chat_id": chat_id,
+            "text": strip_html_tags(safe_html)[:3900],
+            "disable_web_page_preview": True,
+        },
         timeout=20,
     )
 
 
 def format_success_message(repo: str, sha: str, run: dict[str, Any], release: dict[str, Any]) -> str:
     short_sha = sha[:7]
-    conclusion = run.get("conclusion") or "success"
+    conclusion = str(run.get("conclusion") or "success").upper()
+    branch = str(run.get("head_branch") or "").strip()
+    job_name = str(run.get("name") or "").strip()
     assets = release.get("assets") or []
     asset_urls = {
         a.get("name"): a.get("browser_download_url")
         for a in assets
         if a.get("name") in TARGET_APKS and a.get("browser_download_url")
     }
-    lines = [
-        f"CI {conclusion.upper()} ({repo})",
-        f"Commit: {short_sha}",
-        f"Run: {run.get('html_url', '')}",
-        "dev-latest APKs:",
-    ]
+    fields: list[tuple[str, str]] = [("Repo", repo), ("Commit", short_sha)]
+    if branch:
+        fields.append(("Branch", branch))
+    if job_name:
+        fields.append(("Job", job_name))
+
+    links: list[tuple[str, str]] = []
+    run_url = str(run.get("html_url") or "").strip()
+    if run_url:
+        links.append(("View Run", run_url))
+    missing_apks: list[str] = []
     for name in TARGET_APKS:
-        url = asset_urls.get(name, "not found in dev-latest")
-        lines.append(f"- {name}: {url}")
-    return "\n".join(lines)
+        if name in asset_urls:
+            links.append((name, str(asset_urls[name])))
+        else:
+            missing_apks.append(name)
+
+    sections = []
+    if missing_apks:
+        sections.append("<b>Missing APKs:</b> " + ", ".join(missing_apks))
+
+    return format_status_card(
+        "PASS",
+        f"CI {conclusion}",
+        fields=fields,
+        sections=sections,
+        links=links,
+    )
 
 
 def format_failure_message(
@@ -175,7 +223,8 @@ def format_failure_message(
     secrets: list[str] | None = None,
 ) -> str:
     short_sha = sha[:7]
-    conclusion = run.get("conclusion") or "failure"
+    conclusion = str(run.get("conclusion") or "failure").upper()
+    branch = str(run.get("head_branch") or "").strip()
     failed_steps: list[str] = []
     for job in jobs:
         if job.get("conclusion") == "failure":
@@ -189,18 +238,28 @@ def format_failure_message(
                 failed_steps.append(f"{job_name}: {', '.join(steps)}")
             else:
                 failed_steps.append(job_name)
-    lines = [
-        f"CI {conclusion.upper()} ({repo})",
-        f"Commit: {short_sha}",
-        f"Run: {run.get('html_url', '')}",
-    ]
+
+    fields: list[tuple[str, str]] = [("Repo", repo), ("Commit", short_sha)]
+    if branch:
+        fields.append(("Branch", branch))
     if failed_steps:
-        lines.append("Failed: " + " | ".join(failed_steps))
-    if log_excerpt.strip():
-        tail_lines = log_excerpt.strip().splitlines()[-20:]
-        excerpt = redact_secrets("\n".join(tail_lines), secrets)
-        lines.append("Log excerpt:\n" + excerpt[:1500])
-    return "\n".join(lines)[:3900]
+        fields.append(("Job", " | ".join(failed_steps)))
+
+    redacted_log = redact_secrets(log_excerpt or "", secrets)
+    error_lines = extract_key_error_lines(redacted_log, max_lines=6)
+    links: list[tuple[str, str]] = []
+    run_url = str(run.get("html_url") or "").strip()
+    if run_url:
+        links.append(("View Run", run_url))
+
+    return format_status_card(
+        "FAIL",
+        f"CI {conclusion}",
+        fields=fields,
+        error_lines=error_lines,
+        links=links,
+        next_action="Inspect failed job logs and push a targeted fix.",
+    )
 
 
 def fetch_failure_details(
