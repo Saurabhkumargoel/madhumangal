@@ -30,6 +30,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v5
@@ -156,7 +157,7 @@ jobs:
           echo "Configured persistent beta keystore signing."
 
       - name: Build multi-ABI Beta Release APKs
-        run: ./gradlew assembleBetaRelease -PREQUIRE_BETA_SIGNING=true -PenableAbiSplits=true -PversionCodeOverride="${{ env.VERSION_CODE }}" -PversionNameOverride="${{ env.VERSION_NAME }}" -PbuildCreatedAt="${{ env.BUILD_CREATED_AT }}" --no-daemon
+        run: ./gradlew assembleBetaRelease -PREQUIRE_BETA_SIGNING=true -PenableAbiSplits=true -PversionCodeOverride="${{ env.VERSION_CODE }}" -PversionNameOverride="${{ env.VERSION_NAME }}" -PbuildCreatedAt="${{ env.BUILD_CREATED_AT }}" -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.java.installations.fromEnv=JAVA_HOME --no-daemon
 
       - name: Stage Beta APKs into dist/
         shell: bash

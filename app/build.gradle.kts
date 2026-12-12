@@ -255,6 +255,7 @@ android {
 }
 
 dependencies {
+    implementation("dev.madhu.contract:contract-api")
     implementation(project(":core:plugin-api"))
     implementation(project(":core:kernel"))
     implementation(project(":core:audio"))

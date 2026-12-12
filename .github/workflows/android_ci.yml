@@ -32,6 +32,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v5
@@ -94,7 +95,7 @@ jobs:
           done
 
       - name: Run Gradle unit tests and build Normal + Shizuku Debug APKs
-        run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest assembleNormalDebug :shizuku-addon:assembleDebug --no-daemon
+        run: ./gradlew testNormalDebugUnitTest :core:kernel:test :plugins:action-bot-bridge:testDebugUnitTest :shizuku-addon:testDebugUnitTest assembleNormalDebug :shizuku-addon:assembleDebug -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.java.installations.fromEnv=JAVA_HOME --no-daemon
 
       - name: Run Python tooling tests
         run: python -m unittest discover -s tools -p "test_*.py" -v
@@ -200,7 +201,7 @@ jobs:
 
       - name: Build Dev Release APKs (main push)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: ./gradlew assembleDevRelease -PenableAbiSplits=true -PbetaStamp="${{ env.BETA_STAMP }}" -PbuildCreatedAt="${{ env.BUILD_CREATED_AT }}" --no-daemon
+        run: ./gradlew assembleDevRelease -PenableAbiSplits=true -PbetaStamp="${{ env.BETA_STAMP }}" -PbuildCreatedAt="${{ env.BUILD_CREATED_AT }}" -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.java.installations.fromEnv=JAVA_HOME --no-daemon
 
       - name: Publish rolling dev-YYYYMMDD-HHMM and refresh dev-latest pre-releases
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

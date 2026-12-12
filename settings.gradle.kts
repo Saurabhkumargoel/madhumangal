@@ -21,6 +21,12 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Madhumangal"
+
+val madhuContractDir = file("libs/madhu-contract")
+if (madhuContractDir.exists() && file("libs/madhu-contract/settings.gradle.kts").exists()) {
+    includeBuild("libs/madhu-contract")
+}
+
 include(
     ":app",
     ":shizuku-addon",

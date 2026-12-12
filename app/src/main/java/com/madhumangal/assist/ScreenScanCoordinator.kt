@@ -6,6 +6,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import com.madhumangal.audio.VoiceAssistantManager
+import com.madhumangal.plugins.external.ExternalPluginBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,10 +29,23 @@ object ScreenScanCoordinator {
         voiceAssistantManager: VoiceAssistantManager?,
         isHindi: Boolean = false
     ) {
-        val appCtx = context.applicationContext
+        val appCtx = context.applicationContext ?: context
         ScreenScanOverlayService.dismissOverlay(appCtx)
-        FloatingAssistBubbleService.setTemporarilyHidden(true)
         ScreenCaptureConsentStore.pendingScanIntent = scanIntent
+
+        if (scanIntent.prioritizeQr &&
+            ExternalPluginBridge.fromContext(appCtx).tryLaunchExternalScreenQr(
+                context = appCtx,
+                hints = mapOf(
+                    "source" to "madhumangal_voice_scan",
+                    "lang" to if (isHindi) "hi" else "en"
+                )
+            )
+        ) {
+            return
+        }
+
+        FloatingAssistBubbleService.setTemporarilyHidden(true)
 
         // Short delay ensures any previous overlay finishes detaching before capture.
         mainHandler.postDelayed({
