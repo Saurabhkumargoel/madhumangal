@@ -79,11 +79,11 @@ def check_fdroid_compliance(repo_root: Path) -> list[str]:
         if "AGPL-3.0" not in commercial_text:
             failures.append("[1/5] FAIL: COMMERCIAL_LICENSE.md must reference AGPL-3.0")
 
-    fdroid_yml = repo_root / "fdroid" / "com.madhumangal.yml"
+    fdroid_yml = repo_root / "fdroid" / "io.github.fossrevive.madhumangal.yml"
     if fdroid_yml.is_file():
         yml_text = fdroid_yml.read_text(encoding="utf-8", errors="replace")
         if not re.search(r"^License:\s*AGPL-3\.0-or-later\b", yml_text, re.MULTILINE):
-            failures.append("[1/5] FAIL: fdroid/com.madhumangal.yml must specify 'License: AGPL-3.0-or-later'")
+            failures.append("[1/5] FAIL: fdroid/io.github.fossrevive.madhumangal.yml must specify 'License: AGPL-3.0-or-later'")
 
     app_gradle = repo_root / "app" / "build.gradle.kts"
     if not app_gradle.is_file():

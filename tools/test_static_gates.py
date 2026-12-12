@@ -109,12 +109,13 @@ class StaticGatesTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (kt_dir / "BadShare.kt").write_text(
-                'val a = "com.madhumangal.fileprovider"\n',
+                'val a = "com.madhumangal.fileprovider"\n'
+                'val b = "io.github.fossrevive.madhumangal.fileprovider"\n',
                 encoding="utf-8",
             )
             failures = csg.run_static_gates(root)
             gate11 = [f for f in failures if "[11/11]" in f]
-            self.assertGreaterEqual(len(gate11), 2)
+            self.assertGreaterEqual(len(gate11), 3)
 
             (manifest_dir / "AndroidManifest.xml").write_text(
                 '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'

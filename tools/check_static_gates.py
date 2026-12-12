@@ -23,7 +23,9 @@ RE_RETIRED_GEMINI = re.compile(r"gemini-1\.5-flash")
 RE_LEGACY_BRAND = re.compile(r"GoodEcho|com\.echo")
 RE_HARDCODED_MADHU = re.compile(r"(^|[^a-zA-Z])madhu([^a-zA-Z]|$)|मधु", re.IGNORECASE)
 RE_DEPRECATED_QUADRATIC_TO = re.compile(r"\bquadraticTo\s*\(")
-RE_HARDCODED_AUTHORITY = re.compile(r'"com\.madhumangal\.(?:fileprovider|shizuku\.shizuku)"')
+RE_HARDCODED_AUTHORITY = re.compile(
+    r'"(?:com\.madhumangal|io\.github\.fossrevive\.madhumangal)\.(?:fileprovider|shizuku\.shizuku)"'
+)
 
 
 def count_lines_exact(path: Path) -> int:
@@ -311,6 +313,16 @@ def _check_beta_track_gate(repo_root: Path) -> list[str]:
         )
         if not beta_block or not re.search(r'applicationIdSuffix\s*=\s*"\.beta"', beta_block.group(1)):
             failures.append('[13/13] FAIL (app/build.gradle.kts beta flavor must use fixed applicationIdSuffix = ".beta")')
+        if not re.search(r'applicationId\s*=\s*"io\.github\.fossrevive\.madhumangal"', gradle_text):
+            failures.append('[13/13] FAIL (app/build.gradle.kts defaultConfig.applicationId must be "io.github.fossrevive.madhumangal")')
+        if not re.search(r'namespace\s*=\s*"com\.madhumangal"', gradle_text):
+            failures.append('[13/13] FAIL (app/build.gradle.kts namespace must remain "com.madhumangal")')
+
+    shizuku_gradle = repo_root / "shizuku-addon" / "build.gradle.kts"
+    if shizuku_gradle.is_file():
+        shizuku_text = shizuku_gradle.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r'applicationId\s*=\s*"io\.github\.fossrevive\.madhumangal\.shizuku"', shizuku_text):
+            failures.append('[13/13] FAIL (shizuku-addon/build.gradle.kts applicationId must be "io.github.fossrevive.madhumangal.shizuku")')
 
     manifest_path = repo_root / "app" / "src" / "main" / "AndroidManifest.xml"
     if manifest_path.is_file():

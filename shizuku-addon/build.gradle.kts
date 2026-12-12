@@ -36,7 +36,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.madhumangal.shizuku"
+        applicationId = "io.github.fossrevive.madhumangal.shizuku"
         minSdk = 26
         targetSdk = 36
         versionCode = versionCodeOverride ?: defaultVersionCode

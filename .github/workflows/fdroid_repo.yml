@@ -84,7 +84,7 @@ jobs:
           WORK_DIR="$RUNNER_TEMP/fdroid_work"
           KEYSTORE_FILE="$RUNNER_TEMP/fdroid-repo.keystore"
           rm -rf "$WORK_DIR"
-          mkdir -p "$WORK_DIR/repo" "$WORK_DIR/metadata/com.madhumangal"
+          mkdir -p "$WORK_DIR/repo" "$WORK_DIR/metadata/io.github.fossrevive.madhumangal"
 
           printf "%s" "$KS_B64" | base64 --decode > "$KEYSTORE_FILE"
           chmod 600 "$KEYSTORE_FILE"
@@ -108,8 +108,8 @@ jobs:
             exit 1
           fi
 
-          cp fdroid/com.madhumangal.yml "$WORK_DIR/metadata/com.madhumangal.yml"
-          cp -r fastlane/metadata/android/* "$WORK_DIR/metadata/com.madhumangal/"
+          cp fdroid/io.github.fossrevive.madhumangal.yml "$WORK_DIR/metadata/io.github.fossrevive.madhumangal.yml"
+          cp -r fastlane/metadata/android/* "$WORK_DIR/metadata/io.github.fossrevive.madhumangal/"
           cp fastlane/metadata/android/en-US/images/icon.png "$WORK_DIR/repo/icon.png"
 
           OWNER_LOWER="${GITHUB_REPOSITORY_OWNER,,}"

@@ -14,8 +14,8 @@ enum class ForegroundSilenceReason {
  */
 object ShizukuBridgePolicy {
 
-    const val CORE_PACKAGE = "com.madhumangal"
-    const val ADDON_PACKAGE = "com.madhumangal.shizuku"
+    const val CORE_PACKAGE = "io.github.fossrevive.madhumangal"
+    const val ADDON_PACKAGE = "io.github.fossrevive.madhumangal.shizuku"
     const val ACTION_SHIZUKU_SILENCE_SIGNAL = "com.madhumangal.action.SHIZUKU_SILENCE_SIGNAL"
     const val EXTRA_SILENCE_ACTIVE = "silence_active"
     const val EXTRA_SILENCE_REASON = "silence_reason"

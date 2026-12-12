@@ -253,7 +253,7 @@ def build_release_notes(
         lines.extend([
             "## Upgradable Beta Channel & Obtainium",
             "",
-            "- **Package ID:** `com.madhumangal.beta` (installs side-by-side with F-Droid `com.madhumangal`).",
+            "- **Package ID:** `io.github.fossrevive.madhumangal.beta` (installs side-by-side with F-Droid `io.github.fossrevive.madhumangal`).",
             "- **In-Place Upgrades:** Fixed package ID and beta keystore preserve your Room database, Tink keys, Accessibility unlock, and Default Digital Assistant role across updates.",
             "- **Obtainium / Direct Update:** Track `https://github.com/Saurabhkumargoel/madhumangal` with pre-releases enabled (or install `Madhumangal-Beta-*-arm64-v8a.apk` directly over your existing Beta install).",
             "",
@@ -262,23 +262,15 @@ def build_release_notes(
         lines.extend([
             "## Rolling Dev Channel",
             "",
-            "- **Package ID:** `com.madhumangal.dev.<stamp>` (side-by-side snapshot from `main`).",
+            "- **Package ID:** `io.github.fossrevive.madhumangal.dev.<stamp>` (side-by-side snapshot from `main`).",
             "- Use the `arm64-v8a` APK for modern phones or `universal` for any Android device.",
             "",
         ])
 
     if custom_notes and custom_notes.strip():
-        lines.extend([
-            "## Release Notes",
-            "",
-            custom_notes.strip(),
-            "",
-        ])
+        lines.extend(["## Release Notes", "", custom_notes.strip(), ""])
 
-    lines.extend([
-        "## Which APK Should I Download?",
-        "",
-    ])
+    lines.extend(["## Which APK Should I Download?", ""])
 
     core_artifacts = [art for art in artifacts if art.flavor == "core"]
     full_artifacts = [art for art in artifacts if art.flavor == "full"]
@@ -297,7 +289,7 @@ def build_release_notes(
             lines.extend([
                 "### Full Bundle APKs (All Plugins Pre-Enabled)",
                 "",
-                "All-in-one bundle with all plugins pre-enabled (`PRE_ENABLE_ALL_PLUGINS=true`) using the same `com.madhumangal` app ID.",
+                "All-in-one bundle with all plugins pre-enabled (`PRE_ENABLE_ALL_PLUGINS=true`) using the same `io.github.fossrevive.madhumangal` app ID.",
                 "",
             ])
             _append_abi_table(lines, full_artifacts)
@@ -363,19 +355,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--channel", default="standard", help="Release channel (standard, beta, dev)")
     parser.add_argument("--build-created-at", default="", help="UTC ISO-8601 build creation timestamp")
     parser.add_argument("--cert-sha256-prefix", default="", help="Verified signing certificate SHA-256 prefix (16 hex chars)")
-    parser.add_argument(
-        "--release-notes-kt",
-        type=Path,
-        default=None,
-        help="Path to ReleaseNotes.kt (defaults to repo app/src/.../ReleaseNotes.kt)",
-    )
+    parser.add_argument("--release-notes-kt", type=Path, default=None, help="Path to ReleaseNotes.kt (defaults to repo app/src/.../ReleaseNotes.kt)")
     parser.add_argument("--repo-root", type=Path, default=Path("."), help="Git repository root")
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
-    kt_path = args.release_notes_kt or (
-        repo_root / "app" / "src" / "main" / "java" / "com" / "madhumangal" / "ui" / "releasenotes" / "ReleaseNotes.kt"
-    )
+    kt_path = args.release_notes_kt or (repo_root / "app" / "src" / "main" / "java" / "com" / "madhumangal" / "ui" / "releasenotes" / "ReleaseNotes.kt")
 
     artifacts = scan_apks(args.apk_dir)
     checksums_text = write_checksums(artifacts, args.out_checksums)

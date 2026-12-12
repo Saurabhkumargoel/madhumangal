@@ -11,7 +11,7 @@ globs: "*.gradle.kts, gradle/libs.versions.toml, AndroidManifest.xml, proguard-r
    - `JDK 17` (`JavaVersion.VERSION_17`, `jvmTarget = "17"`)
 2. **Application Identity:**
    - `rootProject.name = "Madhumangal"`
-   - `applicationId = "com.madhumangal"`
+   - `applicationId = "io.github.fossrevive.madhumangal"`
    - `namespace = "com.madhumangal"`
    - Zero legacy `GoodEcho` or `com.echo` references anywhere in Gradle scripts, manifests, XML resources, or ProGuard configs.
 3. **Dynamic Timestamped Versioning & APK Export:**

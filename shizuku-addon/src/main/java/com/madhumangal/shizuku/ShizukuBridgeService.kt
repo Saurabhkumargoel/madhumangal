@@ -35,7 +35,7 @@ fun interface AllowlistedProcessExecutor {
 
 /**
  * Privileged Shizuku bridge service executing strictly allowlisted operations:
- * 1. Doze immunity for com.madhumangal
+ * 1. Doze immunity for io.github.fossrevive.madhumangal
  * 2. Call & banking app auto-silence signals to Core
  * 3. Deep Work app suspend / guaranteed restore
  */

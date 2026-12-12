@@ -69,7 +69,7 @@ class PermissionQuickStateTest {
 
     @Test(timeout = 15_000)
     fun `isDefaultAssistantComponent matches full and short Madhumangal component names only`() {
-        val pkg = "com.madhumangal"
+        val pkg = "io.github.fossrevive.madhumangal"
         val svc = "com.madhumangal.assist.MadhumangalVoiceInteractionService"
 
         assertTrue(PermissionQuickStateEvaluator.isDefaultAssistantComponent("$pkg/$svc", pkg, svc))
@@ -93,11 +93,11 @@ class PermissionQuickStateTest {
 
     @Test(timeout = 15_000)
     fun `isDefaultAssistantComponent matches dev applicationIdSuffix builds`() {
-        val devPkg = "com.madhumangal.dev"
+        val devPkg = "io.github.fossrevive.madhumangal.dev"
         val svc = "com.madhumangal.assist.MadhumangalVoiceInteractionService"
 
         assertTrue(PermissionQuickStateEvaluator.isDefaultAssistantComponent("$devPkg/$svc", devPkg, svc))
-        assertFalse(PermissionQuickStateEvaluator.isDefaultAssistantComponent("com.madhumangal/$svc", devPkg, svc))
+        assertFalse(PermissionQuickStateEvaluator.isDefaultAssistantComponent("io.github.fossrevive.madhumangal/$svc", devPkg, svc))
     }
 
     @Test(timeout = 15_000)

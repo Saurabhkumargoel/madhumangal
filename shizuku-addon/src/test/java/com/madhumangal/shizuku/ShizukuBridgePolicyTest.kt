@@ -15,10 +15,10 @@ class ShizukuBridgePolicyTest {
         val appOpsAllow = ShizukuBridgePolicy.buildBackgroundAppOpsCommand(true)
         val appOpsDefault = ShizukuBridgePolicy.buildBackgroundAppOpsCommand(false)
 
-        assertEquals(listOf("dumpsys", "deviceidle", "whitelist", "+com.madhumangal"), dozeAdd)
-        assertEquals(listOf("dumpsys", "deviceidle", "whitelist", "-com.madhumangal"), dozeRemove)
-        assertEquals(listOf("appops", "set", "com.madhumangal", "RUN_ANY_IN_BACKGROUND", "allow"), appOpsAllow)
-        assertEquals(listOf("appops", "set", "com.madhumangal", "RUN_ANY_IN_BACKGROUND", "default"), appOpsDefault)
+        assertEquals(listOf("dumpsys", "deviceidle", "whitelist", "+io.github.fossrevive.madhumangal"), dozeAdd)
+        assertEquals(listOf("dumpsys", "deviceidle", "whitelist", "-io.github.fossrevive.madhumangal"), dozeRemove)
+        assertEquals(listOf("appops", "set", "io.github.fossrevive.madhumangal", "RUN_ANY_IN_BACKGROUND", "allow"), appOpsAllow)
+        assertEquals(listOf("appops", "set", "io.github.fossrevive.madhumangal", "RUN_ANY_IN_BACKGROUND", "default"), appOpsDefault)
 
         assertTrue(ShizukuBridgePolicy.validateAllowlistedCommand(dozeAdd).isSuccess)
         assertTrue(ShizukuBridgePolicy.validateAllowlistedCommand(dozeRemove).isSuccess)
@@ -67,8 +67,8 @@ class ShizukuBridgePolicyTest {
     @Test(timeout = 15_000)
     fun `blocks suspending system launcher settings shizuku and madhumangal packages`() {
         val protectedPackages = listOf(
-            "com.madhumangal",
-            "com.madhumangal.shizuku",
+            "io.github.fossrevive.madhumangal",
+            "io.github.fossrevive.madhumangal.shizuku",
             "android",
             "com.android.systemui",
             "com.android.settings",
@@ -99,7 +99,7 @@ class ShizukuBridgePolicyTest {
         assertEquals(ForegroundSilenceReason.BANKING_APP, ShizukuBridgePolicy.classifyForegroundApp("com.snapwork.hdfc"))
         assertEquals(ForegroundSilenceReason.BANKING_APP, ShizukuBridgePolicy.classifyForegroundApp("com.sbi.lotusintouch"))
 
-        assertNull(ShizukuBridgePolicy.classifyForegroundApp("com.madhumangal"))
+        assertNull(ShizukuBridgePolicy.classifyForegroundApp("io.github.fossrevive.madhumangal"))
         assertNull(ShizukuBridgePolicy.classifyForegroundApp("org.mozilla.firefox"))
 
         val sampleDumpsys = """

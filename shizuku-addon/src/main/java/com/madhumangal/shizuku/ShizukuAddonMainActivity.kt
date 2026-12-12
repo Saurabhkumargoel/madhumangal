@@ -170,7 +170,7 @@ private fun ShizukuBridgeScreen() {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Doze Immunity (Core)", fontWeight = FontWeight.Bold, color = Color(0xFFF8FAFC))
                         Text(
-                            "Allowlists com.madhumangal in deviceidle + RUN_ANY_IN_BACKGROUND",
+                            "Allowlists io.github.fossrevive.madhumangal in deviceidle + RUN_ANY_IN_BACKGROUND",
                             fontSize = 11.sp,
                             color = Color(0xFF94A3B8)
                         )

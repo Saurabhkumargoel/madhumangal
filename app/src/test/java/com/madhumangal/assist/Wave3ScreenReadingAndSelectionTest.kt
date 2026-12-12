@@ -112,7 +112,7 @@ class Wave3ScreenReadingAndSelectionTest {
 
     @Test(timeout = 15_000)
     fun `hybrid processor extracts both QR and full text without short-circuiting`() {
-        val payload = "https://f-droid.org/packages/com.madhumangal"
+        val payload = "https://f-droid.org/packages/io.github.fossrevive.madhumangal"
         val qrBitmap = renderQrBitmap(payload)
         val treeBlocks = listOf(
             DetectedTextBlock("System Title", ScreenBox(20f, 40f, 300f, 90f), TextBlockSource.ACCESSIBILITY)
