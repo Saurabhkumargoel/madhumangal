@@ -25,9 +25,14 @@ internal class VoiceInteractionSessionOverlay(
     val stopListeningButton: TextView,
     val interruptButton: TextView,
     val historyScrollView: ScrollView,
-    val historyTextView: TextView
+    val historyTextView: TextView,
+    val accessibilityButton: TextView
 ) {
     private var autoScrollEnabled = true
+
+    fun updateAccessibilityPrompt(accessibilityEnabled: Boolean) {
+        accessibilityButton.visibility = if (accessibilityEnabled) View.GONE else View.VISIBLE
+    }
 
     init {
         historyScrollView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
@@ -131,7 +136,8 @@ internal class VoiceInteractionSessionOverlay(
             onScreenRecord: () -> Unit,
             onStartBubble: () -> Unit = {},
             onExternalAssist: () -> Unit = {},
-            onOpenApp: () -> Unit
+            onOpenApp: () -> Unit,
+            onOpenAccessibilitySettings: () -> Unit = {}
         ): VoiceInteractionSessionOverlay {
             val density = context.resources.displayMetrics.density
             val root = BackDismissFrameLayout(context, onClose).apply {
@@ -274,6 +280,7 @@ internal class VoiceInteractionSessionOverlay(
             }
             card.addView(preview)
 
+            val a11yBtn = assistActionChip(context, "Enable Accessibility", density, onOpenAccessibilitySettings)
             val actions = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.START
@@ -282,6 +289,7 @@ internal class VoiceInteractionSessionOverlay(
                 addView(assistActionChip(context, "Start Bubble", density, onStartBubble))
                 addView(assistActionChip(context, "Other Assist", density, onExternalAssist))
                 addView(assistActionChip(context, "Open App", density, onOpenApp))
+                addView(a11yBtn)
             }
             val actionScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
@@ -300,7 +308,8 @@ internal class VoiceInteractionSessionOverlay(
                 stopListeningButton = stopBtn,
                 interruptButton = interruptBtn,
                 historyScrollView = historyScroll,
-                historyTextView = historyText
+                historyTextView = historyText,
+                accessibilityButton = a11yBtn
             )
         }
 

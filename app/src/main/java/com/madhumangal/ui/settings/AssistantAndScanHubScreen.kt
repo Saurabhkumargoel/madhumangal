@@ -45,7 +45,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.madhumangal.MadhumangalApplication
 import com.madhumangal.assist.FloatingAssistBubbleService
-import com.madhumangal.assist.MadhumangalAccessibilityService
+import com.madhumangal.assist.MadhuAccessibilityService
 import com.madhumangal.assist.ScreenScanAction
 import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
@@ -73,7 +73,7 @@ fun AssistantAndScanHubScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var isAccessibilityEnabled by remember { mutableStateOf(MadhumangalAccessibilityService.isEnabled(context)) }
+    var isAccessibilityEnabled by remember { mutableStateOf(MadhuAccessibilityService.isEnabled(context)) }
     var showPairingScannerDialog by remember { mutableStateOf(false) }
     var aliasDraft by remember { mutableStateOf("") }
 
@@ -81,7 +81,7 @@ fun AssistantAndScanHubScreen(
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 canDrawOverlays = Settings.canDrawOverlays(context)
-                isAccessibilityEnabled = MadhumangalAccessibilityService.isEnabled(context)
+                isAccessibilityEnabled = MadhuAccessibilityService.isEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)

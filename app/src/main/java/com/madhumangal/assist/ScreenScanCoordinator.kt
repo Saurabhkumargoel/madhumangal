@@ -1,7 +1,6 @@
 package com.madhumangal.assist
 
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -14,9 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Coordinates hands-free voice-triggered and bubble-triggered screen scan across
- * VoiceInteractionSession screenshot -> Shizuku screencap -p -> same-screen translucent
- * MediaProjection -> AssistStructure text fusion, without ever opening MainActivity.
+ * Coordinates hands-free voice-triggered and bubble-triggered screen scan across:
+ * VoiceInteractionSession screenshot -> opt-in MadhuAccessibilityService -> Shizuku screencap -p
+ * -> same-screen translucent MediaProjection -> AssistStructure text fusion, without opening MainActivity.
  */
 object ScreenScanCoordinator {
 
@@ -49,52 +48,6 @@ object ScreenScanCoordinator {
         val metrics = appCtx.resources.displayMetrics
         val screenW = metrics.widthPixels.coerceAtLeast(1)
         val screenH = metrics.heightPixels.coerceAtLeast(1)
-        val accessibility = MadhumangalAccessibilityService.instance
-
-        if (scanIntent.captureMode == ScreenScanCaptureMode.ACCESSIBILITY_ONLY && accessibility != null) {
-            val textBlocks = accessibility.extractVisibleTextBlocks(screenW, screenH)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                accessibility.captureScreenBitmap { bitmap ->
-                    if (bitmap != null || textBlocks.isNotEmpty()) {
-                        val mode = ScreenReadingMode.fromCaptureMode(scanIntent.captureMode)
-                        val result = try {
-                            ScreenQrOcrProcessor.process(
-                                bitmap = bitmap,
-                                structuredTextBlocks = textBlocks,
-                                targetWidth = screenW,
-                                targetHeight = screenH,
-                                captureBackend = "accessibility_dual",
-                                readingMode = mode
-                            )
-                        } finally {
-                            bitmap?.recycle()
-                        }
-                        ScreenCaptureConsentStore.clearPendingAssistContext()
-                        ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
-                        FloatingAssistBubbleService.setTemporarilyHidden(false)
-                        presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
-                    } else {
-                        runFallbackChainAsync(appCtx, scanIntent, voiceAssistantManager, isHindi, screenW, screenH)
-                    }
-                }
-                return
-            } else if (textBlocks.isNotEmpty()) {
-                val result = ScreenQrOcrProcessor.fuseLayers(
-                    qrCodes = emptyList(),
-                    textBlocks = textBlocks,
-                    sourceWidth = screenW,
-                    sourceHeight = screenH,
-                    captureBackend = "accessibility_text_only",
-                    readingMode = ScreenReadingMode.SYSTEM_TREE
-                )
-                ScreenCaptureConsentStore.clearPendingAssistContext()
-                ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
-                FloatingAssistBubbleService.setTemporarilyHidden(false)
-                presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
-                return
-            }
-        }
-
         runFallbackChainAsync(appCtx, scanIntent, voiceAssistantManager, isHindi, screenW, screenH)
     }
 
@@ -126,19 +79,26 @@ object ScreenScanCoordinator {
                 fallbackHeight = screenH
             )
             withContext(Dispatchers.Main) {
+                val a11yEnabled = MadhuAccessibilityService.isEnabled(appCtx)
                 if (outcome == null) {
                     FloatingAssistBubbleService.setTemporarilyHidden(false)
-                    val msg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
-                    else "No QR codes or readable text detected on screen."
+                    val msg = ScreenCaptureFallbackChain.resolveFailureToastMessage(a11yEnabled, isHindi)
                     if (scanIntent.shouldSpeakSummary) voiceAssistantManager?.speak(msg)
-                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        appCtx,
+                        msg,
+                        if (!a11yEnabled) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                    ).show()
                     return@withContext
                 }
                 if (!outcome.launchedMediaProjection) {
                     FloatingAssistBubbleService.setTemporarilyHidden(false)
+                    val treeBlocks = outcome.result.textBlocks.filter {
+                        it.source != TextBlockSource.LOCAL_OCR
+                    }.ifEmpty { assistBlocks }
                     ScreenCaptureConsentStore.cacheCapturedLayers(
                         result = outcome.result,
-                        treeBlocks = assistBlocks
+                        treeBlocks = treeBlocks
                     )
                     presentScanResult(
                         context = appCtx,
@@ -146,7 +106,7 @@ object ScreenScanCoordinator {
                         scanIntent = scanIntent,
                         voiceAssistantManager = voiceAssistantManager,
                         isHindi = isHindi,
-                        accessibilityEnabled = MadhumangalAccessibilityService.isEnabled(appCtx)
+                        accessibilityEnabled = a11yEnabled
                     )
                 }
             }

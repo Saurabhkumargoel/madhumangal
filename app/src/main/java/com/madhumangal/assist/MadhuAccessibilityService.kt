@@ -7,16 +7,24 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.Looper
 import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Optional 100% FOSS Android AccessibilityService for cross-app on-screen text bounds
- * extraction and API 30+ screen bitmap capture without proprietary SDKs.
+ * Opt-in 100% FOSS Android AccessibilityService (OFF by default until enabled by the user).
+ * When active, reads visible window / [rootInActiveWindow] text bounds and supports API 30+
+ * [takeScreenshot] so protected screens (e.g., Settings -> App Info) scan on the same screen.
  */
-class MadhumangalAccessibilityService : AccessibilityService() {
+class MadhuAccessibilityService : AccessibilityService() {
+
+    private val screenshotExecutor = Executors.newSingleThreadExecutor()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -36,6 +44,7 @@ class MadhumangalAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        runCatching { screenshotExecutor.shutdownNow() }
         super.onDestroy()
     }
 
@@ -73,21 +82,7 @@ class MadhumangalAccessibilityService : AccessibilityService() {
                 mainExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
-                        var hwBitmap: Bitmap? = null
-                        var swBitmap: Bitmap? = null
-                        try {
-                            hwBitmap = Bitmap.wrapHardwareBuffer(
-                                screenshot.hardwareBuffer,
-                                screenshot.colorSpace
-                            )
-                            swBitmap = hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                        } catch (_: Throwable) {
-                            swBitmap = null
-                        } finally {
-                            runCatching { screenshot.hardwareBuffer.close() }
-                            runCatching { hwBitmap?.recycle() }
-                        }
-                        onBitmap(swBitmap)
+                        onBitmap(decodeHardwareScreenshot(screenshot))
                     }
 
                     override fun onFailure(errorCode: Int) {
@@ -97,6 +92,53 @@ class MadhumangalAccessibilityService : AccessibilityService() {
             )
         }.onFailure {
             onBitmap(null)
+        }
+    }
+
+    /**
+     * Synchronous API 30+ screenshot helper for background fallback-chain threads.
+     * Never blocks the main looper.
+     */
+    fun captureScreenBitmapSync(timeoutMs: Long = SCREENSHOT_TIMEOUT_MS): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+
+        val latch = CountDownLatch(1)
+        val resultRef = AtomicReference<Bitmap?>(null)
+        val launched = runCatching {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                screenshotExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        resultRef.set(decodeHardwareScreenshot(screenshot))
+                        latch.countDown()
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                }
+            )
+            true
+        }.getOrDefault(false)
+
+        if (!launched) return null
+        runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+        return resultRef.get()
+    }
+
+    private fun decodeHardwareScreenshot(screenshot: ScreenshotResult): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        var hwBitmap: Bitmap? = null
+        return try {
+            hwBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+            hwBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { screenshot.hardwareBuffer.close() }
+            runCatching { hwBitmap?.recycle() }
         }
     }
 
@@ -142,14 +184,15 @@ class MadhumangalAccessibilityService : AccessibilityService() {
     companion object {
         private const val MAX_TREE_DEPTH = 48
         private const val MAX_TEXT_BLOCKS = 120
+        private const val SCREENSHOT_TIMEOUT_MS = 1800L
 
         @Volatile
-        var instance: MadhumangalAccessibilityService? = null
+        var instance: MadhuAccessibilityService? = null
             private set
 
         fun isEnabled(context: Context): Boolean {
             if (instance != null) return true
-            val expected = ComponentName(context, MadhumangalAccessibilityService::class.java)
+            val expected = ComponentName(context, MadhuAccessibilityService::class.java)
             val enabledServices = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -158,5 +201,8 @@ class MadhumangalAccessibilityService : AccessibilityService() {
                 ComponentName.unflattenFromString(it) == expected
             }
         }
+
+        fun isServiceActive(context: Context): Boolean =
+            instance != null && isEnabled(context)
     }
 }

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.madhumangal.MadhumangalApplication
@@ -44,9 +45,20 @@ class ScreenCapturePermissionActivity : ComponentActivity() {
             }, CONSENT_DISMISS_DELAY_MS)
         } else {
             ScreenCaptureConsentStore.clearPendingAssistContext()
+            val a11yEnabled = MadhuAccessibilityService.isEnabled(this)
+            if (!a11yEnabled) {
+                Toast.makeText(
+                    applicationContext,
+                    ScreenCaptureFallbackChain.ACCESSIBILITY_FALLBACK_TOAST,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
             val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
             if (scanIntent.shouldSpeakSummary) {
-                vm?.speak("Screen capture permission cancelled.")
+                vm?.speak(
+                    if (!a11yEnabled) ScreenCaptureFallbackChain.ACCESSIBILITY_FALLBACK_TOAST
+                    else "Screen capture permission cancelled."
+                )
             }
             finishWithoutTransition()
         }

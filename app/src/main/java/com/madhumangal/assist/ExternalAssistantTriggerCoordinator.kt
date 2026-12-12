@@ -360,9 +360,11 @@ private class AndroidExternalTargetLauncher(
     }
 
     override fun launchTier3Shizuku(argv: List<String>): Boolean {
-        if (!ShizukuReflectionBridge.pingBinder() || !ShizukuReflectionBridge.isPermissionGranted()) {
-            return false
+        val ctx = contextRef.get() ?: return false
+        var executed = false
+        val outcome = ShizukuAvailabilityResolver.handleOnDemand(ctx) {
+            executed = ShizukuReflectionBridge.executeAllowlistedCommandBytes(argv).success
         }
-        return ShizukuReflectionBridge.executeAllowlistedCommandBytes(argv).success
+        return outcome == ShizukuOnDemandActionOutcome.EXECUTED && executed
     }
 }

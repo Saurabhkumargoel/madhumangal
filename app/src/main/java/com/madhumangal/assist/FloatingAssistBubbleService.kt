@@ -95,8 +95,10 @@ class FloatingAssistBubbleService : Service() {
             onScreenRecord = { triggerAction(ACTION_SCREEN_RECORD, collapseAfter = true) },
             onAsk = { triggerAction(ACTION_ASK, collapseAfter = true) },
             onOpenApp = { triggerAction(ACTION_OPEN_APP, collapseAfter = true) },
-            onStopBubble = { stopBubbleCleanly() }
+            onStopBubble = { stopBubbleCleanly() },
+            onOpenAccessibilitySettings = { openAccessibilitySettings() }
         )
+        views.updateAccessibilityEnabled(MadhuAccessibilityService.isEnabled(this))
         attachDragAndTap(views.pillBodyHandle)
         bubbleViews = views
         applyHiddenVisibility()
@@ -262,6 +264,7 @@ class FloatingAssistBubbleService : Service() {
         views.minimizedPill.visibility = if (expanded) View.GONE else View.VISIBLE
         views.expandedCard.visibility = if (expanded) View.VISIBLE else View.GONE
         if (expanded) {
+            views.updateAccessibilityEnabled(MadhuAccessibilityService.isEnabled(this))
             layoutParams.flags = layoutParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             runCatching { windowManager?.updateViewLayout(views.rootContainer, layoutParams) }
             views.rootContainer.requestFocus()
@@ -304,6 +307,13 @@ class FloatingAssistBubbleService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { cb -> runCatching { bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) } }
             backCallback = null
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        setExpanded(false)
+        runCatching {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 

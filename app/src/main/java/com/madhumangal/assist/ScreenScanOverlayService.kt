@@ -102,7 +102,7 @@ class ScreenScanOverlayService : Service() {
         val screenW = metrics.widthPixels.coerceAtLeast(1)
         val screenH = metrics.heightPixels.coerceAtLeast(1)
         val assistBlocks = ScreenCaptureConsentStore.consumePendingAssistBlocks()
-        val accessibilityService = MadhumangalAccessibilityService.instance
+        val accessibilityService = MadhuAccessibilityService.instance
         val accessibilityBlocks = accessibilityService?.extractVisibleTextBlocks(screenW, screenH).orEmpty()
         val structuredBlocks = ScreenCoordinateScaler.deduplicateTextBlocks(assistBlocks + accessibilityBlocks)
 
@@ -122,7 +122,7 @@ class ScreenScanOverlayService : Service() {
                 )
                 ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = structuredBlocks)
                 val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
-                val a11yEnabled = MadhumangalAccessibilityService.isEnabled(this)
+                val a11yEnabled = MadhuAccessibilityService.isEnabled(this)
                 if (vm != null) {
                     ScreenQrOcrProcessor.routeToAssistant(
                         result = result,
@@ -148,7 +148,14 @@ class ScreenScanOverlayService : Service() {
             onError = { msg ->
                 stopForegroundCompat()
                 FloatingAssistBubbleService.setTemporarilyHidden(false)
-                (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.speak(msg)
+                val a11yEnabled = MadhuAccessibilityService.isEnabled(this)
+                val toastMsg = if (!a11yEnabled) {
+                    ScreenCaptureFallbackChain.ACCESSIBILITY_FALLBACK_TOAST
+                } else {
+                    msg
+                }
+                Toast.makeText(this, toastMsg, Toast.LENGTH_LONG).show()
+                (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.speak(toastMsg)
                 stopSelf()
             },
             onSecurityRevoked = {
@@ -165,7 +172,7 @@ class ScreenScanOverlayService : Service() {
             return
         }
         removeOverlayView()
-        val a11yEnabled = MadhumangalAccessibilityService.isEnabled(this)
+        val a11yEnabled = MadhuAccessibilityService.isEnabled(this)
         val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
         val prefs = vm?.currentPreferences ?: com.madhumangal.data.UserPreferences()
         val appearance = ScreenTextSystemActions.resolveOverlayAppearance(
@@ -288,9 +295,13 @@ class ScreenScanOverlayService : Service() {
     }
 
     private fun notifyEmptyScan(isHindi: Boolean, shouldSpeakDetails: Boolean) {
-        val emptyMsg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
-        else "No QR codes or readable text detected on screen."
-        Toast.makeText(this, emptyMsg, Toast.LENGTH_SHORT).show()
+        val a11yEnabled = MadhuAccessibilityService.isEnabled(this)
+        val emptyMsg = ScreenCaptureFallbackChain.resolveFailureToastMessage(a11yEnabled, isHindi)
+        Toast.makeText(
+            this,
+            emptyMsg,
+            if (!a11yEnabled) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+        ).show()
         if (shouldSpeakDetails) {
             (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.speak(emptyMsg)
         }

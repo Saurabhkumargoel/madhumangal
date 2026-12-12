@@ -295,8 +295,8 @@ internal class ScreenScanOverlayView(
             bar.addView(pillButton(if (isHindi) "सब कॉपी" else "Copy All", "#2563EB") { onCopyAll() })
             bar.addView(horizontalSpacer(6))
         }
-        if (!rawResult.hasTextBlocks && !accessibilityEnabled) {
-            bar.addView(pillButton(if (isHindi) "टेक्स्ट रीडर" else "Enable Text", "#D97706") {
+        if (!accessibilityEnabled) {
+            bar.addView(pillButton(if (isHindi) "एक्सेसिबिलिटी चालू करें" else "Enable Accessibility", "#D97706") {
                 onOpenAccessibilitySettings()
             })
             bar.addView(horizontalSpacer(6))

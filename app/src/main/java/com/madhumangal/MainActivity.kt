@@ -21,7 +21,7 @@ import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
 import com.madhumangal.assist.ScreenScanOverlayService
-import com.madhumangal.assist.ShizukuStartupPermissionCoordinator
+import com.madhumangal.assist.ShizukuAvailabilityResolver
 import com.madhumangal.core.audio.AudioRecordingState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
             com.madhumangal.util.AppLogger.startNewSession(this)
         }
         ExternalAssistantTriggerCoordinator.bindApplicationContext(applicationContext)
-        ShizukuStartupPermissionCoordinator.shared.onAppStartup(applicationContext)
+        ShizukuAvailabilityResolver.onAppStartup(applicationContext)
 
         if (viewModel.userPreferences.value.hasCompletedOnboarding) {
             checkAndRequestPermissions()
@@ -282,7 +282,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing) {
-            ShizukuStartupPermissionCoordinator.shared.releaseListener()
+            ShizukuAvailabilityResolver.releaseStartupListener()
             com.madhumangal.util.AppLogger.logSafeExit()
         }
     }

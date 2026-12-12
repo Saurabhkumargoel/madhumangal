@@ -67,7 +67,8 @@ class MadhumangalVoiceInteractionSession(
             },
             onStartBubble = { launchOrRequestFloatingBubble() },
             onExternalAssist = { triggerExternalAssistant() },
-            onOpenApp = { launchAssistActivity() }
+            onOpenApp = { launchAssistActivity() },
+            onOpenAccessibilitySettings = { openAccessibilitySettingsFromSession() }
         )
         overlay = created
         return created.root
@@ -156,6 +157,7 @@ class MadhumangalVoiceInteractionSession(
             isSpeechDetected = AudioRecordingState.isSpeechDetected.value
         )
         overlay?.renderConversationHistory(voiceManager?.conversationEntries?.value.orEmpty(), botName)
+        overlay?.updateAccessibilityPrompt(MadhuAccessibilityService.isEnabled(context))
         overlay?.previewView?.text = "Ready for voice command or screen scan"
         startUiObservers(app)
     }
@@ -287,7 +289,12 @@ class MadhumangalVoiceInteractionSession(
         val cached = latestFusedResult
         if (captureMode != ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL && cached != null && !cached.isEmpty && voiceManager != null) {
             ScreenScanCoordinator.presentScanResult(
-                context.applicationContext, cached, scanIntent, voiceManager, isHindi = false, accessibilityEnabled = false
+                context.applicationContext,
+                cached,
+                scanIntent,
+                voiceManager,
+                isHindi = false,
+                accessibilityEnabled = MadhuAccessibilityService.isEnabled(context)
             )
         } else {
             ScreenScanCoordinator.triggerHandsFreeScan(context.applicationContext, scanIntent, voiceManager)
@@ -312,6 +319,13 @@ class MadhumangalVoiceInteractionSession(
         val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivityFromSession(intent)
+        finish()
+    }
+
+    private fun openAccessibilitySettingsFromSession() {
+        startActivityFromSession(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
         finish()
     }
 

@@ -63,6 +63,7 @@ class ScreenScanFallbackActivity : ComponentActivity() {
                 result = currentResult,
                 isHindi = isHindi,
                 canDrawOverlays = Settings.canDrawOverlays(this),
+                accessibilityEnabled = MadhuAccessibilityService.isEnabled(this),
                 onSwitchMode = { mode ->
                     ScreenCaptureConsentStore.buildResultForMode(mode)?.let { currentResult = it }
                 },
@@ -79,6 +80,9 @@ class ScreenScanFallbackActivity : ComponentActivity() {
                             Uri.parse("package:$packageName")
                         )
                     )
+                },
+                onOpenAccessibilitySettings = {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 },
                 onClose = {
                     vm?.stopSpeech()
@@ -120,12 +124,14 @@ private fun ScreenScanFallbackScreen(
     result: DualScreenScanResult,
     isHindi: Boolean,
     canDrawOverlays: Boolean,
+    accessibilityEnabled: Boolean,
     onSwitchMode: (ScreenReadingMode) -> Unit,
     onCopy: (String) -> Unit,
     onOpenLink: (String) -> Unit,
     onSpeak: (String) -> Unit,
     onMoreTextActions: (String) -> Unit,
     onGrantOverlay: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onClose: () -> Unit
 ) {
     Surface(color = Color(0xFF0B1120), modifier = Modifier.fillMaxSize()) {
@@ -155,6 +161,12 @@ private fun ScreenScanFallbackScreen(
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = onGrantOverlay, modifier = Modifier.fillMaxWidth()) {
                     Text("Enable Overlay Permission for Live On-Screen Boxes", color = Color(0xFF93C5FD))
+                }
+            }
+            if (!accessibilityEnabled) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onOpenAccessibilitySettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("Enable Madhu Accessibility for Protected Screens", color = Color(0xFFFBBF24))
                 }
             }
             Spacer(Modifier.height(12.dp))

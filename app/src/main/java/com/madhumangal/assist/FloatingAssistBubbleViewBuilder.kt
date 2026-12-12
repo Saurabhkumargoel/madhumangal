@@ -25,8 +25,12 @@ internal data class FloatingBubbleViews(
     val expandedListenButton: TextView,
     val expandedMuteButton: TextView,
     val expandedInterruptButton: TextView,
-    val expandedMinimizeButton: TextView
+    val expandedMinimizeButton: TextView,
+    val expandedAccessibilityButton: TextView
 ) {
+    fun updateAccessibilityEnabled(enabled: Boolean) {
+        expandedAccessibilityButton.visibility = if (enabled) View.GONE else View.VISIBLE
+    }
     fun updateState(
         isListening: Boolean,
         isMuted: Boolean,
@@ -114,7 +118,8 @@ internal object FloatingAssistBubbleViewBuilder {
         onScreenRecord: () -> Unit,
         onAsk: () -> Unit,
         onOpenApp: () -> Unit,
-        onStopBubble: () -> Unit
+        onStopBubble: () -> Unit,
+        onOpenAccessibilitySettings: () -> Unit = {}
     ): FloatingBubbleViews {
         val density = context.resources.displayMetrics.density
         val root = object : LinearLayout(context) {
@@ -259,11 +264,15 @@ internal object FloatingAssistBubbleViewBuilder {
             addView(voiceRow)
         })
 
+        val expandedAccessibilityButton = cardChip(
+            context, "Accessibility", "#33D97706", "#88F59E0B", "#FDE68A", density, onOpenAccessibilitySettings
+        )
         val actionsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
             addView(cardChip(context, "OCR Scan", "#332563EB", "#6660A5FA", "#E0F2FE", density, onOcr))
             addView(cardChip(context, "Record", "#332563EB", "#6660A5FA", "#E0F2FE", density, onScreenRecord))
+            addView(expandedAccessibilityButton)
             addView(cardChip(context, "Ask", "#332563EB", "#6660A5FA", "#E0F2FE", density, onAsk))
             addView(cardChip(context, "Open App", "#332563EB", "#6660A5FA", "#E0F2FE", density, onOpenApp))
             addView(cardChip(context, "Stop Bubble", "#44EF4444", "#88EF4444", "#FECACA", density, onStopBubble))
@@ -287,7 +296,8 @@ internal object FloatingAssistBubbleViewBuilder {
             expandedListenButton = expandedListenButton,
             expandedMuteButton = expandedMuteButton,
             expandedInterruptButton = expandedInterruptButton,
-            expandedMinimizeButton = expandedMinimizeButton
+            expandedMinimizeButton = expandedMinimizeButton,
+            expandedAccessibilityButton = expandedAccessibilityButton
         )
     }
 

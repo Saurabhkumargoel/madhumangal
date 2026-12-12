@@ -134,8 +134,8 @@ fun AdvancedSupportAboutHubScreen(
 
         if (showDevDiagnostics && userPreferences.hasDeveloperAccess) {
             val voiceManager = remember(context) { (context.applicationContext as? MadhumangalApplication)?.voiceAssistantManager }
-            val shizukuInstalled = remember(context) {
-                runCatching { context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0) }.isSuccess
+            val shizukuState = remember(context, showDevTools) {
+                com.madhumangal.assist.ShizukuAvailabilityResolver.resolve(context)
             }
             SettingsOptionCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -147,14 +147,25 @@ fun AdvancedSupportAboutHubScreen(
                 }
                 if (showDevTools) {
                     Spacer(modifier = Modifier.height(8.dp))
+                    val shizukuLabel = when (shizukuState) {
+                        com.madhumangal.assist.ShizukuAvailabilityState.INSTALLED_ALIVE_GRANTED -> "Granted"
+                        com.madhumangal.assist.ShizukuAvailabilityState.INSTALLED_ALIVE_UNGRANTED -> "Permission Needed"
+                        com.madhumangal.assist.ShizukuAvailabilityState.INSTALLED_STOPPED -> "Stopped"
+                        com.madhumangal.assist.ShizukuAvailabilityState.NOT_INSTALLED -> "Not Installed"
+                    }
                     Text(
                         text = "Service: ${if (AudioRecordingState.isRunning.value) "RUNNING" else "IDLE"} • " +
                             "BotGate: ${voiceManager?.isBotListeningAllowed ?: false} (${voiceManager?.audioArbitrator?.state?.value ?: "N/A"}) • " +
-                            "Shizuku: ${if (shizukuInstalled) "Installed" else "Not Installed"}",
+                            "Shizuku: $shizukuLabel",
                         fontSize = 10.sp,
                         color = TextMuted
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DevActionButton("Check / Authorize Shizuku ($shizukuLabel)") {
+                            com.madhumangal.assist.ShizukuAvailabilityResolver.handleOnDemand(context) {
+                                Toast.makeText(context, "Shizuku is active and granted", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         SettingsSwitchRow(
                             title = if (isHindi) "पहली शुरुआत के बाद Google STT बीप म्यूट करें" else "Mute Google STT Beeps After First Start",
                             subtitle = if (isHindi) "पहली स्टार्ट के बाद SpeechRecognizer सिग्नल चुप रखें (सुरक्षित वॉल्यूम रीस्टोर)" else "Silence SpeechRecognizer start/stop chimes after initial start with guaranteed volume restore",

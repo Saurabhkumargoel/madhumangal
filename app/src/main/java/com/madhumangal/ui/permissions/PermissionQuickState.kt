@@ -9,7 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.madhumangal.BuildConfig
-import com.madhumangal.assist.MadhumangalAccessibilityService
+import com.madhumangal.assist.MadhuAccessibilityService
 import com.madhumangal.assist.MadhumangalVoiceInteractionService
 
 enum class PermissionGroup {
@@ -181,7 +181,7 @@ object PermissionQuickStateEvaluator {
             ) == PackageManager.PERMISSION_GRANTED
 
         val isAccessibility = runCatching {
-            MadhumangalAccessibilityService.isEnabled(context)
+            MadhuAccessibilityService.isEnabled(context)
         }.getOrDefault(false)
 
         return fromSnapshot(
