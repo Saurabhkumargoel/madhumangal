@@ -301,6 +301,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.vosk.android) { artifact { type = "aar" } }
     implementation(libs.jna) { artifact { type = "aar" } }
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)

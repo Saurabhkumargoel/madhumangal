@@ -3,6 +3,7 @@ package com.madhumangal.audio
 import android.content.Context
 import android.content.Intent
 import com.madhumangal.MainActivity
+import com.madhumangal.assist.ExternalAssistantTriggerCoordinator
 import java.util.Locale
 
 internal sealed class AppLaunchTarget {
@@ -65,8 +66,15 @@ internal object VoiceAppLaunchHelper {
                 pm.getLaunchIntentForPackage(pkg)?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             }
             if (launchIntent != null) {
+                val pkg = match.activityInfo.packageName
                 val label = match.loadLabel(pm).toString()
-                runCatching { context.startActivity(launchIntent) }
+                ExternalAssistantTriggerCoordinator.bindApplicationContext(context.applicationContext)
+                ExternalAssistantTriggerCoordinator.shared.triggerExternalPackageLaunch(pkg, label) {
+                    runCatching {
+                        context.startActivity(launchIntent)
+                        true
+                    }.getOrDefault(false)
+                }
                 if (isHindi) "$label खोल रहा हूँ।" else "Opening $label."
             } else {
                 if (isHindi) "${target.appName} ऐप नहीं मिला।" else "Couldn't find ${target.appName} installed."

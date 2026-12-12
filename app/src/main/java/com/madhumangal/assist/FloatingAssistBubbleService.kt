@@ -46,11 +46,14 @@ class FloatingAssistBubbleService : Service() {
     private lateinit var layoutParams: WindowManager.LayoutParams
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var stateObserverJob: Job? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        ExternalAssistantTriggerCoordinator.bindApplicationContext(applicationContext)
         if (!Settings.canDrawOverlays(this)) {
             FloatingBubbleState.markStopped()
             stopSelf()
@@ -72,16 +75,10 @@ class FloatingAssistBubbleService : Service() {
             navBarHeightPx = bounds.navBarHeightPx
         )
         layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = initialPos.x
-            y = initialPos.y
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = initialPos.x; y = initialPos.y }
 
         val appTitle = runCatching { getString(R.string.app_name) }.getOrDefault("Assistant")
         val views = FloatingAssistBubbleViewBuilder.build(
@@ -102,6 +99,7 @@ class FloatingAssistBubbleService : Service() {
         )
         attachDragAndTap(views.pillBodyHandle)
         bubbleViews = views
+        applyHiddenVisibility()
         wm.addView(views.rootContainer, layoutParams)
         startObservingAssistantState()
         FloatingBubbleState.markStarted()
@@ -112,16 +110,26 @@ class FloatingAssistBubbleService : Service() {
             stopBubbleCleanly()
             return START_NOT_STICKY
         }
+        if (!ExternalAssistantTriggerCoordinator.shared.canShowAssistantOverlay()) {
+            hiddenForExternalApp = true
+        }
+        applyHiddenVisibility()
         FloatingBubbleState.markStarted()
         return START_STICKY
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         stateObserverJob?.cancel()
         serviceScope.cancel()
         removeOverlayViews()
         FloatingBubbleState.markStopped()
         super.onDestroy()
+    }
+
+    private fun applyHiddenVisibility() {
+        val shouldHide = temporarilyHiddenForCapture || hiddenForExternalApp
+        bubbleViews?.rootContainer?.visibility = if (shouldHide) View.GONE else View.VISIBLE
     }
 
     private fun startObservingAssistantState() {
@@ -131,20 +139,9 @@ class FloatingAssistBubbleService : Service() {
         val thinkingFlow = vm?.isAiThinking ?: MutableStateFlow(false)
         stateObserverJob = serviceScope.launch {
             combine(
-                AudioRecordingState.isRunning,
-                AudioRecordingState.isMicMuted,
-                speakingFlow,
-                thinkingFlow
-            ) { running, muted, speaking, thinking ->
-                listOf(running, muted, speaking, thinking)
-            }.collect { state ->
-                bubbleViews?.updateState(
-                    isListening = state[0],
-                    isMuted = state[1],
-                    isBotSpeaking = state[2],
-                    isAiThinking = state[3]
-                )
-            }
+                AudioRecordingState.isRunning, AudioRecordingState.isMicMuted, speakingFlow, thinkingFlow
+            ) { running, muted, speaking, thinking -> listOf(running, muted, speaking, thinking) }
+                .collect { s -> bubbleViews?.updateState(s[0], s[1], s[2], s[3]) }
         }
     }
 
@@ -299,18 +296,13 @@ class FloatingAssistBubbleService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
             val cb = OnBackInvokedCallback { setExpanded(false) }
             backCallback = cb
-            bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                cb
-            )
+            bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
         }
     }
 
     private fun unregisterBackCallback() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backCallback?.let { cb ->
-                runCatching { bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) }
-            }
+            backCallback?.let { cb -> runCatching { bubbleViews?.rootContainer?.findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(cb) } }
             backCallback = null
         }
     }
@@ -319,31 +311,27 @@ class FloatingAssistBubbleService : Service() {
         if (collapseAfter) setExpanded(false)
         if (action == ACTION_SCREEN_CAPTURE || action == ACTION_SCREEN_RECORD || action == ACTION_SCAN) {
             val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
-            if (vm != null) {
-                val captureMode = when (action) {
-                    ACTION_SCREEN_CAPTURE -> ScreenScanCaptureMode.ACCESSIBILITY_ONLY
-                    ACTION_SCREEN_RECORD -> ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL
-                    else -> ScreenScanCaptureMode.AUTO
-                }
-                ScreenScanCoordinator.triggerHandsFreeScan(
-                    context = applicationContext,
-                    scanIntent = ScreenScanIntent(
-                        action = if (action == ACTION_SCREEN_CAPTURE) ScreenScanAction.READ_AND_OVERLAY else ScreenScanAction.SCAN_AND_OVERLAY,
-                        shouldSpeakSummary = vm.currentPreferences.autoSpeakOnScreenCapture,
-                        prioritizeQr = action != ACTION_SCREEN_CAPTURE,
-                        matchedPhrase = "bubble_$action",
-                        captureMode = captureMode
-                    ),
-                    voiceAssistantManager = vm
-                )
-                return
-            }
+            val captureMode = if (action == ACTION_SCREEN_RECORD) ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL else ScreenScanCaptureMode.AUTO
+            ScreenScanCoordinator.triggerHandsFreeScan(
+                context = applicationContext,
+                scanIntent = ScreenScanIntent(
+                    action = if (action == ACTION_SCREEN_CAPTURE) ScreenScanAction.READ_AND_OVERLAY else ScreenScanAction.SCAN_AND_OVERLAY,
+                    shouldSpeakSummary = vm?.currentPreferences?.autoSpeakOnScreenCapture == true,
+                    prioritizeQr = action != ACTION_SCREEN_CAPTURE,
+                    matchedPhrase = "bubble_$action",
+                    captureMode = captureMode
+                ),
+                voiceAssistantManager = vm
+            )
+            return
         }
-        val intent = Intent(this, MainActivity::class.java).apply {
+        if (action == ACTION_OPEN_APP || action == ACTION_ASK || action == ACTION_LISTEN) {
+            ExternalAssistantTriggerCoordinator.shared.onUserReinvokedAssistant()
+        }
+        startActivity(Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_BUBBLE_ACTION, action)
-        }
-        startActivity(intent)
+        })
     }
 
     companion object {
@@ -355,11 +343,31 @@ class FloatingAssistBubbleService : Service() {
         const val ACTION_ASK = "ask"
         const val ACTION_OPEN_APP = "open_app"
 
+        @Volatile
+        private var instance: FloatingAssistBubbleService? = null
+
+        @Volatile
+        private var temporarilyHiddenForCapture: Boolean = false
+
+        @Volatile
+        private var hiddenForExternalApp: Boolean = false
+
         val isActive: StateFlow<Boolean>
             get() = FloatingBubbleState.isActive
 
+        fun setTemporarilyHidden(hidden: Boolean) {
+            temporarilyHiddenForCapture = hidden
+            instance?.let { svc -> svc.mainHandler.post { svc.applyHiddenVisibility() } }
+        }
+
+        fun setHiddenForExternalApp(hidden: Boolean) {
+            hiddenForExternalApp = hidden
+            instance?.let { svc -> svc.mainHandler.post { svc.applyHiddenVisibility() } }
+        }
+
         fun start(context: Context) {
             if (!Settings.canDrawOverlays(context)) return
+            if (!ExternalAssistantTriggerCoordinator.shared.canShowAssistantOverlay()) return
             context.startService(Intent(context, FloatingAssistBubbleService::class.java))
         }
 

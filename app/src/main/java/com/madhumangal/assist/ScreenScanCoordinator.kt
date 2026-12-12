@@ -7,23 +7,31 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import com.madhumangal.audio.VoiceAssistantManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinates hands-free voice-triggered and bubble-triggered screen scan across
- * FOSS Android APIs (AccessibilityService -> cached MediaProjection -> consent prompt).
+ * VoiceInteractionSession screenshot -> Shizuku screencap -p -> same-screen translucent
+ * MediaProjection -> AssistStructure text fusion, without ever opening MainActivity.
  */
 object ScreenScanCoordinator {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun triggerHandsFreeScan(
         context: Context,
         scanIntent: ScreenScanIntent,
-        voiceAssistantManager: VoiceAssistantManager,
+        voiceAssistantManager: VoiceAssistantManager?,
         isHindi: Boolean = false
     ) {
         val appCtx = context.applicationContext
         ScreenScanOverlayService.dismissOverlay(appCtx)
+        FloatingAssistBubbleService.setTemporarilyHidden(true)
         ScreenCaptureConsentStore.pendingScanIntent = scanIntent
 
         // Short delay ensures any previous overlay finishes detaching before capture.
@@ -35,83 +43,42 @@ object ScreenScanCoordinator {
     private fun executeCaptureFlow(
         appCtx: Context,
         scanIntent: ScreenScanIntent,
-        voiceAssistantManager: VoiceAssistantManager,
+        voiceAssistantManager: VoiceAssistantManager?,
         isHindi: Boolean
     ) {
-        if (scanIntent.captureMode == ScreenScanCaptureMode.MEDIA_PROJECTION_PIXEL) {
-            triggerMediaProjectionFlow(appCtx, scanIntent, isHindi)
-            return
-        }
-
         val metrics = appCtx.resources.displayMetrics
         val screenW = metrics.widthPixels.coerceAtLeast(1)
         val screenH = metrics.heightPixels.coerceAtLeast(1)
         val accessibility = MadhumangalAccessibilityService.instance
 
-        if (accessibility != null) {
+        if (scanIntent.captureMode == ScreenScanCaptureMode.ACCESSIBILITY_ONLY && accessibility != null) {
             val textBlocks = accessibility.extractVisibleTextBlocks(screenW, screenH)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 accessibility.captureScreenBitmap { bitmap ->
-                    val mode = ScreenReadingMode.fromCaptureMode(scanIntent.captureMode)
-                    val result = try {
-                        ScreenQrOcrProcessor.process(
-                            bitmap = bitmap,
-                            structuredTextBlocks = textBlocks,
-                            targetWidth = screenW,
-                            targetHeight = screenH,
-                            captureBackend = "accessibility_dual",
-                            readingMode = mode
-                        )
-                    } finally {
-                        bitmap?.recycle()
+                    if (bitmap != null || textBlocks.isNotEmpty()) {
+                        val mode = ScreenReadingMode.fromCaptureMode(scanIntent.captureMode)
+                        val result = try {
+                            ScreenQrOcrProcessor.process(
+                                bitmap = bitmap,
+                                structuredTextBlocks = textBlocks,
+                                targetWidth = screenW,
+                                targetHeight = screenH,
+                                captureBackend = "accessibility_dual",
+                                readingMode = mode
+                            )
+                        } finally {
+                            bitmap?.recycle()
+                        }
+                        ScreenCaptureConsentStore.clearPendingAssistContext()
+                        ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
+                        FloatingAssistBubbleService.setTemporarilyHidden(false)
+                        presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
+                    } else {
+                        runFallbackChainAsync(appCtx, scanIntent, voiceAssistantManager, isHindi, screenW, screenH)
                     }
-                    ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
-                    presentScanResult(
-                        context = appCtx,
-                        result = result,
-                        scanIntent = scanIntent,
-                        voiceAssistantManager = voiceAssistantManager,
-                        isHindi = isHindi,
-                        accessibilityEnabled = true
-                    )
                 }
                 return
-            }
-
-            if (scanIntent.captureMode == ScreenScanCaptureMode.ACCESSIBILITY_ONLY) {
-                if (textBlocks.isNotEmpty()) {
-                    val result = ScreenQrOcrProcessor.fuseLayers(
-                        qrCodes = emptyList(),
-                        textBlocks = textBlocks,
-                        sourceWidth = screenW,
-                        sourceHeight = screenH,
-                        captureBackend = "accessibility_text_only",
-                        readingMode = ScreenReadingMode.SYSTEM_TREE
-                    )
-                    ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
-                    presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
-                } else {
-                    val msg = if (isHindi) "स्क्रीन पर टेक्स्ट नोड्स नहीं मिले। कैनवास/इमेज के लिए Screen Record आज़माएं।"
-                    else "No readable text nodes found. Try Screen Record for canvas/image OCR & QR."
-                    if (scanIntent.shouldSpeakSummary) voiceAssistantManager.speak(msg)
-                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
-                }
-                return
-            }
-
-            // API 26-29 AUTO: reuse MediaProjection consent if granted for QR bitmap, else present Accessibility text.
-            val consent = ScreenCaptureConsentStore.consumeConsentIfNeeded()
-            if (consent != null) {
-                ScreenScanOverlayService.startMediaProjectionCapture(
-                    context = appCtx,
-                    resultCode = consent.first,
-                    data = consent.second,
-                    scanIntent = scanIntent,
-                    isHindi = isHindi
-                )
-                return
-            }
-            if (!scanIntent.prioritizeQr && textBlocks.isNotEmpty()) {
+            } else if (textBlocks.isNotEmpty()) {
                 val result = ScreenQrOcrProcessor.fuseLayers(
                     qrCodes = emptyList(),
                     textBlocks = textBlocks,
@@ -120,54 +87,94 @@ object ScreenScanCoordinator {
                     captureBackend = "accessibility_text_only",
                     readingMode = ScreenReadingMode.SYSTEM_TREE
                 )
+                ScreenCaptureConsentStore.clearPendingAssistContext()
                 ScreenCaptureConsentStore.cacheCapturedLayers(result, treeBlocks = textBlocks)
+                FloatingAssistBubbleService.setTemporarilyHidden(false)
                 presentScanResult(appCtx, result, scanIntent, voiceAssistantManager, isHindi, true)
                 return
             }
-        } else if (scanIntent.captureMode == ScreenScanCaptureMode.ACCESSIBILITY_ONLY) {
-            val msg = if (isHindi) "प्रॉम्प्ट-मुक्त Screen Capture के लिए Accessibility Text Reader चालू करें, या Screen Record उपयोग करें।"
-            else "Enable Accessibility Text Reader for prompt-free Screen Capture, or use Screen Record."
-            if (scanIntent.shouldSpeakSummary) voiceAssistantManager.speak(msg)
-            Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
-            return
         }
 
-        triggerMediaProjectionFlow(appCtx, scanIntent, isHindi)
+        runFallbackChainAsync(appCtx, scanIntent, voiceAssistantManager, isHindi, screenW, screenH)
     }
 
-    private fun triggerMediaProjectionFlow(appCtx: Context, scanIntent: ScreenScanIntent, isHindi: Boolean) {
-        val savedConsent = ScreenCaptureConsentStore.consumeConsentIfNeeded()
-        if (savedConsent != null) {
-            ScreenScanOverlayService.startMediaProjectionCapture(
+    private fun runFallbackChainAsync(
+        appCtx: Context,
+        scanIntent: ScreenScanIntent,
+        voiceAssistantManager: VoiceAssistantManager?,
+        isHindi: Boolean,
+        screenW: Int,
+        screenH: Int
+    ) {
+        val assistBitmap = ScreenCaptureConsentStore.consumePendingAssistBitmap()
+        val assistBlocks = ScreenCaptureConsentStore.consumePendingAssistBlocks()
+        val readingMode = ScreenReadingMode.fromCaptureMode(scanIntent.captureMode)
+
+        coordinatorScope.launch {
+            val backend = AndroidScreenCaptureBackend(
                 context = appCtx,
-                resultCode = savedConsent.first,
-                data = savedConsent.second,
                 scanIntent = scanIntent,
-                isHindi = isHindi
+                isHindi = isHindi,
+                assistBitmap = assistBitmap,
+                targetWidth = screenW,
+                targetHeight = screenH
             )
-            return
+            val outcome = ScreenCaptureFallbackChain(backend).execute(
+                assistTextBlocks = assistBlocks,
+                readingMode = readingMode,
+                fallbackWidth = screenW,
+                fallbackHeight = screenH
+            )
+            withContext(Dispatchers.Main) {
+                if (outcome == null) {
+                    FloatingAssistBubbleService.setTemporarilyHidden(false)
+                    val msg = if (isHindi) "स्क्रीन पर कोई QR कोड या पढ़ने योग्य टेक्स्ट नहीं मिला।"
+                    else "No QR codes or readable text detected on screen."
+                    if (scanIntent.shouldSpeakSummary) voiceAssistantManager?.speak(msg)
+                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                    return@withContext
+                }
+                if (!outcome.launchedMediaProjection) {
+                    FloatingAssistBubbleService.setTemporarilyHidden(false)
+                    ScreenCaptureConsentStore.cacheCapturedLayers(
+                        result = outcome.result,
+                        treeBlocks = assistBlocks
+                    )
+                    presentScanResult(
+                        context = appCtx,
+                        result = outcome.result,
+                        scanIntent = scanIntent,
+                        voiceAssistantManager = voiceAssistantManager,
+                        isHindi = isHindi,
+                        accessibilityEnabled = MadhumangalAccessibilityService.isEnabled(appCtx)
+                    )
+                }
+            }
         }
-        // Prompt cleanly for MediaProjection screen-capture/recording consent.
-        ScreenCapturePermissionActivity.launch(appCtx)
     }
 
     internal fun presentScanResult(
         context: Context,
         result: DualScreenScanResult,
         scanIntent: ScreenScanIntent,
-        voiceAssistantManager: VoiceAssistantManager,
+        voiceAssistantManager: VoiceAssistantManager?,
         isHindi: Boolean,
         accessibilityEnabled: Boolean
     ) {
+        if (!ExternalAssistantTriggerCoordinator.shared.canShowAssistantOverlay()) {
+            return
+        }
         ScreenCaptureConsentStore.cacheCapturedLayers(result)
-        ScreenQrOcrProcessor.routeToAssistant(
-            result = result,
-            voiceAssistantManager = voiceAssistantManager,
-            shouldSpeakDetails = scanIntent.shouldSpeakSummary,
-            isHindi = isHindi,
-            accessibilityEnabled = accessibilityEnabled,
-            shouldSpeak = scanIntent.shouldSpeakSummary
-        )
+        if (voiceAssistantManager != null) {
+            ScreenQrOcrProcessor.routeToAssistant(
+                result = result,
+                voiceAssistantManager = voiceAssistantManager,
+                shouldSpeakDetails = scanIntent.shouldSpeakSummary,
+                isHindi = isHindi,
+                accessibilityEnabled = accessibilityEnabled,
+                shouldSpeak = scanIntent.shouldSpeakSummary
+            )
+        }
         if (!result.isEmpty) {
             if (Settings.canDrawOverlays(context)) {
                 ScreenScanOverlayService.showResult(context, result, isHindi)

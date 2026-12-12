@@ -12,6 +12,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.madhumangal.assist.ExternalAssistantTriggerCoordinator
 import com.madhumangal.assist.FloatingAssistBubbleService
 import com.madhumangal.assist.FloatingBubbleState
 import com.madhumangal.assist.MadhumangalVoiceInteractionSession
@@ -20,6 +21,7 @@ import com.madhumangal.assist.ScreenScanCaptureMode
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
 import com.madhumangal.assist.ScreenScanOverlayService
+import com.madhumangal.assist.ShizukuStartupPermissionCoordinator
 import com.madhumangal.core.audio.AudioRecordingState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +71,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             com.madhumangal.util.AppLogger.startNewSession(this)
         }
+        ExternalAssistantTriggerCoordinator.bindApplicationContext(applicationContext)
+        ShizukuStartupPermissionCoordinator.shared.onAppStartup(applicationContext)
 
         if (viewModel.userPreferences.value.hasCompletedOnboarding) {
             checkAndRequestPermissions()
@@ -195,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ExternalAssistantTriggerCoordinator.shared.onTriggeredAppClosed()
         if (!com.madhumangal.audio.AudioRecordingState.isRunning.value) {
             com.madhumangal.audio.AudioRecordingService.cancelRemnantNotification(this)
         }
@@ -263,7 +268,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !isFinishing && launchedInAssistantMode) {
+        if (!isChangingConfigurations && !isFinishing && launchedInAssistantMode &&
+            ExternalAssistantTriggerCoordinator.shared.canShowAssistantOverlay()
+        ) {
             val vm = (applicationContext as? MadhumangalApplication)?.voiceAssistantManager
             val isListening = AudioRecordingState.isRunning.value || vm?.isBotListeningSessionActive?.value == true
             if (isListening && Settings.canDrawOverlays(this) && !FloatingBubbleState.isActive.value) {
@@ -275,6 +282,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing) {
+            ShizukuStartupPermissionCoordinator.shared.releaseListener()
             com.madhumangal.util.AppLogger.logSafeExit()
         }
     }

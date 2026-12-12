@@ -3,6 +3,7 @@ package com.madhumangal.audio
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.madhumangal.assist.ExternalAssistantTriggerCoordinator
 import com.madhumangal.assist.ScreenScanCoordinator
 import com.madhumangal.assist.ScreenScanIntent
 import com.madhumangal.core.audio.AudioRecordingState
@@ -111,8 +112,8 @@ class VoiceAssistantManager(
     }
 
     fun activateAssistantMode(speakPrompt: Boolean = false) {
-        _isExplicitlySilenced.value = false; _isBotListeningSessionActive.value = true
-        isBotListeningAllowed = true; suppressNextFollowUpWindow = false
+        ExternalAssistantTriggerCoordinator.shared.onUserReinvokedAssistant()
+        _isExplicitlySilenced.value = false; _isBotListeningSessionActive.value = true; isBotListeningAllowed = true; suppressNextFollowUpWindow = false
         AudioRecordingService.setMicMuted(false)
         conversationHistory.ensureActiveSession(AudioRecordingState.currentSessionId.value.ifBlank { "assist_${clockMs()}" })
         audioArbitrator.onStartListening(); startFollowUpWindow()
@@ -121,12 +122,9 @@ class VoiceAssistantManager(
             recordReply(ack); speak(ack)
         }
     }
-
     fun setMicMuted(muted: Boolean) = AudioRecordingService.setMicMuted(muted)
-
     fun stopBotListening(stopService: Boolean = true) {
-        silenceBot(stopListening = true); _isBotListeningSessionActive.value = false
-        pendingPartialWakeJob?.cancel(); audioArbitrator.onStopListening()
+        silenceBot(stopListening = true); _isBotListeningSessionActive.value = false; pendingPartialWakeJob?.cancel(); audioArbitrator.onStopListening()
         if (stopService) AudioRecordingService.stop(context.applicationContext) else AudioRecordingState.clearLiveAudioLevels()
     }
 

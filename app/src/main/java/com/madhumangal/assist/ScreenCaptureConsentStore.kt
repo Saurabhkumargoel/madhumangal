@@ -1,11 +1,12 @@
 package com.madhumangal.assist
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 
 /**
- * Thread-safe in-memory store for MediaProjection screen-capture consent and the latest
- * [DualScreenScanResult] handed to the overlay service or fallback activity.
+ * Thread-safe in-memory store for MediaProjection screen-capture consent, pending
+ * VoiceInteractionSession context, and the latest [DualScreenScanResult].
  * Zero disk persistence for privacy.
  */
 object ScreenCaptureConsentStore {
@@ -13,6 +14,8 @@ object ScreenCaptureConsentStore {
     private val lock = Any()
     private var grantedResultCode: Int? = null
     private var grantedDataIntent: Intent? = null
+    private var pendingAssistBitmap: Bitmap? = null
+    private var pendingAssistBlocks: List<DetectedTextBlock> = emptyList()
 
     @Volatile
     var latestScanResult: DualScreenScanResult? = null
@@ -31,6 +34,40 @@ object ScreenCaptureConsentStore {
 
     @Volatile
     var pendingScanIntent: ScreenScanIntent? = null
+
+    fun setPendingAssistContext(bitmap: Bitmap?, assistBlocks: List<DetectedTextBlock>) {
+        synchronized(lock) {
+            pendingAssistBitmap?.recycle()
+            pendingAssistBitmap = bitmap?.let {
+                if (!it.isRecycled) runCatching { it.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() else null
+            }
+            pendingAssistBlocks = assistBlocks.toList()
+        }
+    }
+
+    fun consumePendingAssistBitmap(): Bitmap? = synchronized(lock) {
+        val bmp = pendingAssistBitmap
+        pendingAssistBitmap = null
+        bmp?.takeIf { !it.isRecycled }
+    }
+
+    fun peekPendingAssistBlocks(): List<DetectedTextBlock> = synchronized(lock) {
+        pendingAssistBlocks.toList()
+    }
+
+    fun consumePendingAssistBlocks(): List<DetectedTextBlock> = synchronized(lock) {
+        val blocks = pendingAssistBlocks.toList()
+        pendingAssistBlocks = emptyList()
+        blocks
+    }
+
+    fun clearPendingAssistContext() {
+        synchronized(lock) {
+            pendingAssistBitmap?.recycle()
+            pendingAssistBitmap = null
+            pendingAssistBlocks = emptyList()
+        }
+    }
 
     fun cacheCapturedLayers(
         result: DualScreenScanResult,

@@ -101,14 +101,17 @@ class ScreenScanOverlayService : Service() {
         val metrics = resources.displayMetrics
         val screenW = metrics.widthPixels.coerceAtLeast(1)
         val screenH = metrics.heightPixels.coerceAtLeast(1)
+        val assistBlocks = ScreenCaptureConsentStore.consumePendingAssistBlocks()
         val accessibilityService = MadhumangalAccessibilityService.instance
-        val structuredBlocks = accessibilityService?.extractVisibleTextBlocks(screenW, screenH).orEmpty()
+        val accessibilityBlocks = accessibilityService?.extractVisibleTextBlocks(screenW, screenH).orEmpty()
+        val structuredBlocks = ScreenCoordinateScaler.deduplicateTextBlocks(assistBlocks + accessibilityBlocks)
 
         captureManager.captureOnce(
             resultCode = resultCode,
             data = data,
             onCaptured = { bitmap ->
                 stopForegroundCompat()
+                FloatingAssistBubbleService.setTemporarilyHidden(false)
                 val result = ScreenQrOcrProcessor.process(
                     bitmap = bitmap,
                     structuredTextBlocks = structuredBlocks,
@@ -144,6 +147,7 @@ class ScreenScanOverlayService : Service() {
             },
             onError = { msg ->
                 stopForegroundCompat()
+                FloatingAssistBubbleService.setTemporarilyHidden(false)
                 (applicationContext as? MadhumangalApplication)?.voiceAssistantManager?.speak(msg)
                 stopSelf()
             },

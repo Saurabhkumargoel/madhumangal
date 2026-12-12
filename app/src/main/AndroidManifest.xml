@@ -121,13 +121,18 @@
             android:name=".assist.ScreenCapturePermissionActivity"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:launchMode="singleTask"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
             android:name=".assist.ScreenScanFallbackActivity"
             android:excludeFromRecents="true"
             android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.Madhumangal" />
 
         <!-- Notification Action BroadcastReceiver for instant, crash-safe Stop Action -->
@@ -164,8 +169,19 @@
 
     </application>
 
-    <!-- Query permissions for speech recognition service (Android 11+ package visibility) and file explorers -->
+    <!-- Query permissions for speech recognition service (Android 11+ package visibility), Shizuku, external assist targets, and file explorers -->
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <intent>
+            <action android:name="android.intent.action.ASSIST" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VOICE_COMMAND" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
