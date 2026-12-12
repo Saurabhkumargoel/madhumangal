@@ -100,9 +100,9 @@ class BetaSigningGatesTests(unittest.TestCase):
         for wf_name in ("beta_release.yml", "resign_beta_releases.yml"):
             wf_text = (REPO_ROOT / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
             self.assertIn("tr -d '[:space:]' | base64 --decode", wf_text, wf_name)
-            self.assertIn("keytool -importkeystore", wf_text, wf_name)
-            self.assertIn("-srckeypass:env BETA_KEY_PASSWORD", wf_text, wf_name)
-            self.assertIn("-srckeypass:env BETA_KEYSTORE_PASSWORD", wf_text, wf_name)
+            self.assertIn("KeyStore.getInstance(ksFile, storePass)", wf_text, wf_name)
+            self.assertIn("ks.getKey(alias, keyPass)", wf_text, wf_name)
+            self.assertIn("ks.getKey(alias, storePass)", wf_text, wf_name)
             self.assertIn("BETA_KEY_PASSWORD=$RESOLVED_KEY_PASSWORD", wf_text, wf_name)
             self.assertIn("Failed to unlock beta signing key", wf_text, wf_name)
 

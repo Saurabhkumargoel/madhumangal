@@ -69,37 +69,37 @@ jobs:
 
           export BETA_KEYSTORE_PASSWORD="$BETA_KS_PASSWORD"
           export BETA_KEY_PASSWORD="$BETA_K_PASSWORD"
-          PROBE_KS="$RUNNER_TEMP/probe-key.p12"
-          rm -f "$PROBE_KS"
-          RESOLVED_KEY_PASSWORD="$BETA_K_PASSWORD"
-          if ! keytool -importkeystore \
-            -srckeystore "$KEYSTORE_FILE" \
-            -srcstorepass:env BETA_KEYSTORE_PASSWORD \
-            -srckeypass:env BETA_KEY_PASSWORD \
-            -srcalias "$BETA_KS_ALIAS" \
-            -destkeystore "$PROBE_KS" \
-            -deststoretype PKCS12 \
-            -deststorepass:env BETA_KEYSTORE_PASSWORD \
-            -noprompt >/dev/null 2>&1; then
-            rm -f "$PROBE_KS"
-            if keytool -importkeystore \
-              -srckeystore "$KEYSTORE_FILE" \
-              -srcstorepass:env BETA_KEYSTORE_PASSWORD \
-              -srckeypass:env BETA_KEYSTORE_PASSWORD \
-              -srcalias "$BETA_KS_ALIAS" \
-              -destkeystore "$PROBE_KS" \
-              -deststoretype PKCS12 \
-              -deststorepass:env BETA_KEYSTORE_PASSWORD \
-              -noprompt >/dev/null 2>&1; then
-              echo "::warning::BETA_KEY_PASSWORD failed to unlock key alias; using BETA_KEYSTORE_PASSWORD."
-              RESOLVED_KEY_PASSWORD="$BETA_KS_PASSWORD"
-            else
-              rm -f "$PROBE_KS"
-              echo "::error::Failed to unlock beta signing key with BETA_KEY_PASSWORD or BETA_KEYSTORE_PASSWORD."
-              exit 1
-            fi
+          PROBE_JAVA="$RUNNER_TEMP/ProbeKey.java"
+          printf '%s\n' \
+            'import java.io.File;' \
+            'import java.security.KeyStore;' \
+            'public class ProbeKey {' \
+            '  public static void main(String[] args) throws Exception {' \
+            '    File ksFile = new File(args[0]);' \
+            '    String alias = args[1];' \
+            '    char[] storePass = System.getenv("BETA_KEYSTORE_PASSWORD").toCharArray();' \
+            '    char[] keyPass = System.getenv("BETA_KEY_PASSWORD").toCharArray();' \
+            '    KeyStore ks = KeyStore.getInstance(ksFile, storePass);' \
+            '    if (!ks.containsAlias(alias)) { System.exit(2); }' \
+            '    try {' \
+            '      if (ks.getKey(alias, keyPass) != null) { System.out.println("KEY_PASSWORD"); return; }' \
+            '    } catch (Exception ignored) {}' \
+            '    if (ks.getKey(alias, storePass) != null) { System.out.println("STORE_PASSWORD"); return; }' \
+            '    System.exit(1);' \
+            '  }' \
+            '}' > "$PROBE_JAVA"
+          if ! PROBE_MODE="$(java "$PROBE_JAVA" "$KEYSTORE_FILE" "$BETA_KS_ALIAS" 2>/dev/null)"; then
+            rm -f "$PROBE_JAVA"
+            echo "::error::Failed to unlock beta signing key with BETA_KEY_PASSWORD or BETA_KEYSTORE_PASSWORD."
+            exit 1
           fi
-          rm -f "$PROBE_KS"
+          rm -f "$PROBE_JAVA"
+          if [ "$PROBE_MODE" = "STORE_PASSWORD" ]; then
+            echo "::warning::BETA_KEY_PASSWORD failed to unlock key alias; using BETA_KEYSTORE_PASSWORD."
+            RESOLVED_KEY_PASSWORD="$BETA_KS_PASSWORD"
+          else
+            RESOLVED_KEY_PASSWORD="$BETA_K_PASSWORD"
+          fi
 
           EXPECTED_SHA256="$(
             keytool -list -v \
